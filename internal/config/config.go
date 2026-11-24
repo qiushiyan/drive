@@ -61,6 +61,11 @@ type Config struct {
 	// run outside a login shell. drive knows the process by its command
 	// line, so it is the sampler itself, never a wrapper that execs it.
 	Sampler []string `toml:"sampler"`
+	// SkillRoots are more directories of skills a session sees, each holding
+	// <name>/SKILL.md, such as one a launcher adds with --add-dir. drive
+	// looks in them, after the places Claude Code always reads, to tell a
+	// step's /skill line from a command the session lacks; "~/" resolves.
+	SkillRoots []string `toml:"skill_roots"`
 
 	Webhook Webhook `toml:"-"`
 }
@@ -97,6 +102,9 @@ func Load() (Config, error) {
 	c.SessionBrief = Expand(home, c.SessionBrief)
 	for i, w := range c.Sampler {
 		c.Sampler[i] = Expand(home, w)
+	}
+	for i, r := range c.SkillRoots {
+		c.SkillRoots[i] = Expand(home, r)
 	}
 	c.Webhook, err = readWebhook(filepath.Join(c.ConfigDir, "webhook"))
 	return c, err

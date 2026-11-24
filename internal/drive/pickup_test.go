@@ -405,6 +405,28 @@ func TestALongSkillLineIsCutOnlyAtItsDash(t *testing.T) {
 	}
 }
 
+// A skill a launcher adds to the session from a directory of its own, such
+// as a personal skill an overlay links in with --add-dir, is found through
+// the configured skill roots, so its step is typed as the owner would type
+// it rather than sent as a file naming a skill the session lacks.
+func TestASkillInAConfiguredRootIsTyped(t *testing.T) {
+	r := newRig(t, "none")
+	adopted(t, r, "T1")
+	root := filepath.Join(r.w.Root, "personal-skills")
+	sk := filepath.Join(root, "pl-closeout")
+	_ = os.MkdirAll(sk, 0o755)
+	if err := os.WriteFile(filepath.Join(sk, "SKILL.md"), []byte("---\nname: pl-closeout\n---\nbody\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.d.Cfg.SkillRoots = []string{root}
+	f := filepath.Join(r.w.Root, "closeout.md")
+	_ = os.WriteFile(f, []byte("/pl-closeout merged\n\nThe release carried it.\n"), 0o644)
+	sent, err := r.d.Send(r.view("T1"), drive.Step{File: f}, drive.SendOptions{})
+	if err != nil || !strings.HasPrefix(sent.Typed, "/pl-closeout merged") || strings.Contains(sent.Text(), "a skill this session does not have") {
+		t.Fatalf("a skill in a configured root is typed: %+v %v", sent, err)
+	}
+}
+
 // Round 2's regressions: a heading ends a wrapped head value, a goal that
 // swallowed the note's text is refused naming the note, --brief beside a
 // note that opens on a line is refused rather than dropping the line, and a

@@ -344,8 +344,8 @@ func (d *Driver) plan(dir, config string, step Step, notice, queue bool) (*plan,
 			// the same way under its key, as planlab's closeout does with
 			// words after it; claude-steps knows it by the skill, and by the
 			// snippet's opening where the line typed holds it.
-			p.typedOnly = skill.TypedOnly(d.Cfg.Home, config, dir, name)
-			switch found := skill.Found(d.Cfg.Home, config, dir, name); {
+			p.typedOnly = skill.TypedOnly(d.Cfg.Home, config, dir, name, d.Cfg.SkillRoots)
+			switch found := skill.Found(d.Cfg.Home, config, dir, name, d.Cfg.SkillRoots); {
 			case p.typedOnly || !queue && found:
 				p.command, p.body = typedHead(first, p.body)
 			case !found && !strings.ContainsAny(name, ":/") && !strings.Contains(strings.Fields(first)[0][1:], "/") && p.asFile == "":
@@ -365,7 +365,7 @@ func (d *Driver) plan(dir, config string, step Step, notice, queue bool) (*plan,
 		} else {
 			name := skill.Command(p.typed)
 			p.alone, p.text = true, text
-			p.ride = name == "" || skill.Found(d.Cfg.Home, config, dir, name)
+			p.ride = name == "" || skill.Found(d.Cfg.Home, config, dir, name, d.Cfg.SkillRoots)
 		}
 	}
 	return p, nil
