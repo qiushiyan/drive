@@ -33,7 +33,6 @@ func samplerHome(t *testing.T, conf string) (configDir string) {
 	configDir = t.TempDir()
 	t.Setenv("DRIVE_CONFIG_DIR", configDir)
 	t.Setenv("DRIVE_STATE_DIR", t.TempDir())
-	t.Setenv("REX_SESSION", "") // the Rex session these tests run in, which the fake world has not
 	if err := os.WriteFile(filepath.Join(configDir, "config.toml"), []byte(conf), 0o644); err != nil {
 		t.Fatal(err)
 	}

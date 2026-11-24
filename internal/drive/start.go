@@ -135,10 +135,17 @@ func (d *Driver) StartBatch(opt BatchOptions) (*Started, error) {
 			}
 		}
 	}
+	if m.RexSession == "" && d.Caller.Block != "" {
+		in, err := d.callerRexSession(opt, again)
+		if err != nil {
+			return nil, err
+		}
+		m.RexSession = in
+	}
 	if m.RexSession != "" {
-		// Recorded by its label: an id, as $REX_SESSION gives it, names only
-		// the session that holds it, and a batch's sessions reopen under the
-		// label once that session is gone.
+		// Recorded by its label: an id names only the session that holds
+		// it, and a batch's sessions reopen under the label once that
+		// session is gone.
 		label, started, err := d.Term.EnsureSession(m.RexSession)
 		switch {
 		case errors.Is(err, rex.ErrNoServer):
@@ -175,6 +182,30 @@ func (d *Driver) StartBatch(opt BatchOptions) (*Started, error) {
 		out.Stopped, out.StopErr = d.StopWatches(prev)
 	}
 	return out, nil
+}
+
+// callerRexSession is the label of the Rex session that holds the block the
+// command runs in, where a batch started there opens its sessions unless
+// told otherwise. Rex is asked: from preview.23 a pane's environment names
+// only its block, and a tab moved to another session takes its blocks along.
+func (d *Driver) callerRexSession(opt BatchOptions, again string) (string, error) {
+	blocks, err := d.Term.Blocks("")
+	switch {
+	case errors.Is(err, rex.ErrNoServer):
+		return "", serverDown(again)
+	case err != nil:
+		return "", &Refused{Reason: fmt.Sprintf("the Rex session this command runs in could not be read: %v", err),
+			Next: "try it again: " + again}
+	}
+	for _, b := range blocks {
+		if b.ID == d.Caller.Block {
+			return b.Session, nil
+		}
+	}
+	named := opt
+	named.RexSession = "SESSION"
+	return "", &Refused{Reason: fmt.Sprintf("Rex lists no block %s, the one this command runs in ($REX_BLOCK), so the Rex session for its sessions is unknown", rex.Short(d.Caller.Block)),
+		Next: "name the Rex session they open in: " + d.batchCommand(named)}
 }
 
 // watchNamesFree refuses a batch name whose watches would be named as an

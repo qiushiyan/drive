@@ -31,7 +31,6 @@ func newContract(t *testing.T) *contract {
 	t.Setenv("HOME", home)
 	t.Setenv("DRIVE_STATE_DIR", filepath.Join(home, "state"))
 	t.Setenv("DRIVE_CONFIG_DIR", filepath.Join(home, "config"))
-	t.Setenv("REX_SESSION", "")
 	w := testkit.New(t)
 	w.Root = filepath.Join(home, "world")
 	w.Clock = testkit.NewClockAt(time.Date(2026, 10, 23, 1, 0, 0, 0, time.UTC))

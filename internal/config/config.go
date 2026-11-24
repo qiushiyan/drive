@@ -44,9 +44,9 @@ type Config struct {
 	// SessionBrief is how a Claude Code driver is woken and talks, which
 	// every listener's output points it back at once its context lost it.
 	SessionBrief string `toml:"session_brief"`
-	// RexSession is where new batches open their sessions: the session drive
-	// runs in ($REX_SESSION, an id a batch records by its label) when unset,
-	// and Rex's default when that is empty too.
+	// RexSession is where new batches open their sessions: when unset, the
+	// one that holds the Rex block drive runs in, and Rex's default outside
+	// Rex.
 	RexSession string `toml:"rex_session"`
 	// TZ is the zone times are shown in, such as "Europe/London"; empty is local.
 	TZ string `toml:"tz"`
@@ -97,9 +97,6 @@ func Load() (Config, error) {
 	c.SessionBrief = Expand(home, c.SessionBrief)
 	for i, w := range c.Sampler {
 		c.Sampler[i] = Expand(home, w)
-	}
-	if c.RexSession == "" {
-		c.RexSession = os.Getenv("REX_SESSION") // the Rex session drive runs in
 	}
 	c.Webhook, err = readWebhook(filepath.Join(c.ConfigDir, "webhook"))
 	return c, err

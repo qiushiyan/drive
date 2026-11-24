@@ -1,6 +1,7 @@
 package drive_test
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -436,6 +437,43 @@ func TestAListenerStartedWithNothingWaitingIsHeard(t *testing.T) {
 	}
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A batch started from a Claude Code session in Rex opens its sessions in
+// the Rex session that holds that session's block, which only Rex can say
+// from preview.23 on; with more than one Rex session running, Rex has no
+// default to open them in.
+func TestABatchStartedInRexOpensItsSessionsBesideItsDriver(t *testing.T) {
+	r, drv := sessionRig(t)
+	for _, s := range []string{"planlab", "elsewhere"} {
+		if _, _, err := r.w.EnsureSession(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drv.Rex = "planlab"
+	st, err := r.d.StartBatch(drive.BatchOptions{Name: "b2", Wake: batch.WakeSession, Driver: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Batch.Meta.RexSession; got != "planlab" {
+		t.Fatalf("its sessions open in its driver's Rex session, recorded %q", got)
+	}
+	in := *r.d
+	in.BatchName = "b2"
+	o, err := in.Open("T9", drive.Step{Line: "start"}, drive.OpenOptions{Dir: filepath.Join(r.w.Root, "work")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.w.Session(o.Block).Rex; got != "planlab" {
+		t.Fatalf("T9 opened in Rex session %q", got)
+	}
+
+	lost := *r.d
+	lost.Caller = drive.Caller{SID: drv.SID, Block: "block:00000000-0000-0000-0000-00000000dead"}
+	_, err = lost.StartBatch(drive.BatchOptions{Name: "b3", Wake: "none"})
+	if !isRefused(err) || !strings.Contains(err.Error(), "drive batch new b3 --rex-session SESSION") {
+		t.Fatalf("a block Rex does not list leaves the Rex session to name: %v", err)
 	}
 }
 

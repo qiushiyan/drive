@@ -546,6 +546,23 @@ func (w *World) noSession(cmd, label string) error {
 	return &rexError{fmt.Sprintf("rex %s: Error: session target %q not found", cmd, label), rex.ErrNoSession}
 }
 
+// oneSession refuses a call whose session Rex finds more than one of, as
+// Rex does: a label two sessions share, or no label while more than one
+// session runs, since Rex then has no default to take.
+func (w *World) oneSession(cmd, label string) error {
+	n, target := w.rexSessions()[label], fmt.Sprintf("%q", label)
+	if label == "" {
+		n, target = 0, "default"
+		for _, k := range w.rexSessions() {
+			n += k
+		}
+	}
+	if n <= 1 {
+		return nil
+	}
+	return &rexError{fmt.Sprintf("rex %s: Error: session target %s is ambiguous: multiple sessions are available", cmd, target), nil}
+}
+
 // Restart is Rex's server restarting: every block ends with the Claude
 // Code in it, its transcript left on disk, and every Rex session with it. A
 // session that was mid-turn is cut short.
@@ -657,6 +674,9 @@ func (w *World) Blocks(session string) ([]rex.Block, error) {
 		return nil, down("block")
 	}
 	if err := w.noSession("block", session); err != nil {
+		return nil, err
+	}
+	if err := w.oneSession("block", session); session != "" && err != nil {
 		return nil, err
 	}
 	if w.BlocksFail > 0 {
@@ -932,6 +952,9 @@ func (w *World) Run(o rex.Open) (string, error) {
 		return "", down("run")
 	}
 	if err := w.noSession("run", o.Session); err != nil {
+		return "", err
+	}
+	if err := w.oneSession("run", o.Session); err != nil {
 		return "", err
 	}
 	return w.open(o), nil
