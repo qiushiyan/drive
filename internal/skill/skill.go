@@ -28,11 +28,10 @@ func Command(line string) string {
 
 // TypedOnly says whether a session working in dir under config would find
 // the skill name with model invocation turned off. A skill it cannot find
-// is not typed-only: it may be a built-in command or a plugin's. roots are
-// the configured skill roots, read after Claude Code's own places.
-func TypedOnly(home, config, dir, name string, roots []string) bool {
+// is not typed-only: it may be a built-in command or a plugin's.
+func TypedOnly(home, config, dir, name string) bool {
 	name = strings.TrimPrefix(name[strings.LastIndex(name, ":")+1:], "/")
-	for _, base := range searchPath(home, config, dir, roots) {
+	for _, base := range searchPath(home, config, dir) {
 		if typedOnly(filepath.Join(base, name, "SKILL.md")) {
 			return true
 		}
@@ -43,9 +42,9 @@ func TypedOnly(home, config, dir, name string, roots []string) bool {
 // Found says whether a session working in dir under config would find the
 // skill name in a skill file of its own, rather than as a built-in command
 // or a plugin's, which may read their arguments as they please.
-func Found(home, config, dir, name string, roots []string) bool {
+func Found(home, config, dir, name string) bool {
 	name = strings.TrimPrefix(name[strings.LastIndex(name, ":")+1:], "/")
-	for _, base := range searchPath(home, config, dir, roots) {
+	for _, base := range searchPath(home, config, dir) {
 		if _, err := os.Stat(filepath.Join(base, name, "SKILL.md")); err == nil {
 			return true
 		}
@@ -53,7 +52,7 @@ func Found(home, config, dir, name string, roots []string) bool {
 	return false
 }
 
-func searchPath(home, config, dir string, roots []string) []string {
+func searchPath(home, config, dir string) []string {
 	var out []string
 	if dir != "" {
 		out = append(out, filepath.Join(dir, ".claude/skills"))
@@ -66,8 +65,7 @@ func searchPath(home, config, dir string, roots []string) []string {
 	if config != "" {
 		out = append(out, filepath.Join(config, "skills"))
 	}
-	out = append(out, filepath.Join(home, ".claude/skills"), filepath.Join(home, ".agents/skills"))
-	return append(out, roots...)
+	return append(out, filepath.Join(home, ".claude/skills"), filepath.Join(home, ".agents/skills"))
 }
 
 func typedOnly(path string) bool {
