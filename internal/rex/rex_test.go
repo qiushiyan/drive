@@ -160,6 +160,64 @@ func TestCLIAgainstAPrivateServer(t *testing.T) {
 	if _, _, err := c.EnsureSession("session:01a00000-0000-7000-8000-000000000000"); !errors.Is(err, ErrNoSession) {
 		t.Fatalf("an id names only a session that runs: %v", err)
 	}
+
+	// A label can hold a space, and two sessions can share one.
+	for _, label := range []string{"planlab drive", "twice", "twice"} {
+		if _, err := c.New(Open{Session: label, Dir: home, Label: "pane", Command: []string{"/bin/sh"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := c.Blocks("")
+	under := map[string]int{}
+	for _, b := range all {
+		under[b.Session]++
+	}
+	if err != nil || under["planlab drive"] != 1 || under["twice"] != 2 {
+		t.Fatalf("every session's blocks are listed under its label: %v %v", under, err)
+	}
+	if _, err := c.Run(Open{Session: "twice", Dir: home, Label: "x", Command: []string{"/bin/sh"}}); err == nil || errors.Is(err, ErrNoSession) {
+		t.Fatalf("a label two sessions share names no one session, and no missing one: %v", err)
+	}
+}
+
+// TestFailuresAreToldApartByExitStatus runs drive's calls against a
+// stand-in rex that fails with the exit statuses Rex documents, 3 for a
+// target it found none or more than one of and 4 for no server, in words
+// Rex never printed.
+func TestFailuresAreToldApartByExitStatus(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "rex")
+	script := `#!/bin/sh
+case " $* " in
+*" session ls --json "*) echo '{"sessions":[{"session_id":"session:01","label":"shared"},{"session_id":"session:02","label":"shared"}]}' ;;
+*" block:gone "*|*" -s gone "*) echo "Error: nothing answers to that" >&2; exit 3 ;;
+*" run "*) echo "Error: more than one answers to that" >&2; exit 3 ;;
+*) echo "Error: cannot reach it" >&2; exit 4 ;;
+esac
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := CLI{Bin: bin}
+	if _, err := c.Status("block:gone"); !errors.Is(err, ErrNoBlock) {
+		t.Fatalf("a block Rex did not find: %v", err)
+	}
+	if _, err := c.Capture("block:gone", true); !errors.Is(err, ErrNoBlock) {
+		t.Fatalf("a block Rex did not find, captured: %v", err)
+	}
+	if _, err := c.Run(Open{Session: "gone", Command: []string{"/bin/sh"}}); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("a session Rex did not find: %v", err)
+	}
+	if _, err := c.Blocks("gone"); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("a session Rex did not find, listed: %v", err)
+	}
+	for _, s := range []string{"shared", ""} {
+		if _, err := c.Run(Open{Session: s, Command: []string{"/bin/sh"}}); err == nil || errors.Is(err, ErrNoSession) {
+			t.Fatalf("Rex finding more than one session for %q is no missing session: %v", s, err)
+		}
+	}
+	if _, err := c.Status("block:01"); !errors.Is(err, ErrNoServer) {
+		t.Fatalf("a server Rex could not reach: %v", err)
+	}
 }
 
 // sessionOf is the id of the Rex session label.

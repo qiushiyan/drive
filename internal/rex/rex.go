@@ -23,6 +23,14 @@ import (
 // every pane a chat driver's NO_COLOR=1, FORCE_COLOR=0 and TERM=dumb.
 var ErrNoServer = errors.New("Rex's server is not running")
 
+// The exit statuses the rex CLI documents for a call that failed, which
+// drive tells failures apart by: Rex words its messages for people and
+// may reword them in any release. Each holds from preview.21 on.
+const (
+	exitTarget      = 3 // a target was not found, or more than one was
+	exitUnreachable = 4 // the server could not be reached
+)
+
 // ErrNoSession is a Rex session, named by its label or id, that no longer
 // runs, as after its server restarted.
 var ErrNoSession = errors.New("no such Rex session")
@@ -115,19 +123,69 @@ func (c CLI) bin() string {
 
 // scoping are the variables a Rex pane sets for what runs in it, which
 // scope the rex CLI's lookups to that pane's session, window, block and
-// client: from a pane in another session, every block drive names reads as
-// not found. drive names its sessions and blocks itself.
+// client (from preview.23, REX_BLOCK alone names its session): from a pane
+// in another session, every block drive names reads as not found. drive
+// names its sessions and blocks itself.
 var scoping = []string{"REX_SESSION", "REX_WINDOW", "REX_BLOCK", "REX_CLIENT"}
 
 // callError is a rex command that failed, as its stderr's first line says,
-// and the kind of failure it was, if drive tells it apart.
+// its exit status, and the kind of failure it was, if drive tells it apart.
 type callError struct {
 	msg  string
+	code int
 	kind error
 }
 
 func (e *callError) Error() string { return e.msg }
 func (e *callError) Unwrap() error { return e.kind }
+
+// onBlock runs a call that names a block by its id, which no other block
+// shares, so a target Rex did not find is that block (ErrNoBlock).
+func (c CLI) onBlock(args ...string) ([]byte, error) {
+	out, err := c.run(args...)
+	if e, ok := errors.AsType[*callError](err); ok && e.code == exitTarget {
+		e.kind = ErrNoBlock
+	}
+	return out, err
+}
+
+// inSession runs a call that names a Rex session by ref, its label or id,
+// or Rex's default session when ref is "". Two sessions can share a label,
+// which Rex refuses with the status of one it did not find, and so is a
+// default while more than one session runs, so the call failed for want of
+// the session (ErrNoSession) only when no session answers to ref.
+func (c CLI) inSession(ref string, args ...string) ([]byte, error) {
+	out, err := c.run(args...)
+	if e, ok := errors.AsType[*callError](err); ok && e.code == exitTarget && ref != "" {
+		all, lerr := c.sessions()
+		if lerr == nil && !slices.ContainsFunc(all, func(s sessionRow) bool { return s.ID == ref || s.Label == ref }) {
+			e.kind = ErrNoSession
+		}
+	}
+	return out, err
+}
+
+// sessionRow is a Rex session as `rex session ls --json` lists it.
+type sessionRow struct {
+	ID    string `json:"session_id"`
+	Label string `json:"label"`
+}
+
+// sessions lists the Rex sessions that run. A label can hold spaces and
+// two sessions can share one, so only the JSON tells them apart.
+func (c CLI) sessions() ([]sessionRow, error) {
+	out, err := c.run("session", "ls", "--json")
+	if err != nil {
+		return nil, err
+	}
+	var ls struct {
+		Sessions []sessionRow `json:"sessions"`
+	}
+	if err := json.Unmarshal(out, &ls); err != nil {
+		return nil, fmt.Errorf("rex session ls: %w", err)
+	}
+	return ls.Sessions, nil
+}
 
 // run runs rex, never starting a server that is not running (ErrNoServer),
 // and outside any pane's scope.
@@ -146,13 +204,11 @@ func (c CLI) run(args ...string) ([]byte, error) {
 			msg = err.Error()
 		}
 		e := &callError{msg: fmt.Sprintf("rex %s: %s", args[0], firstLine(msg))}
-		switch {
-		case strings.Contains(msg, "server is not running"), strings.Contains(msg, "no Rex server is running"):
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+			e.code = exit.ExitCode()
+		}
+		if e.code == exitUnreachable {
 			e.kind = ErrNoServer
-		case strings.Contains(msg, "session target") && strings.Contains(msg, "not found"):
-			e.kind = ErrNoSession
-		case strings.Contains(msg, "block target") && strings.Contains(msg, "not found"):
-			e.kind = ErrNoBlock
 		}
 		return out, e
 	}
@@ -168,7 +224,7 @@ func firstLine(s string) string {
 
 // Status implements Terminal. A block that no longer exists reads as an error.
 func (c CLI) Status(block string) (*Status, error) {
-	out, err := c.run("block", "call", "-b", block, "program_status")
+	out, err := c.onBlock("block", "call", "-b", block, "program_status")
 	if err != nil {
 		return nil, err
 	}
@@ -196,25 +252,20 @@ func (c CLI) Status(block string) (*Status, error) {
 	return nil, nil
 }
 
-// Blocks implements Terminal.
+// Blocks implements Terminal. Across sessions, each is listed by its id,
+// since its label can hold spaces or be another session's too.
 func (c CLI) Blocks(session string) ([]Block, error) {
-	sessions := []string{session}
+	sessions := []sessionRow{{ID: session, Label: session}}
 	if session == "" {
-		out, err := c.run("session", "ls")
+		listed, err := c.sessions()
 		if err != nil {
 			return nil, err
 		}
-		sessions = nil
-		sc := bufio.NewScanner(bytes.NewReader(out))
-		for first := true; sc.Scan(); first = false {
-			if f := strings.Fields(sc.Text()); !first && len(f) > 0 {
-				sessions = append(sessions, f[0])
-			}
-		}
+		sessions = listed
 	}
 	var all []Block
 	for _, s := range sessions {
-		out, err := c.run("block", "ls", "-s", s, "--json")
+		out, err := c.inSession(s.ID, "block", "ls", "-s", s.ID, "--json")
 		if err != nil {
 			return nil, err
 		}
@@ -225,11 +276,11 @@ func (c CLI) Blocks(session string) ([]Block, error) {
 			} `json:"blocks"`
 		}
 		if err := json.Unmarshal(out, &ls); err != nil {
-			return nil, fmt.Errorf("rex block ls -s %s: %w", s, err)
+			return nil, fmt.Errorf("rex block ls -s %s: %w", s.ID, err)
 		}
 		// The window number is only in the table form: WINDOW ID FLAVOR LABEL PLACEMENT.
 		windows := map[string]string{}
-		if table, err := c.run("block", "ls", "-s", s); err == nil {
+		if table, err := c.run("block", "ls", "-s", s.ID); err == nil {
 			sc := bufio.NewScanner(bytes.NewReader(table))
 			for sc.Scan() {
 				if f := strings.Fields(sc.Text()); len(f) >= 2 {
@@ -242,7 +293,7 @@ func (c CLI) Blocks(session string) ([]Block, error) {
 			if w == "" {
 				w = "-"
 			}
-			all = append(all, Block{ID: b.ID, Label: b.Label, Window: w, Session: s})
+			all = append(all, Block{ID: b.ID, Label: b.Label, Window: w, Session: s.Label})
 		}
 	}
 	return all, nil
@@ -256,19 +307,19 @@ func (c CLI) Capture(block string, vt bool) (string, error) {
 	} else {
 		args = append(args, "--trim", "--unwrap")
 	}
-	out, err := c.run(args...)
+	out, err := c.onBlock(args...)
 	return string(out), err
 }
 
 // Type implements Terminal.
 func (c CLI) Type(block, text string) error {
-	_, err := c.run("send", "-b", block, text)
+	_, err := c.onBlock("send", "-b", block, text)
 	return err
 }
 
 // Key implements Terminal.
 func (c CLI) Key(block string, keys ...string) error {
-	_, err := c.run(append([]string{"send-key", "-b", block}, keys...)...)
+	_, err := c.onBlock(append([]string{"send-key", "-b", block}, keys...)...)
 	return err
 }
 
@@ -278,7 +329,7 @@ func (c CLI) Run(o Open) (string, error) {
 	if o.Session != "" {
 		args = append(args, "-s", o.Session)
 	}
-	out, err := c.run(append(append(args, "--"), o.Command...)...)
+	out, err := c.inSession(o.Session, append(append(args, "--"), o.Command...)...)
 	if err != nil {
 		return "", err
 	}
@@ -314,20 +365,11 @@ func (c CLI) New(o Open) (string, error) {
 
 // EnsureSession implements Terminal.
 func (c CLI) EnsureSession(ref string) (string, bool, error) {
-	out, err := c.run("session", "ls", "--json")
+	all, err := c.sessions()
 	if err != nil {
 		return "", false, err
 	}
-	var ls struct {
-		Sessions []struct {
-			ID    string `json:"session_id"`
-			Label string `json:"label"`
-		} `json:"sessions"`
-	}
-	if err := json.Unmarshal(out, &ls); err != nil {
-		return "", false, fmt.Errorf("rex session ls: %w", err)
-	}
-	for _, s := range ls.Sessions {
+	for _, s := range all {
 		if s.ID == ref || s.Label == ref {
 			return s.Label, false, nil
 		}
@@ -341,9 +383,9 @@ func (c CLI) EnsureSession(ref string) (string, bool, error) {
 	return ref, true, nil
 }
 
-// Close implements Terminal.
+// Foreground implements Terminal.
 func (c CLI) Foreground(block string) (string, error) {
-	out, err := c.run("block", "call", "-b", block, "process")
+	out, err := c.onBlock("block", "call", "-b", block, "process")
 	if err != nil {
 		return "", err
 	}
@@ -358,7 +400,8 @@ func (c CLI) Foreground(block string) (string, error) {
 	return p.Foreground.Name, nil
 }
 
+// Close implements Terminal.
 func (c CLI) Close(block string) error {
-	_, err := c.run("block", "close", block)
+	_, err := c.onBlock("block", "close", block)
 	return err
 }
