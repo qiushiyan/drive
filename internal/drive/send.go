@@ -321,7 +321,7 @@ func (d *Driver) plan(dir, config string, step Step, notice, queue bool) (*plan,
 		}
 		p.key, p.from = sn.Key, sn.From
 		if !strings.Contains(sn.Text, "\n") && len(sn.Text) <= maxLine && skill.Command(sn.Text) != "" {
-			p.typed = sn.Text // a one-line slash command, such as planlab's closeout
+			p.typed = sn.Text // a one-line slash command
 		} else {
 			p.body = sn.Text
 		}
@@ -341,7 +341,7 @@ func (d *Driver) plan(dir, config string, step Step, notice, queue bool) (*plan,
 			// The skill's line is typed, and the rest attached to it, so the
 			// prompt opens with the skill as the owner's would; a session told
 			// to run a typed-only skill from a file refuses. A snippet goes
-			// the same way under its key, as planlab's closeout does with
+			// the same way under its key, as planlab's handle-review does with
 			// words after it; claude-steps knows it by the skill, and by the
 			// snippet's opening where the line typed holds it.
 			p.typedOnly = skill.TypedOnly(d.Cfg.Home, config, dir, name)
