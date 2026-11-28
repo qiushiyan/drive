@@ -202,6 +202,21 @@ func TestAWakeOnAPromptOrAnErrorCarriesWhatItStoppedOn(t *testing.T) {
 	}
 }
 
+// A wake carries the session's goal, so a message about it states the goal
+// the owner's page states.
+func TestAWakeCarriesTheSessionsGoal(t *testing.T) {
+	r, _ := sessionRig(t)
+	c := adopted(t, r, "T1")
+	if err := r.d.Goal("T1", "Build the importer."); err != nil {
+		t.Fatal(err)
+	}
+	done(c, "start", "Built it.")
+	leftWake(t, r, c, "T1")
+	if text := listened(t, r); !strings.Contains(text, "\n  goal: Build the importer.\n--- T1's reply") {
+		t.Fatal(text)
+	}
+}
+
 // The words a driver tells one kind of step from another by, each in the shape
 // claude-steps gives it.
 func TestAWakeTellsItsStepsApart(t *testing.T) {

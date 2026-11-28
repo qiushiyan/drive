@@ -51,6 +51,7 @@ type Woken struct {
 	Line   string
 	Ending *Ending // nil when Line says it all; its reply is whole
 	SID    string
+	Goal   string // what the session sets out to do, as recorded
 	// Summary is what claude-steps shows of the session, beside the reply
 	// that tells its own story; nil when nothing reads it here.
 	Summary *progress.SummaryRead
@@ -204,7 +205,11 @@ func (d *Driver) sessionNow(b *batch.Batch, members []*batch.Member, label strin
 	if e.State == Interrupted {
 		e.Next = "its turn was interrupted: its next step says so and goes on from where it stopped"
 	}
-	return Woken{Ending: e, SID: o.Session.ID}
+	w := Woken{Ending: e, SID: o.Session.ID}
+	if o.Member != nil {
+		w.Goal = o.Member.Goal
+	}
+	return w
 }
 
 // wrote is the reply the ended turn wrote, "" for none: one cut short before
@@ -299,6 +304,9 @@ func (w Woken) text(zone *time.Location, now time.Time) string {
 		b.WriteString("; " + e.Asks)
 	}
 	b.WriteString("\n")
+	if w.Goal != "" {
+		b.WriteString("  goal: " + w.Goal + "\n")
+	}
 	b.WriteString(indented(e.facts()))
 	if reply := w.wrote(); reply != "" {
 		fmt.Fprintf(&b, "--- %s's reply, %d characters ---\n%s\n--- end of %s's reply ---\n", e.Label, utf8.RuneCountInString(reply), reply, e.Label)
