@@ -427,6 +427,7 @@ func TestAReplyBelongsToTheTurnThatWroteIt(t *testing.T) {
 	}
 	absorbed := `{"attachment":{"type":"queued_command","prompt":"and the docs","commandMode":"prompt","origin":{"kind":"human"}},"type":"attachment","uuid":"q1","timestamp":"2026-11-28T10:00:00Z"}`
 	unsigned := `{"type":"user","uuid":"n2","timestamp":"2026-11-28T10:00:00Z","message":{"role":"user","content":"<task-notification>done</task-notification>"}}`
+	fired := `{"type":"system","subtype":"scheduled_task_fire","uuid":"s1","timestamp":"2026-11-28T10:00:00Z","content":"Running scheduled task"}`
 	peer := `{"type":"user","uuid":"m1","timestamp":"2026-11-28T10:00:00Z","isMeta":true,"origin":{"kind":"peer"},"message":{"role":"user","content":"Another Claude session sent a message: hello"}}`
 	notified := `{"type":"user","uuid":"n1","timestamp":"2026-11-28T10:00:00Z","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>done</task-notification>"}}`
 	compacted := `{"type":"user","uuid":"c1","timestamp":"2026-11-28T10:00:01Z","message":{"role":"user","content":"<local-command-stdout>Compacted </local-command-stdout>"}}`
@@ -442,6 +443,7 @@ func TestAReplyBelongsToTheTurnThatWroteIt(t *testing.T) {
 		"words after that notification":                    {[]string{user("build"), says("Built it."), notified, says("The job ended.")}, "The job ended.", false},
 		"a message the running turn absorbed":              {[]string{user("build"), says("Built it."), absorbed}, "Built it.", false},
 		"a notification an older Claude Code did not sign": {[]string{user("build"), says("Built it."), unsigned}, "", false},
+		"a turn a schedule started":                        {[]string{user("build"), says("Built it."), fired}, "", false},
 		"a turn another session's message started":         {[]string{user("build"), says("Built it."), peer}, "", false},
 		"a command's output":                               {[]string{user("build"), says("Built it."), user("/compact"), compacted}, "Compacted", true},
 		"a prompt since the command's output":              {[]string{user("build"), says("Built it."), user("/compact"), compacted, user("check")}, "", false},
