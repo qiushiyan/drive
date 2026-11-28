@@ -67,7 +67,7 @@ func TestSummariesKeepEachSessionsAnswer(t *testing.T) {
 			t.Errorf("%s says why it has no summary, %q: %+v", id, want, r)
 		}
 	}
-	if r := read["s-5"]; r.Err != nil || len(r.Lacks) != 1 || !strings.Contains(r.Lacks[0], "3 lines of its transcript could not be read") {
+	if r := read["s-5"]; r.Err != nil || len(r.Lacks) != 1 || !strings.Contains(r.Lacks[0], "could not be read: 3") {
 		t.Errorf("a transcript read in part says so beside its stages: %+v", r)
 	}
 
@@ -75,7 +75,7 @@ func TestSummariesKeepEachSessionsAnswer(t *testing.T) {
 	if s.Err != nil || s.Branch != "b" || s.Commits != 6 || s.CommitAt.Format(time.RFC3339) != "2026-10-29T12:50:00Z" {
 		t.Fatalf("what it read: %+v", s)
 	}
-	if len(s.Lacks) != 2 || !strings.Contains(s.Lacks[0], "may have missed 2 × commits") || !strings.Contains(s.Lacks[1], "1 of its reads") {
+	if len(s.Lacks) != 2 || !strings.Contains(s.Lacks[0], "may have missed 2 × commits") || !strings.Contains(s.Lacks[1], "no step shows: 1") {
 		t.Errorf("what it may lack: %q", s.Lacks)
 	}
 	var names []string

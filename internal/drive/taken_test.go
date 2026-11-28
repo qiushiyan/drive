@@ -170,6 +170,10 @@ func TestALongWakeStaysWithinWhatClaudeCodeShows(t *testing.T) {
 	if strings.Contains(text, "next for T3: its reply is cut") || !utf8.ValidString(text) {
 		t.Error("a whole reply is not called cut, and no character is split")
 	}
+	opening, rest, _ := strings.Cut(text, "\n")
+	if want := fmt.Sprintf("; read all %d lines:", strings.Count(rest, "\n")); !strings.HasSuffix(opening, want) {
+		t.Errorf("its first line counts the rest, so a driver that cuts it sees that it did: %q, want %q", opening, want)
+	}
 	if !strings.HasSuffix(text, "next: act on each, then listen again, in the background: drive --batch b1 listen\n") {
 		t.Error("what to run next is last")
 	}

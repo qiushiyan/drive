@@ -260,7 +260,11 @@ func (t *Taken) Text() string {
 		fmt.Fprintf(&out, "%s; no listener is needed for it\n", t.Ended)
 		return out.String()
 	}
-	fmt.Fprintf(&out, "batch %s, taken %s:\n", t.Batch, t.At.In(t.Zone).Format("15:04"))
+	// Its first line counts the rest: a driver that has read many outputs cuts
+	// the next one with head by habit, and seeing that it did reads on.
+	opening := func(lines int) string {
+		return fmt.Sprintf("batch %s, taken %s; read all %d lines:\n", t.Batch, t.At.In(t.Zone).Format("15:04"), lines)
+	}
 	var last strings.Builder
 	if t.Brief != "" {
 		fmt.Fprintf(&last, "Read %s and the skill beside it again first if they are no longer in your context.\n", t.Brief)
@@ -268,7 +272,7 @@ func (t *Taken) Text() string {
 	fmt.Fprintf(&last, "next: %s\n", t.Next)
 	// Everything but the replies has its room first, then the replies share
 	// what is left.
-	room := takenRoom - out.Len() - last.Len()
+	room := takenRoom - len(opening(1000)) - last.Len()
 	var replies []int
 	for _, w := range t.Woken {
 		room -= len(w.text(t.Zone, t.At, ""))
@@ -288,7 +292,7 @@ func (t *Taken) Text() string {
 		out.WriteString(w.text(t.Zone, t.At, reply))
 	}
 	out.WriteString(last.String())
-	return out.String()
+	return opening(strings.Count(out.String(), "\n")) + out.String()
 }
 
 // takenRoom bounds what a listener prints, in bytes: Claude Code shows a
