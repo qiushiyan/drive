@@ -435,6 +435,16 @@ func (d *Driver) claim(b *batch.Batch, e *Ending, p *pace) bool {
 	return posts
 }
 
+// readFirst is what to run about a session a wake carries without its reply:
+// read it, then what its ending decides.
+func (d *Driver) readFirst(o *Observation, state State) string {
+	next := d.run("read", o.Label)
+	if n := d.nextFor(o, state, d.Host.Shells(o.Session.Status.PID)); n != "" {
+		return "read its reply first (" + next + "); then " + n
+	}
+	return "read its reply first (" + next + ")"
+}
+
 // carried is the other sessions whose turns are over at a view no wake has
 // carried, each with its own watch armed: this post tells the driver of them
 // all. A turn whose job still runs goes along only when it asks.
@@ -573,8 +583,7 @@ func (d *Driver) post(label string, e *Ending, note string, p posting) error {
 		e.Waiting = d.waiterLines(b, e.Label) // ahead of next:, which the wake ends on
 		e.Asks = openAsksOn(b, e.Label)
 		if e.Next == "" && e.State == Done {
-			e.Next = fmt.Sprintf("decide from its reply: %s; %s (when it waits on a decision that only the owner can make, record its ask and leave out --until); or %s",
-				d.run("send", view, text("…")), d.run("park", view, "--until", "WHEN", text("…")), d.run("close", view))
+			e.Next = d.decideFrom(view)
 		}
 		first := d.briefLine() + again
 		reply, next := e.Reply, e.Next
@@ -584,8 +593,7 @@ func (d *Driver) post(label string, e *Ending, note string, p posting) error {
 				e.Reply = "…" + string(body[len(body)-replyCap:])
 			}
 			if strings.HasPrefix(e.Reply, "…") && e.Next != "" {
-				// What it asks may stand in what the wake cut.
-				e.Next = fmt.Sprintf("its reply is cut above: read all of it first (%s); then %s", d.run("read", e.Label), e.Next)
+				e.Next = cutReplyNext(d.run("read", e.Label), e.Next)
 			}
 			return first + tail(e.Text(), outputCap-len(first))
 		}

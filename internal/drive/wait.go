@@ -117,13 +117,11 @@ func (d *Driver) wait(ref string, planFor func(o *Observation, t Turn, stable ti
 			return e, nil
 		}
 		misses = 0
-		st := o.Session.Status
 		key := string(o.State()) + o.Session.Since().String()
 		if key != last {
 			last, stable = key, d.now()
 		}
 		t := d.turnNow(o)
-		state := t.State
 		var plan wakePlan
 		ended := false
 		if t.Over {
@@ -131,19 +129,9 @@ func (d *Driver) wait(ref string, planFor func(o *Observation, t Turn, stable ti
 			ended = plan.covered || !d.now().Before(plan.at)
 		}
 		if ended {
-			e := &Ending{Label: o.Label, Block: o.Session.Block, State: state, Msg: st.Msg, Error: o.Frontier.Error,
-				Shells: t.Shells, Orphans: t.Orphans, Capped: t.Shells > 0, Pending: o.Frontier.Pending, View: o.View,
-				Account: o.Session.Account, Jobs: d.Host.Shells(o.Session.Status.PID), now: d.now()}
-			if a, local := o.Frontier.Answer(); a != nil {
-				e.Reply = tail(answerText(o.Frontier, a, local), replyTail)
-			}
-			if state.blocked() {
-				if screen, err := d.Term.Capture(o.Session.Block, false); err == nil {
-					e.Screen = lastLines(screen, 25)
-				}
-			}
+			e := d.endingOf(o, t)
+			e.Reply = tail(e.Reply, replyTail)
 			d.noteLimit(b, o)
-			e.Next = d.nextFor(o, state, e.Jobs)
 			e.Covered, e.post = plan.covered, posting{why: plan.why, due: plan.at}
 			if plan.covered || mayEnd == nil || mayEnd(e) {
 				return e, nil
@@ -151,6 +139,37 @@ func (d *Driver) wait(ref string, planFor func(o *Observation, t Turn, stable ti
 		}
 		d.sleep(5 * d.poll() / 2)
 	}
+}
+
+// endingOf is how the turn o observes ended, its newest reply whole: what
+// every message about an ending is written from.
+func (d *Driver) endingOf(o *Observation, t Turn) *Ending {
+	e := &Ending{Label: o.Label, Block: o.Session.Block, State: t.State, Msg: o.Session.Status.Msg, Error: o.Frontier.Error,
+		Shells: t.Shells, Orphans: t.Orphans, Capped: t.Shells > 0, Pending: o.Frontier.Pending, View: o.View,
+		Account: o.Session.Account, Jobs: d.Host.Shells(o.Session.Status.PID), now: d.now()}
+	if a, local := o.Frontier.Answer(); a != nil {
+		e.Reply = answerText(o.Frontier, a, local)
+	}
+	if t.State.blocked() {
+		if screen, err := d.Term.Capture(o.Session.Block, false); err == nil {
+			e.Screen = lastLines(screen, 25)
+		}
+	}
+	e.Next = d.nextFor(o, t.State, e.Jobs)
+	return e
+}
+
+// decideFrom is what a driver runs about a finished turn whose ending decides
+// nothing by itself.
+func (d *Driver) decideFrom(view string) string {
+	return fmt.Sprintf("decide from its reply: %s; %s (when it waits on a decision that only the owner can make, record its ask and leave out --until); or %s",
+		d.run("send", view, text("…")), d.run("park", view, "--until", "WHEN", text("…")), d.run("close", view))
+}
+
+// cutReplyNext is next for a message that shows only part of the reply, which
+// readAll prints whole: what it asks may stand in what was cut.
+func cutReplyNext(readAll, next string) string {
+	return fmt.Sprintf("its reply is cut above: read all of it first (%s); then %s", readAll, next)
 }
 
 // nextFor is what a driver runs about a session whose turn ended in state,
@@ -222,21 +241,7 @@ func (e *Ending) Text() string {
 		what = string(e.State)
 	}
 	fmt.Fprintf(&b, "%s (%s): %s\n", e.Label, rex.Short(e.Block), what)
-	if e.Error != nil {
-		fmt.Fprintf(&b, "error: %s — %q (account %s)\n", e.Error.Kind, e.Error.Text, e.Account)
-	}
-	for _, j := range e.Jobs {
-		fmt.Fprintf(&b, "a background job of its runs%s: %s\n", jobAge(j, e.now), clip(j.Command, 100))
-	}
-	if e.Pending != nil && e.State.blocked() {
-		fmt.Fprintf(&b, "pending %s: %s\n", e.Pending.Name, clip(e.Pending.Input, 400))
-	}
-	if e.Msg != "" && e.State.blocked() {
-		fmt.Fprintf(&b, "prompt: %s\n", e.Msg)
-	}
-	if e.Msg != "" && e.State == Gone {
-		fmt.Fprintf(&b, "why: %s\n", e.Msg)
-	}
+	b.WriteString(e.facts())
 	if e.Reply != "" {
 		fmt.Fprintf(&b, "--- reply (end) ---\n%s\n", e.Reply)
 	}
@@ -259,6 +264,28 @@ func (e *Ending) Text() string {
 	}
 	if e.Next != "" {
 		fmt.Fprintf(&b, "next: %s\n", e.Next)
+	}
+	return b.String()
+}
+
+// facts is what an ending has beside its reply and its screen, a line each:
+// the error that ended it, the jobs it runs, what a prompt waits on.
+func (e *Ending) facts() string {
+	var b strings.Builder
+	if e.Error != nil {
+		fmt.Fprintf(&b, "error: %s — %q (account %s)\n", e.Error.Kind, e.Error.Text, e.Account)
+	}
+	for _, j := range e.Jobs {
+		fmt.Fprintf(&b, "a background job of its runs%s: %s\n", jobAge(j, e.now), clip(j.Command, 100))
+	}
+	if e.Pending != nil && e.State.blocked() {
+		fmt.Fprintf(&b, "pending %s: %s\n", e.Pending.Name, clip(e.Pending.Input, 400))
+	}
+	if e.Msg != "" && e.State.blocked() {
+		fmt.Fprintf(&b, "prompt: %s\n", e.Msg)
+	}
+	if e.Msg != "" && e.State == Gone {
+		fmt.Fprintf(&b, "why: %s\n", e.Msg)
 	}
 	return b.String()
 }

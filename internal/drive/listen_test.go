@@ -55,7 +55,8 @@ func TestASessionDriversWakeWaitsForItsListenerWhichTakingDoesNotHear(t *testing
 		t.Fatal(err)
 	}
 	text := took.Text()
-	for _, want := range []string{"- T1: done at T1@", "next: read its reply first (drive --batch b1 read T1)",
+	for _, want := range []string{"- T1: done at T1@", "--- T1's reply, whole, 27 characters ---\nBuilt it; ready for review.\n--- end of T1's reply ---\n",
+		"  next for T1: decide from its reply: drive --batch b1 send T1@",
 		"next: act on each, then listen again, in the background: drive --batch b1 listen"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("the listener prints each woken session as it stands, and itself again last; missing %q in:\n%s", want, text)

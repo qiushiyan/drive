@@ -2,12 +2,15 @@ package drive
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/qiushiyan/drive/internal/batch"
+	"github.com/qiushiyan/drive/internal/progress"
 	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/session"
 	"github.com/qiushiyan/drive/internal/turn"
@@ -33,13 +36,25 @@ type Taken struct {
 	Batch string
 	At    time.Time
 	Zone  *time.Location
-	Lines []string // a line per session, timer or watchdog report
-	Brief string   // the file a driver reads again once its context lost it, "" when there is none
-	Ended string   // the batch stopped being live while the listener waited: why
+	Woken []Woken // what each wake was about, in the order left, a session once
+	Brief string  // the file a driver reads again once its context lost it, "" when there is none
+	Ended string  // the batch stopped being live while the listener waited: why
 	// Running says a listener already ran, so this one started nothing and
 	// took nothing.
 	Running bool
 	Next    string
+}
+
+// Woken is one thing a wake was about: a session whose turn is over, or a
+// line that says it all, as a timer's note does.
+type Woken struct {
+	Line    string
+	Ending  *Ending // nil when Line says it all; its reply is whole
+	SID     string
+	ReadAll string // what reads its reply whole
+	// Summary is what claude-steps shows of the session, beside the reply
+	// that tells its own story; nil when nothing reads it here.
+	Summary *progress.SummaryRead
 }
 
 // Listen waits for wakes left for the batch's driver and takes them. Only
@@ -94,18 +109,26 @@ func (d *Driver) Listen() (*Taken, error) {
 		if ended := d.endedWhy(b); ended != "" {
 			return &Taken{Batch: b.Meta.Name, At: d.now(), Zone: b.Zone(), Ended: ended}, nil
 		}
-		var took []batch.Event
-		err := b.Locked(func(evs []batch.Event) error {
-			if took = batch.Untaken(evs); len(took) == 0 {
-				return nil
-			}
-			return b.Append(batch.Event{At: d.now(), Kind: batch.KindTaken})
-		})
+		evs, err := b.Events()
 		if err != nil {
 			return nil, err
 		}
-		if len(took) > 0 {
-			return d.taken(b, took), nil
+		if left := batch.Untaken(evs); len(left) > 0 {
+			// Every session is read before the take goes on record, so a
+			// listener killed while it reads has taken nothing: a timer's wake
+			// is never posted again. A wake left meanwhile is read too.
+			t := d.taken(b, left)
+			took := false
+			err := b.Locked(func(evs []batch.Event) error {
+				if took = len(batch.Untaken(evs)) == len(left); !took {
+					return nil
+				}
+				return b.Append(batch.Event{At: d.now(), Kind: batch.KindTaken})
+			})
+			if err != nil || took {
+				return t, err
+			}
+			continue
 		}
 		d.sleep(d.poll())
 	}
@@ -125,33 +148,44 @@ func (d *Driver) endedWhy(b *batch.Batch) string {
 	return fmt.Sprintf("batch %s is no longer live: it ended, or a new batch of its driver's replaced it", b.Meta.Name)
 }
 
-// taken reads what each wake took is about, as it stands now: a session's
-// state, view and what to run, a timer's note, the watchdog's lines. A
-// session woken twice is read once.
+// taken reads what each wake is about, as it stands now: a session's turn,
+// its reply and what claude-steps shows of it, a timer's note, the watchdog's
+// lines. A session woken twice is read once.
 func (d *Driver) taken(b *batch.Batch, wakes []batch.Event) *Taken {
 	t := &Taken{Batch: b.Meta.Name, At: d.now(), Zone: b.Zone(), Brief: d.sessionBrief(),
 		Next: "act on each, then listen again, in the background: " + d.run("listen")}
 	evs, _ := b.Events()
 	members := batch.Members(evs)
 	seen := map[string]bool{}
+	var sids []string
 	for _, w := range wakes {
 		switch {
 		case w.Session == "" && strings.HasPrefix(w.Note, watchdogNote):
-			t.Lines = append(t.Lines, w.Note)
+			t.Woken = append(t.Woken, Woken{Line: w.Note})
 		case w.Session == "":
-			t.Lines = append(t.Lines, "timer done: "+w.Note)
+			t.Woken = append(t.Woken, Woken{Line: "timer done: " + w.Note})
 		case !seen[w.Session]:
 			seen[w.Session] = true
-			t.Lines = append(t.Lines, d.sessionNow(b, members, w.Session))
+			woken := d.sessionNow(b, members, w.Session)
+			if woken.tells() {
+				sids = append(sids, woken.SID)
+			}
+			t.Woken = append(t.Woken, woken)
+		}
+	}
+	read := d.summaries(sids)
+	for i := range t.Woken {
+		if s, ok := read[t.Woken[i].SID]; ok && t.Woken[i].tells() {
+			t.Woken[i].Summary = &s
 		}
 	}
 	return t
 }
 
 // sessionNow is a woken session as it stands now, with what to run.
-func (d *Driver) sessionNow(b *batch.Batch, members []*batch.Member, label string) string {
+func (d *Driver) sessionNow(b *batch.Batch, members []*batch.Member, label string) Woken {
 	if m := batch.Find(members, label); m != nil && m.Closed {
-		return label + ": closed since its wake"
+		return Woken{Line: label + ": closed since its wake"}
 	}
 	o, err := d.observe(b, members, label)
 	if err != nil {
@@ -160,31 +194,25 @@ func (d *Driver) sessionNow(b *batch.Batch, members []*batch.Member, label strin
 		if next != "" {
 			line += "; next: " + next
 		}
-		return line
+		return Woken{Line: line}
 	}
 	t := d.turnNow(o)
 	if !t.Over {
-		return fmt.Sprintf("%s: working again at %s, its wake comes when that turn ends", label, o.View)
+		return Woken{Line: fmt.Sprintf("%s: working again at %s, its wake comes when that turn ends", label, o.View)}
 	}
-	line := fmt.Sprintf("%s: %s at %s", label, t.State, o.View)
-	if asks := openAsksOn(o.in, label); asks != "" {
-		line += "; " + asks
+	e := d.endingOf(o, t)
+	e.Asks, e.Waiting = openAsksOn(o.in, label), d.waiterLines(b, label)
+	if e.Next == "" {
+		e.Next = d.decideFrom(o.View.String())
 	}
-	line += "; next: " + d.readFirst(o, t.State)
-	if w := strings.TrimSpace(d.waiterLines(b, label)); w != "" {
-		line += "\n  " + strings.ReplaceAll(w, "\n", "\n  ")
-	}
-	return line
+	return Woken{Ending: e, SID: o.Session.ID, ReadAll: d.run("read", label)}
 }
 
-// readFirst is what to run about a woken session whose reply the message
-// does not carry: read it, then what its ending decides.
-func (d *Driver) readFirst(o *Observation, state State) string {
-	next := d.run("read", o.Label)
-	if n := d.nextFor(o, state, d.Host.Shells(o.Session.Status.PID)); n != "" {
-		return "read its reply first (" + next + "); then " + n
-	}
-	return "read its reply first (" + next + ")"
+// tells says the ending is decided from what the session wrote: one stopped
+// on a prompt, an API error or a rejected login is decided from that, its
+// newest reply being an earlier turn's.
+func (w Woken) tells() bool {
+	return w.Ending != nil && !w.Ending.State.onPrompt() && !w.Ending.State.failed()
 }
 
 // openAsksOn names the asks still open on a session, "" when none is: what
@@ -233,14 +261,116 @@ func (t *Taken) Text() string {
 		return out.String()
 	}
 	fmt.Fprintf(&out, "batch %s, taken %s:\n", t.Batch, t.At.In(t.Zone).Format("15:04"))
-	for _, l := range t.Lines {
-		fmt.Fprintf(&out, "- %s\n", l)
-	}
+	var last strings.Builder
 	if t.Brief != "" {
-		fmt.Fprintf(&out, "Read %s and the skill beside it again first if they are no longer in your context.\n", t.Brief)
+		fmt.Fprintf(&last, "Read %s and the skill beside it again first if they are no longer in your context.\n", t.Brief)
 	}
-	fmt.Fprintf(&out, "next: %s\n", t.Next)
+	fmt.Fprintf(&last, "next: %s\n", t.Next)
+	// Everything but the replies has its room first, then the replies share
+	// what is left.
+	room := takenRoom - out.Len() - last.Len()
+	var replies []int
+	for _, w := range t.Woken {
+		room -= len(w.text(t.Zone, t.At, ""))
+		if w.tells() {
+			replies = append(replies, len(w.Ending.Reply))
+		}
+	}
+	share := fairShare(replies, room)
+	for _, w := range t.Woken {
+		reply := ""
+		if w.tells() {
+			reply = w.Ending.Reply
+			if len(reply) > share {
+				reply = cutMiddle(reply, share, w.ReadAll)
+			}
+		}
+		out.WriteString(w.text(t.Zone, t.At, reply))
+	}
+	out.WriteString(last.String())
 	return out.String()
+}
+
+// takenRoom bounds what a listener prints, in bytes: Claude Code shows a
+// command's output up to 30,000 characters and past that a 2,000-character
+// preview, which would lose the replies and next: both.
+const takenRoom = 26_000
+
+// fairShare is the most each reply may take of room for all to fit: one
+// under it leaves what it does not use to the rest.
+func fairShare(sizes []int, room int) int {
+	sizes = slices.Sorted(slices.Values(sizes))
+	share := room
+	for i, n := range sizes {
+		if share = room / (len(sizes) - i); n > share {
+			return max(share, 0)
+		}
+		room -= n
+	}
+	return math.MaxInt // all fit
+}
+
+// cutMiddle is a reply cut to n bytes, its opening and its end kept, as a
+// verdict leads and what waits on someone closes.
+func cutMiddle(reply string, n int, readAll string) string {
+	mark := fmt.Sprintf("\n[… cut here: %d characters in all; %s prints them …]\n", utf8.RuneCountInString(reply), readAll)
+	n = max(n-len(mark), 0)
+	head := min(n/3, 2_000)
+	end := len(reply) - (n - head)
+	for head > 0 && !utf8.RuneStart(reply[head]) {
+		head--
+	}
+	for end < len(reply) && !utf8.RuneStart(reply[end]) {
+		end++
+	}
+	return reply[:head] + mark + reply[end:]
+}
+
+// text is what a listener prints of one thing woken, its reply as given: the
+// facts of its ending, the reply between lines that name it, so nothing in it
+// reads as drive's own, then its transcript's side and what to run, last.
+func (w Woken) text(zone *time.Location, now time.Time, reply string) string {
+	if w.Ending == nil {
+		return "- " + w.Line + "\n"
+	}
+	e := w.Ending
+	var b strings.Builder
+	fmt.Fprintf(&b, "- %s: %s at %s", e.Label, e.State, e.View)
+	if e.Asks != "" {
+		b.WriteString("; " + e.Asks)
+	}
+	b.WriteString("\n" + indented(e.facts()))
+	next := e.Next
+	switch {
+	case !w.tells() && e.Screen != "":
+		fmt.Fprintf(&b, "--- %s's screen (end) ---\n%s\n--- end of %s's screen ---\n", e.Label, e.Screen, e.Label)
+	case w.tells() && e.Reply == "":
+		b.WriteString("  it wrote no reply\n")
+	case w.tells():
+		how := "whole"
+		if reply != e.Reply {
+			how, next = "cut", cutReplyNext(w.ReadAll, next)
+		}
+		fmt.Fprintf(&b, "--- %s's reply, %s, %d characters ---\n%s\n--- end of %s's reply ---\n", e.Label, how, utf8.RuneCountInString(e.Reply), reply, e.Label)
+	}
+	if s := w.Summary; s != nil && s.Err != nil {
+		fmt.Fprintf(&b, "  what its transcript shows could not be read: %s\n", firstLine(s.Err.Error()))
+	} else if s != nil {
+		fmt.Fprintf(&b, "  %s's transcript shows, by claude-steps (dated facts; a subagent's commits, and work done without a stage's skill, are not seen):\n%s",
+			e.Label, indented(indented(strings.Join(transcriptLines(s.Summary, zone, now), "\n"))))
+	}
+	b.WriteString(indented(e.Waiting))
+	fmt.Fprintf(&b, "  next for %s: %s\n", e.Label, next)
+	return b.String()
+}
+
+// indented is lines each set in by two spaces, "" for none.
+func indented(lines string) string {
+	lines = strings.TrimRight(lines, "\n")
+	if lines == "" {
+		return ""
+	}
+	return "  " + strings.ReplaceAll(lines, "\n", "\n  ") + "\n"
 }
 
 // doorbellLine is what the watchdog types into a session driver's block when
@@ -366,15 +496,7 @@ func (d *Driver) listenerLine(b *batch.Batch, evs []batch.Event, zone *time.Loca
 }
 
 // joinLines joins the lines that say something, one to a line.
-func joinLines(lines ...string) string {
-	var out []string
-	for _, l := range lines {
-		if l != "" {
-			out = append(out, l)
-		}
-	}
-	return strings.Join(out, "\n")
-}
+func joinLines(lines ...string) string { return joinWords("\n", lines...) }
 
 // driverWorking says the session batch's driver is mid-turn, which starts
 // its listener when the turn ends: wakes waiting meanwhile are no stall.
