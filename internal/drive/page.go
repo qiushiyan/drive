@@ -676,6 +676,9 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 	if branch := c.Summary.Branch; branch != "" {
 		s.Facts = append(s.Facts, factView{Title: "Branch", Text: branch})
 	}
+	if seen := commitsSeen(c.Summary.Summary, ov.Zone, now); seen != "" {
+		s.Facts = append(s.Facts, factView{Title: "Commits", Text: seen})
+	}
 	if m.Dir != "" {
 		s.Facts = append(s.Facts, factView{Title: "Directory", Text: tilde(m.Dir)})
 	}

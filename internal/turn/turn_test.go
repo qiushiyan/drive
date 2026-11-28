@@ -425,6 +425,9 @@ func TestAReplyBelongsToTheTurnThatWroteIt(t *testing.T) {
 	says := func(text string) string {
 		return `{"type":"assistant","uuid":"a-` + text[:3] + `","timestamp":"2026-11-28T10:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"` + text + `"}]}}`
 	}
+	absorbed := `{"attachment":{"type":"queued_command","prompt":"and the docs","commandMode":"prompt","origin":{"kind":"human"}},"type":"attachment","uuid":"q1","timestamp":"2026-11-28T10:00:00Z"}`
+	unsigned := `{"type":"user","uuid":"n2","timestamp":"2026-11-28T10:00:00Z","message":{"role":"user","content":"<task-notification>done</task-notification>"}}`
+	peer := `{"type":"user","uuid":"m1","timestamp":"2026-11-28T10:00:00Z","isMeta":true,"origin":{"kind":"peer"},"message":{"role":"user","content":"Another Claude session sent a message: hello"}}`
 	notified := `{"type":"user","uuid":"n1","timestamp":"2026-11-28T10:00:00Z","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>done</task-notification>"}}`
 	compacted := `{"type":"user","uuid":"c1","timestamp":"2026-11-28T10:00:01Z","message":{"role":"user","content":"<local-command-stdout>Compacted </local-command-stdout>"}}`
 	for name, tc := range map[string]struct {
@@ -432,13 +435,16 @@ func TestAReplyBelongsToTheTurnThatWroteIt(t *testing.T) {
 		want  string
 		local bool
 	}{
-		"its own":                             {[]string{user("build"), says("Built it.")}, "Built it.", false},
-		"a prompt since":                      {[]string{user("build"), says("Built it."), user("check")}, "", false},
-		"its own after a prompt":              {[]string{user("build"), says("Built it."), user("check"), says("Checking.")}, "Checking.", false},
-		"a turn a notification started":       {[]string{user("build"), says("Built it."), notified}, "", false},
-		"words after that notification":       {[]string{user("build"), says("Built it."), notified, says("The job ended.")}, "The job ended.", false},
-		"a command's output":                  {[]string{user("build"), says("Built it."), user("/compact"), compacted}, "Compacted", true},
-		"a prompt since the command's output": {[]string{user("build"), says("Built it."), user("/compact"), compacted, user("check")}, "", false},
+		"its own":                                          {[]string{user("build"), says("Built it.")}, "Built it.", false},
+		"a prompt since":                                   {[]string{user("build"), says("Built it."), user("check")}, "", false},
+		"its own after a prompt":                           {[]string{user("build"), says("Built it."), user("check"), says("Checking.")}, "Checking.", false},
+		"a turn a notification started":                    {[]string{user("build"), says("Built it."), notified}, "", false},
+		"words after that notification":                    {[]string{user("build"), says("Built it."), notified, says("The job ended.")}, "The job ended.", false},
+		"a message the running turn absorbed":              {[]string{user("build"), says("Built it."), absorbed}, "Built it.", false},
+		"a notification an older Claude Code did not sign": {[]string{user("build"), says("Built it."), unsigned}, "", false},
+		"a turn another session's message started":         {[]string{user("build"), says("Built it."), peer}, "", false},
+		"a command's output":                               {[]string{user("build"), says("Built it."), user("/compact"), compacted}, "Compacted", true},
+		"a prompt since the command's output":              {[]string{user("build"), says("Built it."), user("/compact"), compacted, user("check")}, "", false},
 	} {
 		f, err := Read(strings.NewReader(strings.Join(tc.rows, "\n")))
 		if err != nil {

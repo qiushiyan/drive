@@ -30,7 +30,7 @@ type Entry struct {
 	ID   string
 	At   time.Time
 	Text string
-	turn int // which turn wrote it, counted as they start
+	turn int // which turn wrote it, by the rows that start one
 }
 
 // APIError is an API failure that ended the turn after the newest prompt.
@@ -344,10 +344,15 @@ func Read(r io.Reader) (Frontier, error) {
 				continue
 			}
 			if e.human() && !e.IsMeta && !e.IsCompactSummary && typed(text) {
-				f.take(Prompt{ID: e.UUID, At: e.at(), Text: AsTyped(text), Known: true}, &q)
-			} else if !e.human() && !e.IsMeta && text != "" {
-				q.started() // a task notification or another session's message starts a turn
 				f.turns++
+				f.take(Prompt{ID: e.UUID, At: e.at(), Text: AsTyped(text), Known: true}, &q)
+			} else if !e.human() && text != "" || strings.HasPrefix(text, "<task-notification>") {
+				// A task notification, which an older Claude Code records
+				// without its origin, or another session's message.
+				f.turns++
+				if !e.human() && !e.IsMeta {
+					q.started()
+				}
 			}
 		case "system":
 			text, _ := e.text()
@@ -366,6 +371,7 @@ func Read(r io.Reader) (Frontier, error) {
 						q.started() // the mod's passes through the queue
 						continue
 					}
+					f.turns++
 					f.take(Prompt{ID: e.UUID, At: e.at(), Text: AsTyped(text), Known: true}, &q)
 				case e.CommandRun != nil && e.CommandRun.Command == "cd":
 				default:
@@ -392,7 +398,7 @@ func Read(r io.Reader) (Frontier, error) {
 				q.popAll()
 			}
 		case "attachment":
-			// What a running turn absorbed from the queue.
+			// What a running turn absorbed from the queue: the turn goes on.
 			var a struct {
 				Type   string                 `json:"type"`
 				Prompt json.RawMessage        `json:"prompt"`
@@ -429,7 +435,6 @@ func (f *Frontier) take(p Prompt, q *queue) {
 		q.taken()
 	}
 	f.Error, f.Interrupted = nil, false
-	f.turns++
 }
 
 func toolInput(raw json.RawMessage) string {

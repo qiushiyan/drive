@@ -444,6 +444,15 @@ func (c *Claude) Busy(prompt string) {
 	c.Set("working", "", "")
 }
 
+// Absorb has the running turn take in a message typed while it works, as
+// Claude Code does between tool calls: the turn goes on.
+func (c *Claude) Absorb(text string) {
+	c.Write(map[string]any{"type": "queue-operation", "operation": "enqueue", "content": text},
+		map[string]any{"type": "queue-operation", "operation": "remove", "content": text, "reason": "absorbed_mid_turn"},
+		map[string]any{"type": "attachment", "uuid": c.w.uuid(), "attachment": map[string]any{"type": "queued_command", "prompt": text,
+			"commandMode": "prompt", "origin": map[string]any{"kind": "human"}}})
+}
+
 // Done ends the turn with a reply. A prompt typed while it ran is taken
 // next: its prompt hook fired when it was queued, so Rex keeps reading the
 // done this turn's Stop reported while the session works on it.

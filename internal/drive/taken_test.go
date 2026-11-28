@@ -8,6 +8,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -166,6 +167,7 @@ func TestALongWakeIsWhole(t *testing.T) {
 // earlier turn's reply says nothing of it, and no stage bears on it.
 func TestAWakeOnAPromptOrAnErrorCarriesWhatItStoppedOn(t *testing.T) {
 	r, _ := sessionRig(t)
+	_ = os.MkdirAll(filepath.Join(r.d.Cfg.Home, ".claude-accounts", "other@example.com", "sessions"), 0o755)
 	prog := &taking{prs: prs{}}
 	r.d.Progress = prog
 	c, e, l := adopted(t, r, "T1"), adopted(t, r, "T2"), adopted(t, r, "T3")
@@ -188,7 +190,7 @@ func TestAWakeOnAPromptOrAnErrorCarriesWhatItStoppedOn(t *testing.T) {
 		"- T1: blocked:permission at T1@", "pending Bash: ", "pnpm install", "\nThe lockfile moved, so this installs first.\n--- end of T1's reply ---\n",
 		"Do you want to proceed? 1. Yes 2. No", "next for T1: ", "respond T1@",
 		"- T2: error at T2@", `error: overloaded_error — "Overloaded"`, "next for T2: ",
-		"- T3: blocked:auth at T3@", "error: authentication_failed", "next for T3: ",
+		"- T3: blocked:auth at T3@", "error: authentication_failed", "--account other@example.com start\n",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the wake says %q", want)
@@ -354,7 +356,7 @@ func TestEverySurfaceNamesTheSameStage(t *testing.T) {
 		"L": {step("onboard", "relay", "a-kind-of-tomorrow", 2, 0)},
 		"C": {later(step("review", "round", "review-r3", 60, 4), "strategic-review-brief", 10), step("pr-review", "skill", "pl-land", 30, 1)},
 	} {
-		prog.steps[batch.Find(members, label).SID] = progress.Summary{Stages: s}
+		prog.steps[batch.Find(members, label).SID] = progress.Summary{Stages: s, Commits: 6, CommitAt: at(4)}
 	}
 	want := map[string]string{"W": "build: pasted implement-now, 5 commits since", "P": "verify: pl-verify, 1 commit since", "Q": "", "L": "onboard: relay a-kind-of-tomorrow",
 		"C": "review: pasted strategic-review-brief"} // asked for after its run, and after every other stage's
@@ -419,6 +421,9 @@ func TestEverySurfaceNamesTheSameStage(t *testing.T) {
 	if strings.Contains(strip, "no step under") {
 		t.Error("the track shows a bare stage as bare, and nothing says it twice")
 	}
+	if !regexp.MustCompile(`<dt>Commits</dt><dd>6 commits seen, the newest .{5,11} \(4m ago\)</dd>`).MatchString(strip) {
+		t.Errorf("an opened card says what was committed in all:\n%s", strip)
+	}
 	// What could not be read says so, where an empty cell would read as none.
 	if !strings.Contains(text, "stages and pull requests not read for E: claude-steps: no such session\n") || !strings.Contains(string(body), `"stages_error":"claude-steps: no such session"`) {
 		t.Errorf("status says E's stages were not read:\n%s", text)
@@ -431,6 +436,17 @@ func TestEverySurfaceNamesTheSameStage(t *testing.T) {
 	}
 	if n := prog.reads.Load(); n != 3 || len(prog.named[2]) != 7 {
 		t.Errorf("so does metrics, which counts every session of the batch: %d calls, the last naming %d", n, len(prog.named[2]))
+	}
+}
+
+// A read that failed for every session leaves each one unread, never unmerged.
+func TestMetricsCountEverySessionOfAFailedRead(t *testing.T) {
+	r, _ := sessionRig(t)
+	adopted(t, r, "T1")
+	adopted(t, r, "T2")
+	r.d.Progress = &taking{prs: prs{}, err: errors.New("claude-steps: no answer within 10s")}
+	if m, err := r.d.Metrics(); err != nil || m.Unread != 2 {
+		t.Fatalf("both sessions are unread: %+v %v", m, err)
 	}
 }
 
@@ -455,7 +471,10 @@ func TestStagesAreReadInOnePlace(t *testing.T) {
 			ast.Inspect(src, func(n ast.Node) bool {
 				switch n := n.(type) {
 				case *ast.SelectorExpr:
-					if name := n.Sel.Name; name == "Summaries" || name == "Mention" || name == "CollectedAt" || name == "CommitsSince" && !strings.HasSuffix(f, "json.go") {
+					name := n.Sel.Name
+					of, chained := n.X.(*ast.SelectorExpr)
+					ofStep := chained && of.Sel.Name == "Step" && (name == "Name" || name == "Kind")
+					if name == "Summaries" || name == "Mention" || name == "CollectedAt" || ofStep {
 						t.Errorf("%s reads .%s: take a session's stages from d.summaries, and what a step is or says from stageNow, newestStep, stageLines or transcriptLines (internal/drive/stages.go)", f, name)
 					}
 				case *ast.BasicLit:
@@ -475,32 +494,50 @@ func interrupt(c *testkit.Claude) {
 	c.Set("done", "", "")
 }
 
-// An interrupted turn that wrote nothing has no reply: the newest in its
-// transcript is an earlier turn's, which would read as its own. What the
-// turn did write before it was cut short is where it stopped.
-func TestAnInterruptedTurnsWakeCarriesOnlyItsOwnWords(t *testing.T) {
-	r, _ := sessionRig(t)
-	r.d.Progress = &taking{prs: prs{}}
-	c, w := adopted(t, r, "T1"), adopted(t, r, "T2")
-	done(c, "start", "The earlier turn approves the release.")
-	done(w, "start", "The earlier turn approves the release.")
-	c.Busy("now stop and check")
-	w.Busy("now check")
-	w.Say("Checking the migration first.")
-	interrupt(c)
-	interrupt(w)
-	leftWake(t, r, c, "T1")
-	leftWake(t, r, w, "T2")
-	text := listened(t, r)
-	if strings.Contains(text, "approves the release") {
-		t.Error("an earlier turn's reply is no reply of this one's")
-	}
-	for _, want := range []string{"T1: interrupted at", "it wrote nothing this turn", "T2: interrupted at", "\nChecking the migration first.\n--- end of T2's reply ---\n"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("the wake says %q", want)
-		}
-	}
-	if t.Failed() {
-		t.Log(text)
+// A turn cut short is shown by its own words alone: the newest reply before it
+// is an earlier turn's, which would read as its own, while what it wrote
+// before it was cut short is where it stopped. It says nothing of what comes
+// next, as a denied command and a restart are cut short alike.
+func TestATurnCutShortCarriesOnlyItsOwnWords(t *testing.T) {
+	const earlier = "The earlier turn approves the release."
+	unsigned := map[string]any{"type": "user", "uuid": "n-1", "message": map[string]any{"role": "user", "content": "<task-notification>done</task-notification>"}}
+	for name, tc := range map[string]struct {
+		turn func(c *testkit.Claude)
+		says string
+	}{
+		"it wrote nothing": {func(c *testkit.Claude) { c.Busy("check"); interrupt(c) }, "\n  it wrote nothing this turn\n"},
+		"it wrote first":   {func(c *testkit.Claude) { c.Busy("check"); c.Say("Checking."); interrupt(c) }, "\nChecking.\n--- end of T1's reply ---\n"},
+		"it took in a message": {func(c *testkit.Claude) {
+			c.Busy("check")
+			c.Say("One decision.")
+			c.Absorb("and the docs")
+			interrupt(c)
+		}, "\nOne decision.\n--- end of T1's reply ---\n"},
+		"a compaction came before it": {func(c *testkit.Claude) { c.Compacted(); c.Busy("check"); interrupt(c) }, "\n  it wrote nothing this turn\n"},
+		"a notification started it": {func(c *testkit.Claude) {
+			c.Write(unsigned)
+			c.Set("working", "", "")
+			c.Ask("pnpm install")
+		}, "\n  pending Bash: pnpm install"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := sessionRig(t)
+			c := adopted(t, r, "T1")
+			r.d.Progress = &taking{prs: prs{c.SID: {Stages: stages(ran("build", r.w.Clock.Now()))}}}
+			done(c, "start", earlier)
+			r.w.Clock.Sleep(time.Minute)
+			tc.turn(c)
+			leftWake(t, r, c, "T1")
+			text := listened(t, r)
+			if strings.Contains(text, earlier) || !strings.Contains(text, tc.says) {
+				t.Errorf("the wake says %q and no earlier reply:\n%s", tc.says, text)
+			}
+			if !strings.Contains(text, "T1: interrupted at") {
+				return
+			}
+			if !strings.Contains(text, "T1's transcript shows") || !strings.Contains(text, "next for T1: decide its step from the above, on T1@") {
+				t.Errorf("it stands where its driver judges it:\n%s", text)
+			}
+		})
 	}
 }

@@ -151,6 +151,14 @@ func stageLines(s progress.Summary, zone *time.Location, now time.Time) (lines, 
 	return lines, none
 }
 
+// commitsSeen is what a session committed in all, "" for none seen.
+func commitsSeen(s progress.Summary, zone *time.Location, now time.Time) string {
+	if s.Commits == 0 {
+		return ""
+	}
+	return plural(s.Commits, "commit") + " seen, the newest " + agoAt(s.CommitAt, zone, now)
+}
+
 // transcriptLines is what a wake says of a session's transcript: its stages,
 // its commits and pull requests, and what the reader may lack.
 func transcriptLines(s progress.Summary, zone *time.Location, now time.Time) []string {
@@ -161,8 +169,8 @@ func transcriptLines(s progress.Summary, zone *time.Location, now time.Time) []s
 	if len(s.Stages) == 0 {
 		lines = append(lines, "claude-steps has no stages configured")
 	}
-	if s.Commits > 0 {
-		lines = append(lines, plural(s.Commits, "commit")+" seen, the newest "+agoAt(s.CommitAt, zone, now))
+	if seen := commitsSeen(s, zone, now); seen != "" {
+		lines = append(lines, seen)
 	}
 	for _, p := range s.PRs {
 		how := "linked"

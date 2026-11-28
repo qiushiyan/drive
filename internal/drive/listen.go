@@ -203,7 +203,7 @@ func (d *Driver) sessionNow(b *batch.Batch, members []*batch.Member, label strin
 	e := d.endingOf(o, t)
 	e.Asks, e.Waiting = openAsksOn(o.in, label), d.waiterLines(b, label)
 	if e.State == Interrupted {
-		e.Next = "its turn was interrupted: its next step says so and goes on from where it stopped"
+		e.Next = "" // where it stopped is in what it wrote, and why is the driver's to judge
 	}
 	w := Woken{Ending: e, SID: o.Session.ID}
 	if o.Member != nil {
@@ -225,10 +225,11 @@ func (w Woken) wrote() string {
 
 // stands says where the session stands is the driver's to judge, so what its
 // transcript shows belongs beside it. A prompt, an API error and a rejected
-// login are decided from themselves, and a local command's output claims
-// nothing to check.
+// login are decided from themselves, and a local command's output, when the
+// turn is that command's, claims nothing to check.
 func (w Woken) stands() bool {
-	return w.Ending != nil && !w.Ending.State.onPrompt() && !w.Ending.State.failed() && !w.Ending.Local
+	e := w.Ending
+	return e != nil && !e.State.onPrompt() && !e.State.failed() && (!e.Local || e.Earlier)
 }
 
 // openAsksOn names the asks still open on a session, "" when none is: what
