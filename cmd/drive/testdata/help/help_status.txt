@@ -32,8 +32,8 @@ Columns:
   INPUT  empty | suggestion (Claude Code's dimmed guess; typing replaces it)
          | typed (a line left unsent) | prompt (a prompt's options) | unknown (no box on screen)
   STAGE  where its newest step is, by claude-steps summary: that run or pasted request, and the
-         commits seen since, when any were. None says a stage is done; a prompt that only
-         names a skill is no step.
+         commits seen since, when any were. It never says a stage is done, and a prompt that
+         only names a skill is no step.
   WAKE   armed, or armed while a job of its holds the wake, by the time it says | stuck | posting
          | woken HH:MM (nothing done since: act on it or park it,
          or drive watch --due posts it once more, at the time it says)

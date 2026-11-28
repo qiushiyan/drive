@@ -60,7 +60,7 @@ func stepName(s progress.Step) string {
 	case "snippet":
 		name = "pasted " + name
 	case "mention":
-		return fmt.Sprintf("a prompt that says %q", clip(s.Text, 60))
+		return "only named in a prompt"
 	case "round":
 		switch {
 		case s.Failed:
@@ -87,27 +87,33 @@ func transcriptLines(s progress.Summary, zone *time.Location, now time.Time) []s
 	var lines, none []string
 	for _, st := range s.Stages {
 		var words []string
-		if st.Step != nil {
-			asked, back := "", ""
-			if st.Step.Asked != nil {
-				asked = "asked for by " + stepName(*st.Step.Asked)
+		if step := st.Step; step != nil {
+			name, asked, back := stepName(*step), "", ""
+			if step.Kind == "snippet" {
+				// It was asked for, and no run is seen; a build only ever is.
+				name = "requested: " + name
 			}
-			if st.Step.CollectedAt != nil && !st.Step.CollectFailed {
-				back = "result back " + clock(*st.Step.CollectedAt, zone, now)
+			if step.Asked != nil {
+				asked = "asked for by " + stepName(*step.Asked)
 			}
-			words = append(words, joinWords(", ", at(st.Step.At)+"  "+stepName(*st.Step), asked, back, commitsSince(st)))
+			if step.CollectedAt != nil && !step.CollectFailed {
+				back = "result back " + clock(*step.CollectedAt, zone, now)
+			}
+			// The commits stand by the step they are counted from, which for a
+			// round is its dispatch: those before its result are not its reading.
+			words = append(words, joinWords(", ", at(step.At)+"  "+name, commitsSince(st), asked, back))
 		}
 		for _, a := range st.Asked {
-			words = append(words, fmt.Sprintf("then %s at %s, and no run under %s since", stepName(a), clock(a.At, zone, now), st.Name))
+			words = append(words, "asked after that: "+stepName(a)+" at "+clock(a.At, zone, now))
 		}
 		for _, f := range st.Failed {
-			words = append(words, fmt.Sprintf("then %s at %s", stepName(f), clock(f.At, zone, now)))
+			words = append(words, "tried: "+stepName(f)+" at "+clock(f.At, zone, now))
 		}
 		if len(words) == 0 {
 			none = append(none, st.Name)
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("%-*s  %s", width, st.Name, strings.TrimPrefix(strings.Join(words, "; "), "then ")))
+		lines = append(lines, fmt.Sprintf("%-*s  %s", width, st.Name, strings.Join(words, "; ")))
 	}
 	if len(none) > 0 {
 		lines = append(lines, "no step under "+strings.Join(none, ", "))
@@ -119,11 +125,11 @@ func transcriptLines(s progress.Summary, zone *time.Location, now time.Time) []s
 		lines = append(lines, plural(s.Commits, "commit")+" seen, the newest "+at(s.CommitAt))
 	}
 	for _, p := range s.PRs {
-		how := "named"
+		how := "linked"
 		if p.Opened {
 			how = "opened"
 		}
-		lines = append(lines, prName(p)+" "+how)
+		lines = append(lines, how+" "+prName(p))
 	}
 	if len(s.Lacks) > 0 {
 		lines = append(lines, strings.Join(s.Lacks, "; "))

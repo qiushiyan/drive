@@ -373,10 +373,10 @@ func (e summaryEntry) read() SummaryRead {
 		s.Lacks = append(s.Lacks, fmt.Sprintf("lines of its transcript that could not be read: %d", e.Unread))
 	}
 	for _, m := range e.Missed {
-		s.Lacks = append(s.Lacks, fmt.Sprintf("the reader may have missed %d × %s", m.Count, m.Fact))
+		s.Lacks = append(s.Lacks, fmt.Sprintf("claude-steps may have missed %d × %s", m.Count, m.Fact))
 	}
 	if e.ReadsLeftOut > 0 {
-		s.Lacks = append(s.Lacks, fmt.Sprintf("reads of a stage's skill file that no step shows: %d", e.ReadsLeftOut))
+		s.Lacks = append(s.Lacks, fmt.Sprintf("a stage's skill file was read with no run counted for it: %d times", e.ReadsLeftOut))
 	}
 	for _, st := range e.Stages {
 		s.Stages = append(s.Stages, Stage{Name: st.Name, Step: st.Step, Commits: st.CommitsSince, Asked: st.AskedAfter, Failed: st.FailedAfter})

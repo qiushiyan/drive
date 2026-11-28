@@ -50,7 +50,8 @@ func (gwtWorld) Summaries(ids []string) (map[string]progress.SummaryRead, error)
 				{Name: "review", Step: &progress.Step{At: at(0, 40), Kind: "round", Name: "review-r1", CollectedAt: &back,
 					Asked: &progress.Step{Kind: "snippet", Name: "review-verify"}}, Commits: 1,
 					Asked: []progress.Step{{At: at(0, 55), Kind: "snippet", Name: "strategic-review-brief"}}},
-				{Name: "verify"},
+				{Name: "verify", Step: &progress.Step{At: at(0, 39), Kind: "snippet", Name: "verify"}, Commits: 1},
+				{Name: "docs"},
 			},
 			Commits: 4, CommitAt: at(0, 52)}
 	}

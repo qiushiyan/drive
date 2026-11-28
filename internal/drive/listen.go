@@ -203,7 +203,7 @@ func (d *Driver) sessionNow(b *batch.Batch, members []*batch.Member, label strin
 	e := d.endingOf(o, t)
 	e.Asks, e.Waiting = openAsksOn(o.in, label), d.waiterLines(b, label)
 	if e.Next == "" {
-		e.Next = d.decideFrom(o.View.String())
+		e.Next = d.decideFrom("the above", o.View.String())
 	}
 	return Woken{Ending: e, SID: o.Session.ID, ReadAll: d.run("read", label)}
 }
@@ -360,7 +360,7 @@ func (w Woken) text(zone *time.Location, now time.Time, reply string) string {
 	if s := w.Summary; s != nil && s.Err != nil {
 		fmt.Fprintf(&b, "  what its transcript shows could not be read: %s\n", firstLine(s.Err.Error()))
 	} else if s != nil {
-		fmt.Fprintf(&b, "  %s's transcript shows, by claude-steps (dated facts; a subagent's commits, and work done without a stage's skill, are not seen):\n%s",
+		fmt.Fprintf(&b, "  %s's transcript shows, by claude-steps (dated facts; a subagent's work, some commits and results, and work done without a stage's skill can go unseen):\n%s",
 			e.Label, indented(indented(strings.Join(transcriptLines(s.Summary, zone, now), "\n"))))
 	}
 	b.WriteString(indented(e.Waiting))

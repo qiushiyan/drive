@@ -1,17 +1,18 @@
 $ drive listen
 exit 0
 --- stdout
-batch night, taken 02:03; read all 12 lines:
+batch night, taken 02:03; read all 13 lines:
 - timer done: veto
 - T1: done at T1@fde4aea7
 --- T1's reply, whole, 2 characters ---
 ok
 --- end of T1's reply ---
-  T1's transcript shows, by claude-steps (dated facts; a subagent's commits, and work done without a stage's skill, are not seen):
-    build   01:10 (53m ago)  pasted implement-now, 4 commits since
-    review  01:40 (23m ago)  review-r1, asked for by pasted review-verify, result back 01:50, 1 commit since; then pasted strategic-review-brief at 01:55, and no run under review since
-    no step under spec, verify
+  T1's transcript shows, by claude-steps (dated facts; a subagent's work, some commits and results, and work done without a stage's skill can go unseen):
+    build   01:10 (53m ago)  requested: pasted implement-now, 4 commits since
+    review  01:40 (23m ago)  review-r1, 1 commit since, asked for by pasted review-verify, result back 01:50; asked after that: pasted strategic-review-brief at 01:55
+    verify  01:39 (24m ago)  requested: pasted verify, 1 commit since
+    no step under spec, docs
     4 commits seen, the newest 01:52 (11m ago)
-  next for T1: decide from its reply: drive --batch night send T1@fde4aea7 '…'; drive --batch night park T1@fde4aea7 --until WHEN '…' (when it waits on a decision that only the owner can make, record its ask and leave out --until); or drive --batch night close T1@fde4aea7
+  next for T1: decide from the above: drive --batch night send T1@fde4aea7 '…'; drive --batch night park T1@fde4aea7 --until WHEN '…' (when it waits on a decision that only the owner can make, record its ask and leave out --until); or drive --batch night close T1@fde4aea7
 next: act on each, then listen again, in the background: drive --batch night listen
 --- stderr

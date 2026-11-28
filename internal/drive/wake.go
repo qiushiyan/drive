@@ -583,7 +583,7 @@ func (d *Driver) post(label string, e *Ending, note string, p posting) error {
 		e.Waiting = d.waiterLines(b, e.Label) // ahead of next:, which the wake ends on
 		e.Asks = openAsksOn(b, e.Label)
 		if e.Next == "" && e.State == Done {
-			e.Next = d.decideFrom(view)
+			e.Next = d.decideFrom("its reply", view)
 		}
 		first := d.briefLine() + again
 		reply, next := e.Reply, e.Next

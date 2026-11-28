@@ -70,8 +70,8 @@ STATE  working | done | idle (no prompt yet) | interrupted (an interrupt or a de
 INPUT  empty | suggestion (Claude Code's dimmed guess; typing replaces it)
        | typed (a line left unsent) | prompt (a prompt's options) | unknown (no box on screen)
 STAGE  where its newest step is, by claude-steps summary: that run or pasted request, and the
-       commits seen since, when any were. None says a stage is done; a prompt that only
-       names a skill is no step.
+       commits seen since, when any were. It never says a stage is done, and a prompt that
+       only names a skill is no step.
 WAKE   armed, or armed while a job of its holds the wake, by the time it says | stuck | posting
        | woken HH:MM (nothing done since: act on it or park it,
        or drive watch --due posts it once more, at the time it says)
@@ -400,10 +400,10 @@ ends, at once on a prompt or an error, and as the watchdog finds what needs
 it. Each wake waits in the batch until the listener takes it. Keep one
 listener running, in the background: it ends once wakes wait, taking them
 all, and prints each woken session as it stands now: its state and view, its
-reply, what its transcript shows of its stages (claude-steps summary), and
-next:, then the listener to start again. Read that output whole: every reply
-in it is whole too, unless it says it was cut to fit and what prints the rest.
-A session stopped on a prompt or an error is shown by that instead.
+reply, what its transcript shows of its stages (claude-steps summary --help
+says how to read them) and next:, then the listener to start again. A reply is
+whole unless it says it was cut to fit, and what prints it all. A session
+stopped on a prompt or an error is shown by that instead.
 
 When wakes wait and no listener runs, as after a Rex restart, the machine's
 watchdog types one line into the driver's own block, idle and with nothing

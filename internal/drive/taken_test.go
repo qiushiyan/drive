@@ -75,11 +75,12 @@ func TestAWakeCarriesTheReplyWithWhatTheTranscriptShowsBesideIt(t *testing.T) {
 					Asked: &progress.Step{Kind: "snippet", Name: "review-verify"}}, Commits: 0,
 					Asked: []progress.Step{{Kind: "snippet", Name: "strategic-review-brief", At: now.Add(-5 * time.Minute)}}},
 				progress.Stage{Name: "verify"},
+				progress.Stage{Name: "prompts", Step: &progress.Step{Kind: "mention", At: now.Add(-time.Minute), Text: "have we run revise-prompt?"}},
 				progress.Stage{Name: "docs", Failed: []progress.Step{{Kind: "skill", Name: "update-docs", Via: "tool", Failed: true, At: now.Add(-4 * time.Minute)}}},
 			),
 			Commits: 6, CommitAt: now.Add(-10 * time.Minute),
 			PRs:   []progress.PRRef{{Repo: "acme/app", Number: 7, Opened: true}},
-			Lacks: []string{"the reader may have missed 2 × commits"},
+			Lacks: []string{"claude-steps may have missed 2 × commits"},
 		},
 		b.SID: {Stages: stages(ran("onboard", now))},
 	}}
@@ -98,13 +99,14 @@ func TestAWakeCarriesTheReplyWithWhatTheTranscriptShowsBesideIt(t *testing.T) {
 		"--- T2's reply, whole, 15 characters ---\nDesign settled.\n--- end of T2's reply ---\n",
 		"T1's transcript shows, by claude-steps",
 		"(2h0", // a step's age, beside its time on the batch's clock
-		"pasted implement-now, 4 commits since\n",
+		"requested: pasted implement-now, 4 commits since\n",
 		"review-r2 (envoy said partial), asked for by pasted review-verify, result back ",
-		"then pasted strategic-review-brief at ", ", and no run under review since\n",
-		"update-docs (failed to load) at ",
+		"; asked after that: pasted strategic-review-brief at ",
+		"docs     tried: update-docs (failed to load) at ",
+		"prompts  ", "only named in a prompt\n",
 		"no step under spec, verify\n",
-		"6 commits seen, the newest ", "app#7 opened\n", "the reader may have missed 2 × commits\n",
-		"  next for T1: decide from its reply: drive --batch b1 send T1@",
+		"6 commits seen, the newest ", "opened app#7\n", "claude-steps may have missed 2 × commits\n",
+		"  next for T1: decide from the above: drive --batch b1 send T1@",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the wake says %q", want)
@@ -132,11 +134,14 @@ func TestALongWakeStaysWithinWhatClaudeCodeShows(t *testing.T) {
 	r, _ := sessionRig(t)
 	prog := &taking{prs: prs{}}
 	r.d.Progress = prog
+	// Characters of three bytes, set off by none, one and two, so a cut that
+	// splits one splits it here.
 	long := func(label string, n int) string {
-		return "OPENING " + label + ": one question needs your answer.\n" + strings.Repeat("Décidé. ", n/9) + "\nCLOSING " + label + ": waits for you."
+		off := strings.Repeat(".", int(label[1]-'1'))
+		return "OPENING " + label + ": one question needs your answer.\n" + off + strings.Repeat("決", n/3) + off + "\nCLOSING " + label + ": waits for you."
 	}
 	var first *testkit.Claude
-	for label, n := range map[string]int{"T1": 40_000, "T2": 40_000, "T3": 900} {
+	for label, n := range map[string]int{"T1": 40_000, "T2": 40_000, "T3": 40_000, "T4": 900} {
 		c := adopted(t, r, label)
 		prog.prs[c.SID] = progress.Summary{Stages: stages(ran("build", r.w.Clock.Now()))}
 		if _, err := r.d.Ask(label, strings.Repeat("Which way? ", 30), "the first", "the merge waits", ""); err != nil {
@@ -152,22 +157,22 @@ func TestALongWakeStaysWithinWhatClaudeCodeShows(t *testing.T) {
 	if n := len(text); n >= 30_000 || n < 20_000 {
 		t.Fatalf("it uses its room and no more: %d bytes", n)
 	}
-	for _, label := range []string{"T1", "T2", "T3"} {
+	for _, label := range []string{"T1", "T2", "T3", "T4"} {
 		for _, want := range []string{"OPENING " + label, "CLOSING " + label, "next for " + label + ":"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%q is kept", want)
 			}
 		}
 	}
-	if !strings.Contains(text, "T3's reply, whole,") || !strings.Contains(text, "T1's reply, cut,") {
+	if !strings.Contains(text, "T4's reply, whole,") || !strings.Contains(text, "T1's reply, cut,") {
 		t.Error("a short reply is whole, and only a long one is cut")
 	}
-	for _, want := range []string{"drive --batch b1 read T1 prints them …]", "next for T1: its reply is cut above: read all of it first (drive --batch b1 read T1); then decide from its reply"} {
+	for _, want := range []string{"drive --batch b1 read T1 prints them …]", "next for T1: its reply is cut above: read all of it first (drive --batch b1 read T1); then decide from the above"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("a cut says so, and what reads the whole: %q", want)
 		}
 	}
-	if strings.Contains(text, "next for T3: its reply is cut") || !utf8.ValidString(text) {
+	if strings.Contains(text, "next for T4: its reply is cut") || !utf8.ValidString(text) {
 		t.Error("a whole reply is not called cut, and no character is split")
 	}
 	opening, rest, _ := strings.Cut(text, "\n")
@@ -178,7 +183,7 @@ func TestALongWakeStaysWithinWhatClaudeCodeShows(t *testing.T) {
 		t.Error("what to run next is last")
 	}
 	if t.Failed() {
-		t.Log(text[:2000], "\n…\n", text[len(text)-2000:])
+		t.Logf("%q", text[:min(len(text), 2000)])
 	}
 }
 

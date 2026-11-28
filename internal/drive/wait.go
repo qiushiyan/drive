@@ -160,9 +160,9 @@ func (d *Driver) endingOf(o *Observation, t Turn) *Ending {
 }
 
 // decideFrom is what a driver runs about a finished turn whose ending decides
-// nothing by itself.
-func (d *Driver) decideFrom(view string) string {
-	return fmt.Sprintf("decide from its reply: %s; %s (when it waits on a decision that only the owner can make, record its ask and leave out --until); or %s",
+// nothing by itself, what saying where it decides from.
+func (d *Driver) decideFrom(what, view string) string {
+	return fmt.Sprintf("decide from "+what+": %s; %s (when it waits on a decision that only the owner can make, record its ask and leave out --until); or %s",
 		d.run("send", view, text("…")), d.run("park", view, "--until", "WHEN", text("…")), d.run("close", view))
 }
 
