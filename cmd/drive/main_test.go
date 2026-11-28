@@ -34,11 +34,30 @@ func TestMain(m *testing.M) {
 
 // gwtWorld answers as gwt does for the branches the contract's sessions were
 // on: pool-drain merged, pool-drain-spike not. A removed branch has no verdict
-// any more. Nothing has steps or pull requests to read.
+// any more. Every session's transcript shows the same build and review, and
+// no pull request.
 type gwtWorld struct{ removed map[string]bool }
 
-func (gwtWorld) Steps(string) (progress.Steps, error)   { return progress.Steps{}, nil }
-func (gwtWorld) PR(progress.PRRef) (progress.PR, error) { return progress.PR{}, nil }
+func (gwtWorld) Summaries(ids []string) (map[string]progress.SummaryRead, error) {
+	read := map[string]progress.SummaryRead{}
+	at := func(h, m int) time.Time { return time.Date(2026, 10, 23, h, m, 0, 0, time.UTC) }
+	back := at(0, 50)
+	for _, id := range ids {
+		read[id] = progress.SummaryRead{
+			Stages: []progress.Stage{
+				{Name: "spec"},
+				{Name: "build", Step: &progress.Step{At: at(0, 10), Kind: "snippet", Name: "implement-now"}, Commits: 4},
+				{Name: "review", Step: &progress.Step{At: at(0, 40), Kind: "round", Name: "review-r1", CollectedAt: &back,
+					Asked: &progress.Step{Kind: "snippet", Name: "review-verify"}}, Commits: 1,
+					Asked: []progress.Step{{At: at(0, 55), Kind: "snippet", Name: "strategic-review-brief"}}},
+				{Name: "verify"},
+			},
+			Commits: 4, CommitAt: at(0, 52)}
+	}
+	return read, nil
+}
+func (gwtWorld) Commits(string) ([]progress.Commit, error) { return nil, nil }
+func (gwtWorld) PR(progress.PRRef) (progress.PR, error)    { return progress.PR{}, nil }
 func (g gwtWorld) Remove(_, branch string) error {
 	g.removed[branch] = true
 	return nil

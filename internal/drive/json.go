@@ -53,6 +53,9 @@ type rowDoc struct {
 	Input         string          `json:"input"`
 	InputText     string          `json:"input_text,omitempty"`
 	Stage         string          `json:"stage"`
+	Step          string          `json:"step,omitempty"`
+	StepAt        time.Time       `json:"step_at,omitzero"`
+	CommitsSince  int             `json:"commits_since,omitempty"`
 	PR            *prDoc          `json:"pr,omitempty"`
 	LastSent      string          `json:"last_sent"`
 	Watch         string          `json:"watch"`
@@ -116,10 +119,13 @@ func (st *Status) JSON() any {
 		out := []rowDoc{}
 		for _, r := range rs {
 			d := rowDoc{Label: r.Label, SID: r.SID, Block: rex.Short(r.Block), Window: r.Window, Name: r.Name, DrivenBy: r.DrivenBy, Goal: r.Goal, State: string(r.State),
-				ForSeconds: int(r.For.Seconds()), Account: r.Account, Input: string(r.Input), Stage: r.Stage, LastSent: r.LastSent,
+				ForSeconds: int(r.For.Seconds()), Account: r.Account, Input: string(r.Input), LastSent: r.LastSent,
 				Watch: r.Watch, UnhandledWake: r.Unhandled, WakeDue: r.Due, View: viewOrEmpty(r.View), Error: r.Error, Next: r.Next, Jobs: jobs(r.Jobs)}
 			if r.Input == "typed" || r.Input == "suggestion" {
 				d.InputText = r.Typed
+			}
+			if st, ok := stageNow(r.Summary); ok {
+				d.Stage, d.Step, d.StepAt, d.CommitsSince = st.Name, stepName(*st.Step), st.Step.At, st.Commits
 			}
 			if p := r.PR; p != nil {
 				d.PR = &prDoc{Number: p.Number, State: p.State, Draft: p.Draft, Merge: p.Merge, Review: p.Review, Passed: p.Passed, Failed: p.Failed, Pending: p.Pending}

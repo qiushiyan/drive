@@ -53,7 +53,7 @@ func TestAnAskThatReplacesAnotherRecordsItMoot(t *testing.T) {
 // again from then, and the owner's page sets the same beside it.
 func TestAnAskOvertakenByACloseOrAMergeIsJudgedAgain(t *testing.T) {
 	r := newRig(t, "none")
-	prog := &pageProgress{steps: map[string]progress.Steps{}, prs: map[int]progress.PR{
+	prog := &pageProgress{steps: map[string]progress.Summary{}, prs: map[int]progress.PR{
 		7: {Number: 7, State: "OPEN"},
 		8: {Number: 8, State: "OPEN"},
 	}}
@@ -67,7 +67,7 @@ func TestAnAskOvertakenByACloseOrAMergeIsJudgedAgain(t *testing.T) {
 		if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "onboard"}, drive.SendOptions{Label: label}); err != nil {
 			t.Fatal(err)
 		}
-		prog.steps[c.SID] = progress.Steps{Stage: "build", StageAt: r.w.Clock.Now(), PR: ref(n), PRs: []progress.PRRef{*ref(n)}}
+		prog.steps[c.SID] = progress.Summary{Stages: stages(ran("build", r.w.Clock.Now())), PR: ref(n), PRs: []progress.PRRef{*ref(n)}}
 	}
 	a1, _ := r.d.Ask("S1", "Repair the 24 pages in production?", "yes", "the merge waits", "")
 	a2, _ := r.d.Ask("S2", "Merge #8?", "yes", "the merge waits", "")

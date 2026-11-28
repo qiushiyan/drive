@@ -3,7 +3,6 @@ package drive
 import (
 	"errors"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/qiushiyan/drive/internal/batch"
@@ -65,15 +64,11 @@ var groupOrder = []string{GroupPrompt, GroupNext, GroupParked, GroupWorking, Gro
 // Card is one session of the batch.
 type Card struct {
 	Member  *batch.Member
-	Row     *Row // as read live; nil for a closed session, or one not read live
-	Stage   string
-	StageAt time.Time
-	Labels  []progress.Label // every stage, with its newest step's time
-	Branch  string
-	PRs     []PRView
-	PR      *progress.PRRef // the newest it opened or named, whose merge may overtake an ask about it
-	Asks    []string        // the open asks that name it
-	Unread  string          // what of it could not be read
+	Row     *Row             // as read live; nil for a closed session, or one not read live
+	Summary progress.Summary // its stages and pull requests, when read; its newest one's merge may overtake an ask about it
+	PRs     []PRView         // every pull request it opened or named
+	Asks    []string         // the open asks that name it
+	Unread  string           // what of it could not be read
 	// History is what the record holds of it for its owner, oldest first:
 	// its opens, the steps sent, prompts answered, parks and close, the
 	// asks put about it and their answers, the driver's notes on it, and
@@ -101,7 +96,7 @@ func (d *Driver) Overview(live bool) (*Overview, error) {
 }
 
 // overviewOf reads b's record once, then, when live is set, every open
-// session, the stage and pull requests of every closed one, and the state
+// session, the stages and pull requests of every closed one, and the state
 // of every pull request named, each once. A live read that fails leaves
 // what the record holds and says what could not be read; without live,
 // nothing but the record is read.
@@ -149,6 +144,7 @@ func (d *Driver) overviewOf(b *batch.Batch, live bool) (*Overview, error) {
 		}
 	}
 	rows := map[string]*Row{}
+	read := map[string]progress.SummaryRead{}
 	if !live {
 		ov.Live = "only the batch's record was read"
 	}
@@ -163,15 +159,24 @@ func (d *Driver) overviewOf(b *batch.Batch, live bool) (*Overview, error) {
 		default:
 			holds := d.holdsNow(evs, members)
 			ov.Holds = holdLines(holds, ov.Zone)
-			read := d.memberRows(b, evs, members, nil, holds, hearing, ov.Zone, true)
-			for i := range read {
-				rows[read[i].Label] = &read[i]
+			open := d.memberRows(b, evs, members, nil, holds, hearing, ov.Zone)
+			for i := range open {
+				rows[open[i].Label] = &open[i]
 			}
 		}
+		// A closed session's transcript outlives it, and with it what it did.
+		var sids []string
+		for _, m := range members {
+			if r := rows[m.Label]; r != nil {
+				sids = append(sids, r.SID)
+			} else if m.Closed {
+				sids = append(sids, m.SID)
+			}
+		}
+		read = d.summaries(sids)
 	}
 
 	cards := make([]Card, len(members))
-	var wg sync.WaitGroup
 	for i, m := range members {
 		c := Card{Member: m, Row: rows[m.Label], History: histories[m.Label]}
 		for _, a := range ov.Asks {
@@ -179,28 +184,19 @@ func (d *Driver) overviewOf(b *batch.Batch, live bool) (*Overview, error) {
 				c.Asks = append(c.Asks, a.ID)
 			}
 		}
+		sid := ""
 		if r := c.Row; r != nil {
-			c.Stage, c.StageAt, c.Labels, c.Branch, c.PRs, c.PR = r.Stage, r.StageAt, r.Labels, r.Branch, views(r.PRs), r.PRRef
-			switch {
-			case r.Error != "":
-				c.Unread = r.Error
-			case r.StepsErr != "":
-				c.Unread = "its stage and pull requests (" + r.StepsErr + ")"
-			}
+			c.Unread, sid = r.Error, r.SID
+		} else if m.Closed {
+			sid = m.SID
+		}
+		if s, ok := read[sid]; ok && s.Err != nil {
+			c.Unread = "its stages and pull requests (" + firstLine(s.Err.Error()) + ")"
+		} else if ok {
+			c.Summary, c.PRs = s.Summary, views(s.PRs)
 		}
 		cards[i] = c
-		if m.Closed && live && d.Progress != nil && m.SID != "" {
-			// A closed session's transcript outlives it, and with it what it did.
-			wg.Go(func() {
-				if s, err := d.Progress.Steps(m.SID); err != nil {
-					cards[i].Unread = "its stage and pull requests (" + firstLine(err.Error()) + ")"
-				} else {
-					cards[i].Stage, cards[i].StageAt, cards[i].Labels, cards[i].Branch, cards[i].PRs, cards[i].PR = s.Stage, s.StageAt, s.Labels, s.Branch, views(s.PRs), s.PR
-				}
-			})
-		}
 	}
-	wg.Wait()
 	if live {
 		var refs []progress.PRRef
 		for _, c := range cards {

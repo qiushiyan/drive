@@ -2,6 +2,7 @@ package progress
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,68 +13,133 @@ import (
 	"github.com/qiushiyan/drive/internal/gitenv"
 )
 
-// claude-steps lists every pull request a session linked, each once, at the
-// time it was first linked; a builder that landed two lists both.
-func TestStepsListsEveryPullRequestTheSessionLinked(t *testing.T) {
+// fakeSteps puts a claude-steps on the PATH that prints out and exits with
+// code, writing the arguments it was run with to the file returned.
+func fakeSteps(t *testing.T, out string, code int) (args string) {
+	t.Helper()
 	bin := t.TempDir()
-	out := `{"branch":"b","labels":[],"pull_requests":[` +
-		`{"at":"2026-10-21T15:00:00Z","repo":"planlab-ai/main","number":9520,"url":"https://github.com/planlab-ai/main/pull/9520","opened_here":true},` +
-		`{"at":"2026-10-21T16:00:00Z","repo":"planlab-ai/main","number":9531,"url":"https://github.com/planlab-ai/main/pull/9531"}],` +
-		`"events":[{"at":"2026-10-21T15:30:00Z","kind":"commit","text":"second","dir":"/w/b"},{"at":"2026-10-21T14:00:00Z","kind":"commit","text":"first","dir":"/w/a"},` +
-		`{"at":"2026-10-21T15:40:00Z","kind":"snippet"},{"at":"2026-10-21T15:50:00Z","kind":"commit","text":"third","dir":"/w/a"}]}`
-	shim := "#!/bin/sh\necho '" + out + "'\n"
+	args = filepath.Join(bin, "args")
+	shim := fmt.Sprintf("#!/bin/sh\necho \"$@\" >> %s\ncat <<'EOF'\n%s\nEOF\n[ %d = 0 ] || echo 'claude-steps: error: summary could not name 1 of the 2 sessions asked' >&2\nexit %d\n", args, out, code, code)
 	if err := os.WriteFile(filepath.Join(bin, "claude-steps"), []byte(shim), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	s, err := Tools{}.Steps("s-1")
+	return args
+}
+
+// summaryJSON is claude-steps summary --json as it prints it for five
+// sessions: one whose stages it read, one it cannot name, one whose
+// transcript it cannot read, one it finds none of, and one read in part.
+const summaryJSON = `[
+ {"ref":"s-1","id":"s-1","branch":"b","status":"ok","reads_left_out":1,"missed":[{"fact":"commits","count":2}],
+  "stages":[
+   {"name":"spec"},
+   {"name":"build","step":{"at":"2026-10-29T11:46:53Z","kind":"snippet","name":"implement-now","via":"file"},"commits_since":4},
+   {"name":"review","step":{"at":"2026-10-29T12:30:00Z","kind":"round","name":"review-r2","collected_at":"2026-10-29T12:40:00Z","outcome":"partial",
+      "asked":{"at":"2026-10-29T12:29:00Z","kind":"snippet","name":"review-verify","via":"file"}},"commits_since":0,
+      "asked_after":[{"at":"2026-10-29T13:00:00Z","kind":"snippet","name":"strategic-review-brief","via":"file"}]},
+   {"name":"verify","step":{"at":"2026-10-29T14:00:00Z","kind":"mention","names":["pl-verify"],"text":"have we run pl-verify yet?"}},
+   {"name":"docs","failed_after":[{"at":"2026-10-29T13:30:00Z","kind":"skill","name":"update-docs","via":"tool","failed":true}]}],
+  "pull_requests":[
+   {"at":"2026-10-21T15:00:00Z","repo":"planlab-ai/main","number":9520,"url":"https://github.com/planlab-ai/main/pull/9520","opened_here":true},
+   {"at":"2026-10-21T16:00:00Z","repo":"planlab-ai/main","number":9531,"url":"https://github.com/planlab-ai/main/pull/9531"}],
+  "commits":{"count":6,"latest":{"at":"2026-10-29T12:50:00Z","kind":"commit","text":"third"}}},
+ {"ref":"ffffffff","error":"no session matches ffffffff"},
+ {"ref":"s-3","id":"s-3","status":"unreadable","path":"/x"},
+ {"ref":"s-4","id":"s-4","status":"missing","path":"/y"},
+ {"ref":"s-5","id":"s-5","status":"partial","path":"/z","unread_lines":3,"stages":[{"name":"spec"}]}
+]`
+
+// A batch's summaries are one call, and claude-steps exits 1 when any one
+// session cannot be named: the others keep theirs, and a session whose
+// transcript cannot be read or found is that, never one in which nothing ran.
+func TestSummariesKeepEachSessionsAnswer(t *testing.T) {
+	args := fakeSteps(t, summaryJSON, 1)
+	read, err := Tools{}.Summaries([]string{"s-1", "ffffffff", "s-3", "s-4", "s-5", "s-6"})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("a partial answer is an answer: %v", err)
 	}
+	if got, _ := os.ReadFile(args); string(got) != "summary --json s-1 ffffffff s-3 s-4 s-5 s-6\n" {
+		t.Fatalf("one call for all of them: %q", got)
+	}
+	for id, want := range map[string]string{"ffffffff": "no session matches ffffffff", "s-3": "could not read its transcript", "s-4": "no transcript of it", "s-6": "no entry for it"} {
+		if r := read[id]; r.Err == nil || !strings.Contains(r.Err.Error(), want) {
+			t.Errorf("%s says why it has no summary, %q: %+v", id, want, r)
+		}
+	}
+	if r := read["s-5"]; r.Err != nil || len(r.Lacks) != 1 || !strings.Contains(r.Lacks[0], "3 lines of its transcript could not be read") {
+		t.Errorf("a transcript read in part says so beside its stages: %+v", r)
+	}
+
+	s := read["s-1"]
+	if s.Err != nil || s.Branch != "b" || s.Commits != 6 || s.CommitAt.Format(time.RFC3339) != "2026-10-29T12:50:00Z" {
+		t.Fatalf("what it read: %+v", s)
+	}
+	if len(s.Lacks) != 2 || !strings.Contains(s.Lacks[0], "may have missed 2 × commits") || !strings.Contains(s.Lacks[1], "1 of its reads") {
+		t.Errorf("what it may lack: %q", s.Lacks)
+	}
+	var names []string
+	for _, st := range s.Stages {
+		names = append(names, st.Name)
+	}
+	if strings.Join(names, ",") != "spec,build,review,verify,docs" {
+		t.Fatalf("every stage, in the configuration's order: %v", names)
+	}
+	build, review, verify, docs := s.Stages[1], s.Stages[2], s.Stages[3], s.Stages[4]
+	if s.Stages[0].Step != nil || build.Step == nil || build.Step.Name != "implement-now" || build.Commits != 4 {
+		t.Errorf("a stage with no step has none, and one with a step its commits: %+v", s.Stages[:2])
+	}
+	if st := review.Step; st == nil || st.Name != "review-r2" || st.CollectedAt == nil || st.Outcome != "partial" || st.Asked == nil || st.Asked.Name != "review-verify" ||
+		len(review.Asked) != 1 || review.Asked[0].Name != "strategic-review-brief" {
+		t.Errorf("a run, the request it answered, and what was asked after: %+v", review)
+	}
+	if verify.Step == nil || !verify.Step.Mention() || review.Step.Mention() {
+		t.Errorf("a prompt that only names a skill is told from a run: %+v", verify.Step)
+	}
+	if docs.Step != nil || len(docs.Failed) != 1 || !docs.Failed[0].Failed {
+		t.Errorf("a stage tried and failed is told from one never tried: %+v", docs)
+	}
+
+	// claude-steps lists every pull request the session linked, each once, at
+	// the time it was first linked; a builder that landed two lists both.
 	if s.PR == nil || s.PR.Number != 9531 {
 		t.Fatalf("the newest is the one status shows: %+v", s.PR)
 	}
-	if len(s.PRs) != 2 || s.PRs[0].Number != 9520 || s.PRs[1].Number != 9531 {
-		t.Fatalf("every pull request linked, in the order linked: %+v", s.PRs)
-	}
-	if !s.PRs[0].Opened || s.PRs[1].Opened {
-		t.Fatalf("the one it opened is told from the one it only named: %+v", s.PRs)
-	}
-	if len(s.Commits) != 3 || s.Commits[0].Dir != "/w/a" || s.Commits[2].Dir != "/w/a" || s.Commits[1].Text != "second" {
-		t.Fatalf("its commits, oldest first: %+v", s.Commits)
+	if len(s.PRs) != 2 || s.PRs[0].Number != 9520 || s.PRs[1].Number != 9531 || !s.PRs[0].Opened || s.PRs[1].Opened {
+		t.Fatalf("every one linked, in order, the one it opened told from the one it only named: %+v", s.PRs)
 	}
 }
 
-// Every stage the configuration names comes back in its order, the ones the
-// session has no step under among them, and the newest is its stage.
-func TestStepsListsEveryStageInTheConfigurationsOrder(t *testing.T) {
-	bin := t.TempDir()
-	out := `{"branch":"b","labels":[{"name":"onboard","latest":{"at":"2026-10-28T16:59:46Z"}},{"name":"spec","latest":null},` +
-		`{"name":"build","latest":{"at":"2026-10-29T11:46:53Z"}},{"name":"verify","latest":{"at":"2026-10-29T12:57:51Z"}},{"name":"docs"}],` +
-		`"pull_requests":[],"events":[]}`
-	shim := "#!/bin/sh\necho '" + out + "'\n"
-	if err := os.WriteFile(filepath.Join(bin, "claude-steps"), []byte(shim), 0o755); err != nil {
-		t.Fatal(err)
+// Named none, claude-steps answers for the session it runs in, which is the
+// driver's own.
+func TestSummariesOfNoSessionAskNothing(t *testing.T) {
+	args := fakeSteps(t, summaryJSON, 0)
+	if read, err := (Tools{}).Summaries(nil); len(read) != 0 || err != nil {
+		t.Fatalf("%v %v", read, err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	s, err := Tools{}.Steps("s-1")
-	if err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(args); err == nil {
+		t.Fatal("it ran claude-steps for no session")
 	}
-	var names []string
-	for _, l := range s.Labels {
-		names = append(names, l.Name)
+}
+
+// A claude-steps that cannot answer at all says why.
+func TestSummariesThatFailSayWhy(t *testing.T) {
+	fakeSteps(t, "", 1)
+	if _, err := (Tools{}).Summaries([]string{"s-1"}); err == nil || !strings.Contains(err.Error(), "could not name 1 of the 2") {
+		t.Fatalf("%v", err)
 	}
-	if strings.Join(names, ",") != "onboard,spec,build,verify,docs" {
-		t.Fatalf("every stage, in the configuration's order: %v", names)
+}
+
+// The commits a landing is judged by come oldest first, each in its checkout.
+func TestCommitsAreListedOldestFirst(t *testing.T) {
+	args := fakeSteps(t, `{"events":[{"at":"2026-10-21T15:30:00Z","kind":"commit","text":"second","dir":"/w/b"},{"at":"2026-10-21T14:00:00Z","kind":"commit","text":"first","dir":"/w/a"},`+
+		`{"at":"2026-10-21T15:40:00Z","kind":"snippet"},{"at":"2026-10-21T15:50:00Z","kind":"commit","text":"third","dir":"/w/a"}]}`, 0)
+	commits, err := Tools{}.Commits("s-1")
+	if err != nil || len(commits) != 3 || commits[0].Dir != "/w/a" || commits[1].Text != "second" || commits[2].Dir != "/w/a" {
+		t.Fatalf("%+v %v", commits, err)
 	}
-	for i, want := range []string{"2026-10-28T16:59:46Z", "", "2026-10-29T11:46:53Z", "2026-10-29T12:57:51Z", ""} {
-		if got := s.Labels[i].At; want == "" && !got.IsZero() || want != "" && got.Format(time.RFC3339) != want {
-			t.Errorf("%s's newest step: %v, want %q", s.Labels[i].Name, got, want)
-		}
-	}
-	if s.Stage != "verify" || s.StageAt.Format(time.RFC3339) != "2026-10-29T12:57:51Z" {
-		t.Fatalf("the newest step's stage is the session's: %s %v", s.Stage, s.StageAt)
+	if got, _ := os.ReadFile(args); string(got) != "show s-1 --json\n" {
+		t.Fatalf("%q", got)
 	}
 }
 
@@ -209,14 +275,18 @@ func TestAHungLookupIsKilled(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	defer func(was time.Duration) { lookupLimit = was }(lookupLimit)
-	lookupLimit = 200 * time.Millisecond
-	start := time.Now()
-	_, err := Tools{}.Steps("s-1")
-	if err == nil || !strings.Contains(err.Error(), "no answer within") {
-		t.Fatalf("a hung lookup fails saying so: %v", err)
-	}
-	if took := time.Since(start); took > 5*time.Second {
-		t.Fatalf("it is killed at its limit, not waited out: %s", took)
+	defer func(was, sum time.Duration) { lookupLimit, summaryLimit = was, sum }(lookupLimit, summaryLimit)
+	lookupLimit, summaryLimit = 200*time.Millisecond, 200*time.Millisecond
+	for name, lookup := range map[string]func() error{
+		"commits":   func() error { _, err := Tools{}.Commits("s-1"); return err },
+		"summaries": func() error { _, err := Tools{}.Summaries([]string{"s-1"}); return err },
+	} {
+		start := time.Now()
+		if err := lookup(); err == nil || !strings.Contains(err.Error(), "no answer within") {
+			t.Fatalf("%s: a hung lookup fails saying so: %v", name, err)
+		}
+		if took := time.Since(start); took > 5*time.Second {
+			t.Fatalf("%s: it is killed at its limit, not waited out: %s", name, took)
+		}
 	}
 }

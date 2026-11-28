@@ -96,6 +96,7 @@ type stripView struct {
 	Alerts  []string // what keeps it from being heard or read, on its summary
 	Facts   []factView
 	Labels  []labelView
+	Steps   []string    // what its transcript shows of each stage, as its driver's wake says it
 	History []entryView // the newest of its record, newest first
 	Earlier []entryView // the rest
 }
@@ -119,8 +120,8 @@ type link struct {
 	Kind  string // merged, open, failing or closed
 }
 
-// labelView is one stage: when the session's newest step under it was
-// taken, a dated fact and no verdict.
+// labelView is one stage: when the session's step under it was taken, a
+// dated fact and no verdict.
 type labelView struct {
 	Name, Age  string
 	On, Newest bool
@@ -323,14 +324,14 @@ func askOf(ov *Overview, a *batch.Ask, now time.Time) askView {
 // not.
 func sinceTheAsk(ov *Overview, a *batch.Ask, c Card, now time.Time) []string {
 	var pr *progress.PR
-	if c.PR != nil {
+	if ref := c.Summary.PR; ref != nil {
 		for _, p := range c.PRs {
-			if keyOf(p.PRRef) == keyOf(*c.PR) {
+			if keyOf(p.PRRef) == keyOf(*ref) {
 				pr = p.PR
 			}
 		}
 	}
-	o := overtakenOf(a, c.Member, c.PR, pr)
+	o := overtakenOf(a, c.Member, c.Summary.PR, pr)
 	if o.None() {
 		return nil
 	}
@@ -638,8 +639,9 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 			s.Chips = append(s.Chips, strings.ToLower(stateWords(r.State))+" for "+ago(r.For))
 		}
 	}
-	if c.Stage != "" {
-		s.Stage, s.StageAt = c.Stage, pageClock(c.StageAt, now, ov.Zone)
+	stage, staged := stageNow(c.Summary)
+	if staged {
+		s.Stage, s.StageAt = stageCell(stage), pageClock(stage.Step.At, now, ov.Zone)
 	}
 	for _, id := range c.Asks {
 		s.Asks = append(s.Asks, askLink{ID: id, Href: href(ov.Batch.Name + "/ask-" + id)})
@@ -671,8 +673,8 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 	if e := m.LastSend; e != nil {
 		s.Facts = append(s.Facts, factView{Title: "Last step", Text: "Sent " + at(e.At) + ": " + sentWords(*e) + delivered(e.Outcome)})
 	}
-	if c.Branch != "" {
-		s.Facts = append(s.Facts, factView{Title: "Branch", Text: c.Branch})
+	if branch := c.Summary.Branch; branch != "" {
+		s.Facts = append(s.Facts, factView{Title: "Branch", Text: branch})
 	}
 	if m.Dir != "" {
 		s.Facts = append(s.Facts, factView{Title: "Directory", Text: tilde(m.Dir)})
@@ -712,16 +714,19 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 	if c.Unread != "" {
 		s.Facts = append(s.Facts, factView{Title: "Not read", Text: "Not read: " + c.Unread, Error: true})
 		if r == nil || r.Error == "" { // a session that could not be read at all says so in its state
-			s.Alerts = append(s.Alerts, "stage and pull requests not read")
+			s.Alerts = append(s.Alerts, "stages and pull requests not read")
 		}
 	}
 
-	for _, l := range c.Labels {
-		lv := labelView{Name: l.Name, Age: "·", On: !l.At.IsZero(), Newest: l.Name == c.Stage}
-		if lv.On {
-			lv.Age = ago(now.Sub(l.At))
+	for _, st := range c.Summary.Stages {
+		lv := labelView{Name: st.Name, Age: "·", Newest: staged && st.Name == stage.Name}
+		if st.Step != nil && !st.Step.Mention() {
+			lv.On, lv.Age = true, ago(now.Sub(st.Step.At))
 		}
 		s.Labels = append(s.Labels, lv)
+	}
+	if len(c.Summary.Stages) > 0 {
+		s.Steps = transcriptLines(c.Summary, ov.Zone, now)
 	}
 
 	// The batch's asks, for an answer or a move to name its question: an ask

@@ -7,9 +7,11 @@ Rex) is told of its sessions as a chat driver is: a minute after a turn
 ends, at once on a prompt or an error, and as the watchdog finds what needs
 it. Each wake waits in the batch until the listener takes it. Keep one
 listener running, in the background: it ends once wakes wait, taking them
-all, and prints each woken session as it stands now, its state, its view and
-next:, then the listener to start again. Read a session's reply before
-acting on it.
+all, and prints each woken session as it stands now: its state and view, its
+reply, what its transcript shows of its stages (claude-steps summary), and
+next:, then the listener to start again. Read that output whole: every reply
+in it is whole too, unless it says it was cut to fit and what prints the rest.
+A session stopped on a prompt or an error is shown by that instead.
 
 When wakes wait and no listener runs, as after a Rex restart, the machine's
 watchdog types one line into the driver's own block, idle and with nothing

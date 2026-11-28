@@ -1,0 +1,60 @@
+$ drive status --json
+exit 0
+--- stdout
+{
+  "batch": {
+    "name": "night",
+    "driver": "claude",
+    "started": "2026-10-23T01:00:00Z",
+    "wake": "session",
+    "rex_session": "work",
+    "tz": "Europe/London"
+  },
+  "sessions": [
+    {
+      "label": "T1",
+      "sid": "sid-2",
+      "block": "a00002",
+      "window": "2",
+      "state": "done",
+      "for_seconds": 182,
+      "account": "acct@example.com",
+      "input": "empty",
+      "stage": "review",
+      "step": "review-r1",
+      "step_at": "2026-10-23T00:40:00Z",
+      "commits_since": 1,
+      "last_sent": "go on",
+      "watch": "armed",
+      "unhandled_wake": false,
+      "view": "T1@fde4aea7",
+      "jobs": []
+    }
+  ],
+  "closed": 0,
+  "others": [
+    {
+      "label": "a00001",
+      "sid": "sid-1",
+      "block": "a00001",
+      "window": "1",
+      "name": "driver",
+      "state": "done",
+      "for_seconds": 183,
+      "account": "acct@example.com",
+      "input": "empty",
+      "stage": "",
+      "last_sent": "",
+      "watch": "",
+      "unhandled_wake": false,
+      "view": "a00001@e274d317",
+      "jobs": []
+    }
+  ],
+  "holds": [],
+  "open_asks": [],
+  "grants": [],
+  "in_flight": [],
+  "unheard": "no listener runs, and 2 wakes have waited for the driver since 02:00: start one, in the background: drive --batch night listen"
+}
+--- stderr

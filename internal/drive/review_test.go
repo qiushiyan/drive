@@ -323,14 +323,13 @@ func TestStatusReadsManySessions(t *testing.T) {
 	}
 }
 
-type prs map[string]progress.Steps
+type prs map[string]progress.Summary
 
-func (p prs) Steps(id string) (progress.Steps, error) {
-	if s, ok := p[id]; ok {
-		return s, nil
-	}
-	return progress.Steps{}, errors.New("claude-steps: no such session")
+func (p prs) Summaries(ids []string) (map[string]progress.SummaryRead, error) {
+	return summariesOf(p, ids), nil
 }
+
+func (p prs) Commits(string) ([]progress.Commit, error) { return nil, nil }
 
 func (p prs) PR(ref progress.PRRef) (progress.PR, error) {
 	return progress.PR{Number: ref.Number, State: "MERGED", MergedAt: time.Now().Add(time.Hour)}, nil
@@ -347,9 +346,12 @@ func (p prs) Remove(string, string) error { return errors.New("gwt: not here") }
 // and commits merged into main. A branch absent from both maps was removed.
 type landing struct {
 	prs
+	commits map[string][]progress.Commit
 	at, ids map[string]string
 	merged  map[string]bool
 }
+
+func (l landing) Commits(id string) ([]progress.Commit, error) { return l.commits[id], nil }
 
 func (l landing) Landed(dir string, branches []string, commits []progress.Commit) (progress.Landing, error) {
 	out := progress.Landing{Repo: "/work/tool", Trunk: "main", Branches: append([]string{}, branches...), Merged: map[string]bool{"main": true}}
@@ -380,11 +382,10 @@ func TestMetricsCountAChangeMergedWithoutAPullRequest(t *testing.T) {
 	worked(e, "wip")
 	at := time.Now()
 	r.d.Progress = landing{
-		prs: prs{
-			a.SID: {Commits: []progress.Commit{{At: at, Text: "Add --shout", Dir: "/work/tool/.wt/shout"}}}, // its closeout removed the worktree and the branch
-			b.SID: {},
-			c.SID: {Commits: []progress.Commit{{At: at, Text: "Add publish.py", Dir: "/work/tool/.wt/publish"}}}, // worked there through its shell: its transcript names only main
-			e.SID: {},
+		prs: prs{a.SID: {}, b.SID: {}, c.SID: {}, e.SID: {}},
+		commits: map[string][]progress.Commit{
+			a.SID: {{At: at, Text: "Add --shout", Dir: "/work/tool/.wt/shout"}},      // its closeout removed the worktree and the branch
+			c.SID: {{At: at, Text: "Add publish.py", Dir: "/work/tool/.wt/publish"}}, // worked there through its shell: its transcript names only main
 		},
 		at:     map[string]string{"/work/tool/.wt/publish": "publish"},
 		ids:    map[string]string{"Add --shout": "c0ffee1", "Add publish.py": "beef002"},

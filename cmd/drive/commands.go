@@ -69,6 +69,9 @@ STATE  working | done | idle (no prompt yet) | interrupted (an interrupt or a de
        A background job a session still runs is listed under the table.
 INPUT  empty | suggestion (Claude Code's dimmed guess; typing replaces it)
        | typed (a line left unsent) | prompt (a prompt's options) | unknown (no box on screen)
+STAGE  where its newest step is, by claude-steps summary: that run or pasted request, and the
+       commits seen since, when any were. None says a stage is done; a prompt that only
+       names a skill is no step.
 WAKE   armed, or armed while a job of its holds the wake, by the time it says | stuck | posting
        | woken HH:MM (nothing done since: act on it or park it,
        or drive watch --due posts it once more, at the time it says)
@@ -93,8 +96,9 @@ sessions    a row per session in the batch; others, a row per Claude session out
             the batch), driven_by (outside the batch, the live batch of another driver's that
             drives it: its label there, the batch and the driver), goal (what it sets out to do, as recorded; left out when none is),
             state, for_seconds (in that state), account, input, input_text (a typed or
-            suggested line), stage, pr (number, state, draft, merge, review, passed, failed,
-            pending), last_sent, watch (the WAKE column's words), unhandled_wake (a wake was
+            suggested line), stage (where its newest step is; "" for none), step (that run or
+            pasted request), step_at, commits_since (seen since it; left out when none were),
+            pr (number, state, draft, merge, review, passed, failed, pending), last_sent, watch (the WAKE column's words), unhandled_wake (a wake was
             posted and nothing done since), wake_due (why --due would arm its wake; left out
             when nothing is due), view, error (why the row could not be read), next (for a
             session that is gone, the close that records it ended and the open that brings it
@@ -395,9 +399,11 @@ Rex) is told of its sessions as a chat driver is: a minute after a turn
 ends, at once on a prompt or an error, and as the watchdog finds what needs
 it. Each wake waits in the batch until the listener takes it. Keep one
 listener running, in the background: it ends once wakes wait, taking them
-all, and prints each woken session as it stands now, its state, its view and
-next:, then the listener to start again. Read a session's reply before
-acting on it.
+all, and prints each woken session as it stands now: its state and view, its
+reply, what its transcript shows of its stages (claude-steps summary), and
+next:, then the listener to start again. Read that output whole: every reply
+in it is whole too, unless it says it was cut to fit and what prints the rest.
+A session stopped on a prompt or an error is shown by that instead.
 
 When wakes wait and no listener runs, as after a Rex restart, the machine's
 watchdog types one line into the driver's own block, idle and with nothing

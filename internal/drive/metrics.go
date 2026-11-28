@@ -234,25 +234,24 @@ func (d *Driver) merges(m *Metrics, b *batch.Batch, evs []batch.Event) {
 		merged[key] = len(m.Merged) - 1
 	}
 	members := batch.Members(evs)
-	steps := make([]*progress.Steps, len(members)) // nil where a session's steps could not be read
+	var sids []string
+	for _, mem := range members {
+		sids = append(sids, mem.SID)
+	}
+	read := d.summaries(sids)
 	var refs []progress.PRRef
-	for i, mem := range members {
-		if d.Progress == nil || mem.SID == "" {
-			continue
-		}
-		if s, err := d.Progress.Steps(mem.SID); err == nil {
-			steps[i] = &s
-			refs = append(refs, s.PRs...)
-		}
+	for _, s := range read {
+		refs = append(refs, s.PRs...)
 	}
 	states := d.prStates(refs)
-	for i, mem := range members {
+	for _, mem := range members {
 		m.Sessions++
 		if d.Progress == nil || mem.SID == "" {
 			continue
 		}
-		viaPR, unread := false, steps[i] == nil
-		if s := steps[i]; s != nil {
+		s := read[mem.SID]
+		viaPR, unread := false, s.Err != nil
+		if s.Err == nil {
 			for _, ref := range s.PRs {
 				key := fmt.Sprintf("%s#%d", ref.Repo, ref.Number)
 				if _, ok := merged[key]; ok {
@@ -313,10 +312,7 @@ func (d *Driver) landed(dir, sid string, branches []string) (workLanding, bool) 
 	if d.Progress == nil || dir == "" {
 		return workLanding{}, false
 	}
-	var commits []progress.Commit
-	if s, err := d.Progress.Steps(sid); err == nil {
-		commits = s.Commits
-	}
+	commits, _ := d.Progress.Commits(sid)
 	l, err := d.Progress.Landed(dir, branches, commits)
 	if err != nil {
 		return workLanding{}, false
@@ -338,7 +334,7 @@ func (d *Driver) landed(dir, sid string, branches []string) (workLanding, bool) 
 }
 
 // judged is how a closed session's work stands against its trunk: its branches
-// and which merged, from what its transcript and its steps name. Either failing
+// and which merged, from what its transcript and its commits name. Either failing
 // says nothing of what it left, since a session that worked in a worktree through
 // its shell names its branch only there.
 func (d *Driver) judged(m *batch.Member) (progress.Landing, error) {
@@ -353,11 +349,11 @@ func (d *Driver) judged(m *batch.Member) (progress.Landing, error) {
 	if err != nil {
 		return progress.Landing{}, fmt.Errorf("reading its transcript: %w", err)
 	}
-	s, err := d.Progress.Steps(m.SID)
+	commits, err := d.Progress.Commits(m.SID)
 	if err != nil {
 		return progress.Landing{}, err
 	}
-	return d.Progress.Landed(m.Dir, f.Branches, s.Commits)
+	return d.Progress.Landed(m.Dir, f.Branches, commits)
 }
 
 // refusalKind groups refusal reasons by what stopped the action.

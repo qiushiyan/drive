@@ -1204,7 +1204,15 @@ type cleanupWorld struct {
 	unjudged  map[string]string // branches gwt failed on, and what it said
 }
 
-func (w *cleanupWorld) Steps(string) (progress.Steps, error) { return progress.Steps{}, w.stepsErr }
+func (w *cleanupWorld) Summaries(ids []string) (map[string]progress.SummaryRead, error) {
+	read := map[string]progress.SummaryRead{}
+	for _, id := range ids {
+		read[id] = progress.SummaryRead{Err: w.stepsErr}
+	}
+	return read, nil
+}
+
+func (w *cleanupWorld) Commits(string) ([]progress.Commit, error) { return nil, w.stepsErr }
 
 func (w *cleanupWorld) Landed(dir string, branches []string, commits []progress.Commit) (progress.Landing, error) {
 	if w.landedErr != nil {

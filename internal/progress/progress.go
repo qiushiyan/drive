@@ -1,6 +1,6 @@
 // Package progress reads how far a session's work has come from the tools
-// that already know: claude-steps for the stage it is in and the pull
-// request it opened, gh for that pull request's state and checks.
+// that already know: claude-steps for the stages it ran and the pull
+// requests it opened, gh for a pull request's state and checks.
 package progress
 
 import (
@@ -18,26 +18,64 @@ import (
 	"github.com/qiushiyan/drive/internal/gitenv"
 )
 
-// Steps is what claude-steps reads from a session's transcript.
-type Steps struct {
-	Stage   string    // the label whose latest step is newest, such as "review"
-	StageAt time.Time // when that step happened
-	// Labels are every stage the configuration names, in its order, each
-	// with when its newest step was taken: zero for one the session has no
-	// step under.
-	Labels []Label
+// Summary is a session's stages and pull requests as claude-steps summary
+// reads them from its transcript, with its own word on what it may lack.
+type Summary struct {
 	Branch string
+	Stages []Stage // every stage the configuration names, in its order
 	PR     *PRRef  // the newest pull request the session opened or named
 	PRs    []PRRef // every one it opened or named, each once, in the order first named
-	// Commits are the commits the session made, oldest first, each in the
-	// checkout it was made in: its worktree, however it reached it.
-	Commits []Commit
+	// Commits is how many the reader saw the session make, the newest at
+	// CommitAt. It misses a subagent's and a script's, so none seen is not
+	// none made.
+	Commits  int
+	CommitAt time.Time
+	// Lacks is what the reader says it may not have read, a phrase each: lines
+	// of the transcript, facts a second count saw more of, reads of a
+	// labelled skill's file that no step shows.
+	Lacks []string
 }
 
-// Label is a stage and when the session's newest step under it was taken.
-type Label struct {
+// Stage is one of a session's stages: whether it ran and what was asked
+// since. Nothing in it says the stage is done, passed or owed.
+type Stage struct {
 	Name string
-	At   time.Time
+	// Step is its latest run, or with none its latest request; nil when the
+	// session has neither.
+	Step *Step
+	// Commits is how many commits the reader saw since Step, 0 when it saw
+	// none or the stage counts none: a count is at least, never exactly.
+	Commits int
+	// Asked are the requests made after Step, with no run under the stage
+	// since. Work that loads no labelled skill leaves its request here too.
+	Asked []Step
+	// Failed are the attempts after Step that failed; with no Step, all.
+	Failed []Step
+}
+
+// Step is one thing that happened under a stage, as claude-steps prints an
+// event.
+type Step struct {
+	At            time.Time  `json:"at"`
+	Kind          string     `json:"kind"` // skill, read, round: a run; snippet, mention: a request
+	Name          string     `json:"name"` // the skill, the snippet's key, or the round
+	Via           string     `json:"via"`  // a skill's: slash, typed, or tool, which the model loaded
+	Text          string     `json:"text"` // a mention's opening words
+	Failed        bool       `json:"failed"`
+	CollectedAt   *time.Time `json:"collected_at"` // when a round's result came back
+	CollectFailed bool       `json:"collect_failed"`
+	Outcome       string     `json:"outcome"` // envoy's own word for a round
+	Asked         *Step      `json:"asked"`   // the request a run answered
+}
+
+// Mention says a step is only a prompt that named a labelled skill: no run,
+// and no request a paste made plain.
+func (s Step) Mention() bool { return s.Kind == "mention" }
+
+// SummaryRead is one session's summary, or why it could not be read.
+type SummaryRead struct {
+	Summary
+	Err error
 }
 
 // Commit is a commit a session made, as its transcript shows it.
@@ -84,7 +122,14 @@ var ErrNothingToJudge = errors.New("no branch or commit to judge")
 
 // Source answers these questions; tests substitute their own.
 type Source interface {
-	Steps(sessionID string) (Steps, error)
+	// Summaries reads every session named at once, each answered by its id:
+	// with a summary, or with why that one could not be read, which never
+	// costs the others theirs.
+	Summaries(sessionIDs []string) (map[string]SummaryRead, error)
+	// Commits are the commits a session made, oldest first, each in the
+	// checkout it was made in: its worktree, however it reached it. What a
+	// landing is judged by, since a summary names only the newest.
+	Commits(sessionID string) ([]Commit, error)
 	PR(ref PRRef) (PR, error)
 	// Landed judges a session's work in the repository dir is a checkout
 	// of: its newest commit, and its branches, those it names then those
@@ -104,20 +149,35 @@ type Tools struct{}
 // or a page that waits on every lookup.
 var lookupLimit = 30 * time.Second
 
-func run(name string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), lookupLimit)
+// summaryLimit bounds the read of a batch's transcripts, which are files on
+// this machine: a driver's wake waits on it.
+var summaryLimit = 10 * time.Second
+
+// output runs a lookup and returns what it printed, kept when it exits
+// non-zero: several say why one thing asked of them failed and answer the rest.
+func output(limit time.Duration, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.WaitDelay = 2 * time.Second // a child it left holding the output does not hold the read
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
-		return nil, fmt.Errorf("%s: no answer within %s", name, lookupLimit)
+		return nil, fmt.Errorf("%s: no answer within %s", name, limit)
 	}
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
-			return nil, fmt.Errorf("%s: %s", name, strings.TrimSpace(strings.SplitN(string(ee.Stderr), "\n", 2)[0]))
+			return out, fmt.Errorf("%s: %s", name, strings.TrimSpace(strings.SplitN(string(ee.Stderr), "\n", 2)[0]))
 		}
-		return nil, fmt.Errorf("%s: %w", name, err)
+		return out, fmt.Errorf("%s: %w", name, err)
+	}
+	return out, nil
+}
+
+// run is output for a lookup whose answer is whole or none.
+func run(name string, args ...string) ([]byte, error) {
+	out, err := output(lookupLimit, name, args...)
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -238,57 +298,95 @@ func commitID(dir string, commits []Commit) string {
 	return best
 }
 
-// Steps implements Source.
-func (Tools) Steps(id string) (Steps, error) {
-	out, err := run("claude-steps", "show", id, "--json")
-	if err != nil {
-		return Steps{}, err
+// Summaries implements Source through one claude-steps summary, which exits 1
+// when any session cannot be named and still answers the rest.
+func (Tools) Summaries(ids []string) (map[string]SummaryRead, error) {
+	if len(ids) == 0 {
+		return nil, nil // named none, the command answers for the session it runs in
 	}
-	var v struct {
-		Branch string `json:"branch"`
-		Labels []struct {
-			Name   string `json:"name"`
-			Latest *struct {
-				At time.Time `json:"at"`
-			} `json:"latest"`
-		} `json:"labels"`
-		PullRequests []struct {
-			At         time.Time `json:"at"`
-			Repo       string    `json:"repo"`
-			Number     int       `json:"number"`
-			URL        string    `json:"url"`
-			OpenedHere bool      `json:"opened_here"`
-		} `json:"pull_requests"`
-		Events []struct {
-			At   time.Time `json:"at"`
-			Kind string    `json:"kind"`
-			Text string    `json:"text"`
-			Dir  string    `json:"dir"`
-		} `json:"events"`
+	out, runErr := output(summaryLimit, "claude-steps", append([]string{"summary", "--json"}, ids...)...)
+	var entries []summaryEntry
+	if err := json.Unmarshal(out, &entries); err != nil {
+		if runErr != nil {
+			return nil, runErr
+		}
+		return nil, fmt.Errorf("claude-steps summary --json: %w", err)
 	}
-	if err := json.Unmarshal(out, &v); err != nil {
-		return Steps{}, fmt.Errorf("claude-steps show --json: %w", err)
+	read := map[string]SummaryRead{}
+	for _, e := range entries {
+		read[e.Ref] = e.read()
 	}
-	s := Steps{Branch: v.Branch}
-	for _, e := range v.Events {
-		if e.Kind == "commit" && e.Text != "" {
-			s.Commits = append(s.Commits, Commit{At: e.At, Text: e.Text, Dir: e.Dir})
+	for _, id := range ids {
+		if _, ok := read[id]; !ok {
+			read[id] = SummaryRead{Err: errors.New("claude-steps summary --json has no entry for it")}
 		}
 	}
-	sort.SliceStable(s.Commits, func(i, j int) bool { return s.Commits[i].At.Before(s.Commits[j].At) })
-	for _, l := range v.Labels {
-		label := Label{Name: l.Name}
-		if l.Latest != nil {
-			label.At = l.Latest.At
-		}
-		s.Labels = append(s.Labels, label)
-		if label.At.After(s.StageAt) {
-			s.Stage, s.StageAt = label.Name, label.At
-		}
+	return read, nil
+}
+
+// summaryEntry is one session of claude-steps summary --json.
+type summaryEntry struct {
+	Ref    string `json:"ref"`
+	Error  string `json:"error"`
+	Branch string `json:"branch"`
+	Status string `json:"status"` // how much of the transcript was read: ok, partial, unreadable, missing
+	Unread int    `json:"unread_lines"`
+	Missed []struct {
+		Fact  string `json:"fact"`
+		Count int    `json:"count"`
+	} `json:"missed"`
+	ReadsLeftOut int `json:"reads_left_out"`
+	Stages       []struct {
+		Name         string `json:"name"`
+		Step         *Step  `json:"step"`
+		CommitsSince int    `json:"commits_since"`
+		AskedAfter   []Step `json:"asked_after"`
+		FailedAfter  []Step `json:"failed_after"`
+	} `json:"stages"`
+	PullRequests []struct {
+		At         time.Time `json:"at"`
+		Repo       string    `json:"repo"`
+		Number     int       `json:"number"`
+		URL        string    `json:"url"`
+		OpenedHere bool      `json:"opened_here"`
+	} `json:"pull_requests"`
+	Commits *struct {
+		Count  int `json:"count"`
+		Latest struct {
+			At time.Time `json:"at"`
+		} `json:"latest"`
+	} `json:"commits"`
+}
+
+func (e summaryEntry) read() SummaryRead {
+	switch {
+	case e.Error != "":
+		return SummaryRead{Err: errors.New("claude-steps: " + e.Error)}
+	case e.Status == "missing":
+		return SummaryRead{Err: errors.New("claude-steps finds no transcript of it")}
+	case e.Status == "unreadable":
+		// Its empty stages would read as a session in which nothing ran.
+		return SummaryRead{Err: errors.New("claude-steps could not read its transcript")}
+	}
+	s := Summary{Branch: e.Branch}
+	if e.Status != "ok" {
+		s.Lacks = append(s.Lacks, fmt.Sprintf("%d lines of its transcript could not be read", e.Unread))
+	}
+	for _, m := range e.Missed {
+		s.Lacks = append(s.Lacks, fmt.Sprintf("the reader may have missed %d × %s", m.Count, m.Fact))
+	}
+	if e.ReadsLeftOut > 0 {
+		s.Lacks = append(s.Lacks, fmt.Sprintf("%d of its reads of a stage's skill file are no step above", e.ReadsLeftOut))
+	}
+	for _, st := range e.Stages {
+		s.Stages = append(s.Stages, Stage{Name: st.Name, Step: st.Step, Commits: st.CommitsSince, Asked: st.AskedAfter, Failed: st.FailedAfter})
+	}
+	if e.Commits != nil {
+		s.Commits, s.CommitAt = e.Commits.Count, e.Commits.Latest.At
 	}
 	var newest time.Time
 	seen := map[PRRef]int{} // to its place in PRs
-	for _, p := range v.PullRequests {
+	for _, p := range e.PullRequests {
 		if p.Number <= 0 {
 			continue
 		}
@@ -304,7 +402,34 @@ func (Tools) Steps(id string) (Steps, error) {
 		seen[key] = len(s.PRs)
 		s.PRs = append(s.PRs, ref)
 	}
-	return s, nil
+	return SummaryRead{Summary: s}
+}
+
+// Commits implements Source through claude-steps show, which lists them all.
+func (Tools) Commits(id string) ([]Commit, error) {
+	out, err := run("claude-steps", "show", id, "--json")
+	if err != nil {
+		return nil, err
+	}
+	var v struct {
+		Events []struct {
+			At   time.Time `json:"at"`
+			Kind string    `json:"kind"`
+			Text string    `json:"text"`
+			Dir  string    `json:"dir"`
+		} `json:"events"`
+	}
+	if err := json.Unmarshal(out, &v); err != nil {
+		return nil, fmt.Errorf("claude-steps show --json: %w", err)
+	}
+	var commits []Commit
+	for _, e := range v.Events {
+		if e.Kind == "commit" && e.Text != "" {
+			commits = append(commits, Commit{At: e.At, Text: e.Text, Dir: e.Dir})
+		}
+	}
+	sort.SliceStable(commits, func(i, j int) bool { return commits[i].At.Before(commits[j].At) })
+	return commits, nil
 }
 
 // PR implements Source.

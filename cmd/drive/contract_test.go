@@ -576,6 +576,8 @@ func TestContractSessionDriver(t *testing.T) {
 	c.run("session-ring", "--batch", "night", "ring", "1", "--", "veto")
 	c.run("session-notify", "--batch", "night", "notify", "T1")
 	c.run("session-status-unheard", "status", "--quick")
+	c.run("session-status-stage", "status")
+	c.run("session-status-stage-json", "status", "--json")
 	c.run("session-listen", "listen")
 	c.run("session-log", "log")
 }

@@ -280,7 +280,7 @@ func (st *Status) Text(now time.Time) string {
 				sent += " " + clock(r.SentAt, st.Zone, now)
 			}
 			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.Label, orDash(r.Window), rex.Short(r.Block), r.State,
-				ago(r.For), r.Input, r.Stage, prText(r), sent, r.Watch, r.View)
+				ago(r.For), r.Input, r.stage(), prText(r), sent, r.Watch, r.View)
 		}
 		w.Flush()
 	} else if st.Batch != nil && st.Closed > 0 {
@@ -399,6 +399,15 @@ func ago(d time.Duration) string {
 	}
 }
 
+// stage is the row's STAGE cell, "" for a session with no step or none read.
+func (r Row) stage() string {
+	st, ok := stageNow(r.Summary)
+	if !ok {
+		return ""
+	}
+	return stageCell(st)
+}
+
 func prText(r Row) string {
 	switch {
 	case r.PR != nil:
@@ -420,8 +429,8 @@ func prText(r Row) string {
 			}
 		}
 		return s
-	case r.PRRef != nil:
-		return fmt.Sprintf("#%d (%s)", r.PRRef.Number, r.PRErr)
+	case r.Summary.PR != nil:
+		return fmt.Sprintf("#%d (%s)", r.Summary.PR.Number, r.PRErr)
 	}
 	return ""
 }

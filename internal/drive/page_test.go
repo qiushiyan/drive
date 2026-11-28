@@ -23,21 +23,21 @@ import (
 )
 
 // pageProgress is what claude-steps and gh answer for the page: each
-// session's steps by its id, each pull request's state by its number.
-// While hold is set, a read of steps waits on it, as a lookup that hangs
+// session's summary by its id, each pull request's state by its number.
+// While hold is set, a read of summaries waits on it, as a lookup that hangs
 // does, saying on waiting that it does.
 type pageProgress struct {
-	steps   map[string]progress.Steps
+	steps   map[string]progress.Summary
 	prs     map[int]progress.PR
 	prReads atomic.Int32
-	reads   atomic.Int32 // reads of steps
+	reads   atomic.Int32 // calls for summaries
 
 	mu      sync.Mutex
 	hold    chan struct{}
 	waiting chan struct{}
 }
 
-func (p *pageProgress) Steps(id string) (progress.Steps, error) {
+func (p *pageProgress) Summaries(ids []string) (map[string]progress.SummaryRead, error) {
 	p.reads.Add(1)
 	p.mu.Lock()
 	hold, waiting := p.hold, p.waiting
@@ -49,11 +49,31 @@ func (p *pageProgress) Steps(id string) (progress.Steps, error) {
 		}
 		<-hold
 	}
-	if s, ok := p.steps[id]; ok {
-		return s, nil
-	}
-	return progress.Steps{}, errors.New("claude-steps: no such session")
+	return summariesOf(p.steps, ids), nil
 }
+
+func (p *pageProgress) Commits(string) ([]progress.Commit, error) { return nil, nil }
+
+// summariesOf answers as claude-steps does: each session named that it
+// knows, and why it cannot name the others.
+func summariesOf(known map[string]progress.Summary, ids []string) map[string]progress.SummaryRead {
+	read := map[string]progress.SummaryRead{}
+	for _, id := range ids {
+		if s, ok := known[id]; ok {
+			read[id] = progress.SummaryRead{Summary: s}
+		} else {
+			read[id] = progress.SummaryRead{Err: errors.New("claude-steps: no such session")}
+		}
+	}
+	return read
+}
+
+// ran is a stage whose skill ran at.
+func ran(name string, at time.Time) progress.Stage {
+	return progress.Stage{Name: name, Step: &progress.Step{Kind: "skill", Name: name, At: at}}
+}
+
+func stages(s ...progress.Stage) []progress.Stage { return s }
 
 func (p *pageProgress) PR(ref progress.PRRef) (progress.PR, error) {
 	p.prReads.Add(1)
@@ -92,7 +112,7 @@ func (p *pageProgress) holdSteps() (release func()) {
 func pageBatch(t *testing.T) (*rig, *pageProgress) {
 	t.Helper()
 	r := newRig(t, "none")
-	prog := &pageProgress{steps: map[string]progress.Steps{}, prs: map[int]progress.PR{
+	prog := &pageProgress{steps: map[string]progress.Summary{}, prs: map[int]progress.PR{
 		1: {Number: 1, State: "MERGED", MergedAt: r.w.Clock.Now().Add(time.Minute)},
 		2: {Number: 2, State: "OPEN", Failed: 1, Passed: 3},
 	}}
@@ -113,13 +133,12 @@ func pageBatch(t *testing.T) (*rig, *pageProgress) {
 	}
 	one, two := ref(1, true), ref(2, true)
 	now := r.w.Clock.Now()
-	prog.steps[w.SID] = progress.Steps{Stage: "build", StageAt: now, Branch: "build/importer", PR: &one, PRs: []progress.PRRef{one}}
-	prog.steps[p.SID] = progress.Steps{Stage: "review", StageAt: now, PR: &one, PRs: []progress.PRRef{one}}
-	prog.steps[q.SID] = progress.Steps{Stage: "build", StageAt: now}
-	prog.steps[l.SID] = progress.Steps{Stage: "onboard", StageAt: now}
-	prog.steps[c.SID] = progress.Steps{Stage: "docs", StageAt: now, Branch: "retire/fields", PR: &two, PRs: []progress.PRRef{ref(1, false), two},
-		Labels: []progress.Label{{Name: "build", At: now}, {Name: "docs", At: now}}}
-	prog.steps[dd.SID] = progress.Steps{Stage: "docs", StageAt: now}
+	prog.steps[w.SID] = progress.Summary{Stages: stages(ran("build", now)), Branch: "build/importer", PR: &one, PRs: []progress.PRRef{one}}
+	prog.steps[p.SID] = progress.Summary{Stages: stages(ran("review", now)), PR: &one, PRs: []progress.PRRef{one}}
+	prog.steps[q.SID] = progress.Summary{Stages: stages(ran("build", now))}
+	prog.steps[l.SID] = progress.Summary{Stages: stages(ran("onboard", now))}
+	prog.steps[c.SID] = progress.Summary{Stages: stages(ran("build", now), ran("docs", now)), Branch: "retire/fields", PR: &two, PRs: []progress.PRRef{ref(1, false), two}}
+	prog.steps[dd.SID] = progress.Summary{Stages: stages(ran("docs", now))}
 
 	w.Edit(func(c *testkit.Claude) { c.Reply = func(*testkit.Claude, string) {} }) // its build runs on
 	if _, err := r.d.Send(r.view("W"), drive.Step{Line: "build it"}, drive.SendOptions{}); err != nil {
@@ -238,7 +257,7 @@ func TestTheOverviewGroupsSessionsByWhereTheyStand(t *testing.T) {
 		`<summary><a class="tile" href="#b1/W" title="Link to this session">W</a>`,
 		// What keeps a session from being heard or read shows without opening it.
 		`<span class="chip alert">woken ` + strings.TrimPrefix(clockOf(t, r, batch.KindWake, "E"), "at ") + `, nothing done since</span>`,
-		`<span class="chip alert">stage and pull requests not read</span>`,
+		`<span class="chip alert">stages and pull requests not read</span>`,
 		// A link that names nothing live says so, once the script finds it does.
 		`<p class="banner" data-missing hidden>The link you followed names nothing live`,
 		"Merge before the baseline?", "<dt>Recommended</dt><dd>wait for it</dd>", "<dt>If nobody answers</dt><dd>P stays parked</dd>", "<dd>nothing releases</dd>",
@@ -251,7 +270,7 @@ func TestTheOverviewGroupsSessionsByWhereTheyStand(t *testing.T) {
 			t.Errorf("the page says %q", want)
 		}
 	}
-	if n := strings.Count(page, "Not read: its stage and pull requests"); n != 1 {
+	if n := strings.Count(page, "Not read: its stages and pull requests"); n != 1 {
 		t.Errorf("only E's steps could not be read, and the page says so once: %d", n)
 	}
 	if strings.Contains(page, "Done") {
@@ -613,9 +632,7 @@ func TestTheRecordShowsWhatHappenedSinceThePark(t *testing.T) {
 	evs, _ := r.b.Events()
 	w := batch.Find(batch.Members(evs), "W")
 	now := r.w.Clock.Now()
-	prog.steps[w.SID] = progress.Steps{Stage: "build", StageAt: now, Labels: []progress.Label{
-		{Name: "onboard", At: now.Add(-time.Hour)}, {Name: "spec"}, {Name: "build", At: now},
-	}}
+	prog.steps[w.SID] = progress.Summary{Stages: stages(ran("onboard", now.Add(-time.Hour)), progress.Stage{Name: "spec"}, ran("build", now))}
 	ov, err := r.d.Overview(true)
 	if err != nil {
 		t.Fatal(err)
@@ -842,7 +859,7 @@ func TestPullRequestsCountOncePerRepositoryAndNumber(t *testing.T) {
 	evs, _ := r.b.Events()
 	q := batch.Find(batch.Members(evs), "Q")
 	cms := progress.PRRef{Repo: "acme/cms", Number: 1, URL: "https://github.com/acme/cms/pull/1", Opened: true}
-	prog.steps[q.SID] = progress.Steps{Stage: "build", StageAt: r.w.Clock.Now(), PR: &cms, PRs: []progress.PRRef{cms}}
+	prog.steps[q.SID] = progress.Summary{Stages: stages(ran("build", r.w.Clock.Now())), PR: &cms, PRs: []progress.PRRef{cms}}
 	ov, err := r.d.Overview(true)
 	if err != nil {
 		t.Fatal(err)

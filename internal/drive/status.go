@@ -188,16 +188,11 @@ type Row struct {
 	Account  string
 	Input    turn.InputKind
 	Typed    string
-	Stage    string
-	StageAt  time.Time        // when its stage's newest step was taken
-	Labels   []progress.Label // every stage, with its newest step's time
-	Branch   string
-	PR       *progress.PR // the newest it named, as read
-	PRRef    *progress.PRRef
+	Summary  progress.Summary // its stages and pull requests, when read
+	StepsErr string           // why they could not be read
+	PR       *progress.PR     // the newest pull request it named, as read
 	PRErr    string
-	PRs      []progress.PRRef // every one it opened or named
-	StepsErr string           // why its stage and pull requests could not be read
-	LastSent string           // the last step a driver sent, and when
+	LastSent string // the last step a driver sent, and when
 	SentAt   time.Time
 	View     turn.View
 	Member   bool
@@ -329,7 +324,7 @@ func (d *Driver) Status(withProgress bool) (*Status, error) {
 	// before the rows.
 	holds := d.holdsNow(evs, members)
 	hearing := batch.Hearings(evs, d.now())
-	out.Rows, out.Others, out.Closed = d.rows(b, evs, members, blocks, holds, hearing, out.Zone, withProgress)
+	out.Rows, out.Others, out.Closed = d.rows(b, evs, members, blocks, holds, hearing, out.Zone)
 	if b != nil && b.Meta.Wakes() {
 		out.Unheard = joinLines(unheardLine(hearing, out.Zone), d.listenerLine(b, evs, out.Zone, false))
 		out.TimersHeld = d.timersHeld(b, evs)
@@ -338,6 +333,7 @@ func (d *Driver) Status(withProgress bool) (*Status, error) {
 		out.Leftovers = d.leftoverLines(b)
 	}
 	if withProgress {
+		d.readSummaries(out.Rows)
 		d.readNewestPRs(out.Rows)
 	}
 	var none []string
@@ -382,7 +378,7 @@ func (d *Driver) Status(withProgress bool) (*Status, error) {
 		var ref *progress.PRRef
 		var pr *progress.PR
 		if i := slices.IndexFunc(out.Rows, func(r Row) bool { return r.Label == a.Session }); i >= 0 {
-			ref, pr = out.Rows[i].PRRef, out.Rows[i].PR
+			ref, pr = out.Rows[i].Summary.PR, out.Rows[i].PR
 		}
 		if o := overtakenOf(a, batch.Find(members, a.Session), ref, pr); !o.None() {
 			o.Next = d.rejudge(a.ID)
@@ -396,7 +392,7 @@ func (d *Driver) Status(withProgress bool) (*Status, error) {
 // rows reads every open session of the batch, and the other Claude
 // sessions among blocks, at once, each reader filling a slot of its own;
 // closed counts the batch's sessions closed since.
-func (d *Driver) rows(b *batch.Batch, evs []batch.Event, members []*batch.Member, blocks []rex.Block, holds []holdNow, hearing batch.Hearing, zone *time.Location, withProgress bool) (rows, others []Row, closed int) {
+func (d *Driver) rows(b *batch.Batch, evs []batch.Event, members []*batch.Member, blocks []rex.Block, holds []holdNow, hearing batch.Hearing, zone *time.Location) (rows, others []Row, closed int) {
 	window := map[string]string{}
 	seen := map[string]bool{}
 	for _, bl := range blocks {
@@ -417,7 +413,7 @@ func (d *Driver) rows(b *batch.Batch, evs []batch.Event, members []*batch.Member
 		wg.Go(func() {
 			// The block is in hand, so its row reads it without listing
 			// Rex's blocks again; one with no Claude Code reads as an error.
-			r := d.rowAt(nil, nil, rex.Short(bl.ID), bl.ID, false)
+			r := d.rowAt(nil, nil, rex.Short(bl.ID), bl.ID)
 			if r.Error != "" {
 				return
 			}
@@ -428,7 +424,7 @@ func (d *Driver) rows(b *batch.Batch, evs []batch.Event, members []*batch.Member
 			outside[i] = &r
 		})
 	}
-	rows = d.memberRows(b, evs, members, window, holds, hearing, zone, withProgress)
+	rows = d.memberRows(b, evs, members, window, holds, hearing, zone)
 	wg.Wait()
 	for _, r := range outside {
 		if r != nil {
@@ -439,9 +435,9 @@ func (d *Driver) rows(b *batch.Batch, evs []batch.Event, members []*batch.Member
 }
 
 // memberRows reads every open member of the batch at once, each reader
-// filling a slot of its own: its turn, its wake, and with withProgress its
-// stage and the pull requests it named. window places each block in Rex.
-func (d *Driver) memberRows(b *batch.Batch, evs []batch.Event, members []*batch.Member, window map[string]string, holds []holdNow, hearing batch.Hearing, zone *time.Location, withProgress bool) []Row {
+// filling a slot of its own: its turn and its wake. window places each block
+// in Rex.
+func (d *Driver) memberRows(b *batch.Batch, evs []batch.Event, members []*batch.Member, window map[string]string, holds []holdNow, hearing batch.Hearing, zone *time.Location) []Row {
 	free := map[string]string{} // a session waiting for a hold that is free, to that hold
 	for _, h := range holds {
 		for _, w := range h.waiting {
@@ -460,7 +456,7 @@ func (d *Driver) memberRows(b *batch.Batch, evs []batch.Event, members []*batch.
 	var wg sync.WaitGroup
 	for i, m := range open {
 		wg.Go(func() {
-			r := d.row(b, members, m.Label, withProgress)
+			r := d.row(b, members, m.Label)
 			r.Window, r.Member, r.Goal = window[m.Block], true, m.Goal
 			if m.LastSend != nil {
 				r.LastSent, r.SentAt = sentLabel(m.LastSend), m.LastSend.At
@@ -608,13 +604,13 @@ func sentLabel(e *batch.Event) string {
 	}
 }
 
-func (d *Driver) row(b *batch.Batch, members []*batch.Member, label string, withProgress bool) Row {
-	return d.rowAt(b, members, label, "", withProgress)
+func (d *Driver) row(b *batch.Batch, members []*batch.Member, label string) Row {
+	return d.rowAt(b, members, label, "")
 }
 
 // rowAt is row for a session whose block is known, "" when label is to be
 // resolved.
-func (d *Driver) rowAt(b *batch.Batch, members []*batch.Member, label, block string, withProgress bool) Row {
+func (d *Driver) rowAt(b *batch.Batch, members []*batch.Member, label, block string) Row {
 	r := Row{Label: label}
 	var o *Observation
 	var err error
@@ -648,14 +644,31 @@ func (d *Driver) rowAt(b *batch.Batch, members []*batch.Member, label, block str
 		stable = m.Wake.Armed()
 	}
 	r.facts = factsOf(o, d.turnNow(o), o.Member, stable, WakeQuiet)
-	if withProgress && d.Progress != nil && o.Session.ID != "" {
-		if s, err := d.Progress.Steps(o.Session.ID); err != nil {
-			r.StepsErr = firstLine(err.Error())
-		} else {
-			r.Stage, r.StageAt, r.Labels, r.Branch, r.PRRef, r.PRs = s.Stage, s.StageAt, s.Labels, s.Branch, s.PR, s.PRs
-		}
-	}
 	return r
+}
+
+// readSummaries gives each row read live its stages and pull requests, all in
+// one call.
+func (d *Driver) readSummaries(rows []Row) {
+	var sids []string
+	for _, r := range rows {
+		sids = append(sids, r.SID)
+	}
+	read := d.summaries(sids)
+	for i := range rows {
+		rows[i].summarised(read)
+	}
+}
+
+// summarised takes the row's summary from those read.
+func (r *Row) summarised(read map[string]progress.SummaryRead) {
+	if s, ok := read[r.SID]; !ok {
+		return // it has no session to read, or nothing reads them here
+	} else if s.Err != nil {
+		r.StepsErr = firstLine(s.Err.Error())
+	} else {
+		r.Summary = s.Summary
+	}
 }
 
 // readNewestPRs gives each row the state of the newest pull request it
@@ -663,13 +676,13 @@ func (d *Driver) rowAt(b *batch.Batch, members []*batch.Member, label, block str
 func (d *Driver) readNewestPRs(rows []Row) {
 	var refs []progress.PRRef
 	for _, r := range rows {
-		if r.PRRef != nil {
-			refs = append(refs, *r.PRRef)
+		if r.Summary.PR != nil {
+			refs = append(refs, *r.Summary.PR)
 		}
 	}
 	states := d.prStates(refs)
 	for i := range rows {
-		if ref := rows[i].PRRef; ref != nil {
+		if ref := rows[i].Summary.PR; ref != nil {
 			if s, ok := states[keyOf(*ref)]; ok {
 				rows[i].PR, rows[i].PRErr = s.read()
 			}
