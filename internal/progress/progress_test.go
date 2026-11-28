@@ -89,9 +89,9 @@ func TestSummariesKeepEachSessionsAnswer(t *testing.T) {
 	if s.Stages[0].Step != nil || build.Step == nil || build.Step.Name != "implement-now" || build.Commits != 4 {
 		t.Errorf("a stage with no step has none, and one with a step its commits: %+v", s.Stages[:2])
 	}
-	if st := review.Step; st == nil || st.Name != "review-r2" || st.CollectedAt == nil || st.Outcome != "partial" || st.Asked == nil || st.Asked.Name != "review-verify" ||
+	if st := review.Step; st == nil || st.Name != "review-r2" || st.CollectedAt == nil || st.Outcome != "partial" ||
 		len(review.Asked) != 1 || review.Asked[0].Name != "strategic-review-brief" {
-		t.Errorf("a run, the request it answered, and what was asked after: %+v", review)
+		t.Errorf("a run, how it went, and what was asked after: %+v", review)
 	}
 	if verify.Step == nil || !verify.Step.Mention() || review.Step.Mention() {
 		t.Errorf("a prompt that only names a skill is told from a run: %+v", verify.Step)

@@ -60,12 +60,10 @@ type Step struct {
 	Kind          string     `json:"kind"` // skill, read, round: a run; snippet, mention: a request
 	Name          string     `json:"name"` // the skill, the snippet's key, or the round
 	Via           string     `json:"via"`  // a skill's: slash, typed, or tool, which the model loaded
-	Text          string     `json:"text"` // a mention's opening words
 	Failed        bool       `json:"failed"`
 	CollectedAt   *time.Time `json:"collected_at"` // when a round's result came back
 	CollectFailed bool       `json:"collect_failed"`
 	Outcome       string     `json:"outcome"` // envoy's own word for a round
-	Asked         *Step      `json:"asked"`   // the request a run answered
 }
 
 // Mention says a step is only a prompt that named a labelled skill: no run,

@@ -47,8 +47,7 @@ func (gwtWorld) Summaries(ids []string) (map[string]progress.SummaryRead, error)
 			Stages: []progress.Stage{
 				{Name: "spec"},
 				{Name: "build", Step: &progress.Step{At: at(0, 10), Kind: "snippet", Name: "implement-now"}, Commits: 4},
-				{Name: "review", Step: &progress.Step{At: at(0, 40), Kind: "round", Name: "review-r1", CollectedAt: &back,
-					Asked: &progress.Step{Kind: "snippet", Name: "review-verify"}}, Commits: 1,
+				{Name: "review", Step: &progress.Step{At: at(0, 40), Kind: "round", Name: "review-r1", CollectedAt: &back}, Commits: 1,
 					Asked: []progress.Step{{At: at(0, 55), Kind: "snippet", Name: "strategic-review-brief"}}},
 				{Name: "verify", Step: &progress.Step{At: at(0, 39), Kind: "snippet", Name: "verify"}, Commits: 1},
 				{Name: "docs"},

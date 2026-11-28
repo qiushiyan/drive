@@ -24,6 +24,7 @@ type Ending struct {
 	Capped  bool            // the wait stopped at its limit while this turn's jobs ran
 	Jobs    []session.Shell // every background job the session runs
 	Reply   string          // the newest reply's end
+	Local   bool            // Reply is a local command's output, as /compact's is
 	Pending *turn.ToolCall
 	Screen  string // the screen's end, for a prompt the transcript does not show
 	View    turn.View
@@ -148,7 +149,7 @@ func (d *Driver) endingOf(o *Observation, t Turn) *Ending {
 		Shells: t.Shells, Orphans: t.Orphans, Capped: t.Shells > 0, Pending: o.Frontier.Pending, View: o.View,
 		Account: o.Session.Account, Jobs: d.Host.Shells(o.Session.Status.PID), now: d.now()}
 	if a, local := o.Frontier.Answer(); a != nil {
-		e.Reply = answerText(o.Frontier, a, local)
+		e.Reply, e.Local = answerText(o.Frontier, a, local), local
 	}
 	if t.State.blocked() {
 		if screen, err := d.Term.Capture(o.Session.Block, false); err == nil {
@@ -157,13 +158,6 @@ func (d *Driver) endingOf(o *Observation, t Turn) *Ending {
 	}
 	e.Next = d.nextFor(o, t.State, e.Jobs)
 	return e
-}
-
-// decideFrom is what a driver runs about a finished turn whose ending decides
-// nothing by itself, what saying where it decides from.
-func (d *Driver) decideFrom(what, view string) string {
-	return fmt.Sprintf("decide from "+what+": %s; %s (when it waits on a decision that only the owner can make, record its ask and leave out --until); or %s",
-		d.run("send", view, text("…")), d.run("park", view, "--until", "WHEN", text("…")), d.run("close", view))
 }
 
 // cutReplyNext is next for a message that shows only part of the reply, which

@@ -1,6 +1,7 @@
 package drive
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"os"
@@ -167,15 +168,15 @@ func (d *Driver) taken(b *batch.Batch, wakes []batch.Event) *Taken {
 		case !seen[w.Session]:
 			seen[w.Session] = true
 			woken := d.sessionNow(b, members, w.Session)
-			if woken.tells() {
-				sids = append(sids, woken.SID)
+			if woken.tells() && !woken.Ending.Local {
+				sids = append(sids, woken.SID) // a local command's output claims nothing to check
 			}
 			t.Woken = append(t.Woken, woken)
 		}
 	}
 	read := d.summaries(sids)
 	for i := range t.Woken {
-		if s, ok := read[t.Woken[i].SID]; ok && t.Woken[i].tells() {
+		if s, ok := read[t.Woken[i].SID]; ok {
 			t.Woken[i].Summary = &s
 		}
 	}
@@ -202,9 +203,6 @@ func (d *Driver) sessionNow(b *batch.Batch, members []*batch.Member, label strin
 	}
 	e := d.endingOf(o, t)
 	e.Asks, e.Waiting = openAsksOn(o.in, label), d.waiterLines(b, label)
-	if e.Next == "" {
-		e.Next = d.decideFrom("the above", o.View.String())
-	}
 	return Woken{Ending: e, SID: o.Session.ID, ReadAll: d.run("read", label)}
 }
 
@@ -353,17 +351,22 @@ func (w Woken) text(zone *time.Location, now time.Time, reply string) string {
 	case w.tells():
 		how := "whole"
 		if reply != e.Reply {
-			how, next = "cut", cutReplyNext(w.ReadAll, next)
+			how, next = "cut", cutReplyNext(w.ReadAll, cmp.Or(next, "decide its step, on "+e.View.String()))
 		}
 		fmt.Fprintf(&b, "--- %s's reply, %s, %d characters ---\n%s\n--- end of %s's reply ---\n", e.Label, how, utf8.RuneCountInString(e.Reply), reply, e.Label)
 	}
 	if s := w.Summary; s != nil && s.Err != nil {
 		fmt.Fprintf(&b, "  what its transcript shows could not be read: %s\n", firstLine(s.Err.Error()))
 	} else if s != nil {
-		fmt.Fprintf(&b, "  %s's transcript shows, by claude-steps (dated facts; a subagent's work, some commits and results, and work done without a stage's skill can go unseen):\n%s",
+		fmt.Fprintf(&b, "  %s's transcript shows, by claude-steps (a subagent's work and some commits go unseen):\n%s",
 			e.Label, indented(indented(strings.Join(transcriptLines(s.Summary, zone, now), "\n"))))
 	}
 	b.WriteString(indented(e.Waiting))
+	if next == "" {
+		// Its step is the driver's to write, who knows the commands; the view
+		// it goes on stands a whole reply further up.
+		next = "decide its step from the above, on " + e.View.String()
+	}
 	fmt.Fprintf(&b, "  next for %s: %s\n", e.Label, next)
 	return b.String()
 }

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qiushiyan/drive/internal/batch"
+	"github.com/qiushiyan/drive/internal/drive"
 	"github.com/qiushiyan/drive/internal/progress"
 	"github.com/qiushiyan/drive/internal/testkit"
 )
@@ -71,11 +72,10 @@ func TestAWakeCarriesTheReplyWithWhatTheTranscriptShowsBesideIt(t *testing.T) {
 			Stages: stages(
 				progress.Stage{Name: "spec"},
 				progress.Stage{Name: "build", Step: &progress.Step{Kind: "snippet", Name: "implement-now", At: now.Add(-2 * time.Hour)}, Commits: 4},
-				progress.Stage{Name: "review", Step: &progress.Step{Kind: "round", Name: "review-r2", At: now.Add(-30 * time.Minute), CollectedAt: &back, Outcome: "partial",
-					Asked: &progress.Step{Kind: "snippet", Name: "review-verify"}}, Commits: 0,
+				progress.Stage{Name: "review", Step: &progress.Step{Kind: "round", Name: "review-r2", At: now.Add(-30 * time.Minute), CollectedAt: &back, Outcome: "partial"}, Commits: 0,
 					Asked: []progress.Step{{Kind: "snippet", Name: "strategic-review-brief", At: now.Add(-5 * time.Minute)}}},
 				progress.Stage{Name: "verify"},
-				progress.Stage{Name: "prompts", Step: &progress.Step{Kind: "mention", At: now.Add(-time.Minute), Text: "have we run revise-prompt?"}},
+				progress.Stage{Name: "prompts", Step: &progress.Step{Kind: "mention", At: now.Add(-time.Minute)}},
 				progress.Stage{Name: "docs", Failed: []progress.Step{{Kind: "skill", Name: "update-docs", Via: "tool", Failed: true, At: now.Add(-4 * time.Minute)}}},
 			),
 			Commits: 6, CommitAt: now.Add(-10 * time.Minute),
@@ -100,13 +100,13 @@ func TestAWakeCarriesTheReplyWithWhatTheTranscriptShowsBesideIt(t *testing.T) {
 		"T1's transcript shows, by claude-steps",
 		"(2h0", // a step's age, beside its time on the batch's clock
 		"requested: pasted implement-now, 4 commits since\n",
-		"review-r2 (envoy said partial), asked for by pasted review-verify, result back ",
+		"review-r2 (envoy said partial), result back ",
 		"; asked after that: pasted strategic-review-brief at ",
 		"docs     tried: update-docs (failed to load) at ",
 		"prompts  ", "only named in a prompt\n",
 		"no step under spec, verify\n",
 		"6 commits seen, the newest ", "opened app#7\n", "claude-steps may have missed 2 × commits\n",
-		"  next for T1: decide from the above: drive --batch b1 send T1@",
+		"  next for T1: decide its step from the above, on T1@",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the wake says %q", want)
@@ -167,7 +167,7 @@ func TestALongWakeStaysWithinWhatClaudeCodeShows(t *testing.T) {
 	if !strings.Contains(text, "T4's reply, whole,") || !strings.Contains(text, "T1's reply, cut,") {
 		t.Error("a short reply is whole, and only a long one is cut")
 	}
-	for _, want := range []string{"drive --batch b1 read T1 prints them …]", "next for T1: its reply is cut above: read all of it first (drive --batch b1 read T1); then decide from the above"} {
+	for _, want := range []string{"drive --batch b1 read T1 prints them …]", "next for T1: its reply is cut above: read all of it first (drive --batch b1 read T1); then decide its step, on T1@"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("a cut says so, and what reads the whole: %q", want)
 		}
@@ -217,6 +217,26 @@ func TestAWakeOnAPromptOrAnErrorCarriesWhatItStoppedOn(t *testing.T) {
 	}
 	if t.Failed() {
 		t.Log(text)
+	}
+}
+
+// A compaction's wake is the command's own output, which claims nothing to
+// hold to the transcript.
+func TestACompactionsWakeCarriesItsOutputAlone(t *testing.T) {
+	r, _ := sessionRig(t)
+	prog := &taking{prs: prs{}}
+	r.d.Progress = prog
+	c := adopted(t, r, "T1")
+	prog.prs[c.SID] = progress.Summary{Stages: stages(ran("build", r.w.Clock.Now()))}
+	done(c, "start", "Built it.")
+	if _, err := r.d.Send(r.view("T1"), drive.Step{Line: "/compact"}, drive.SendOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	c.Compacted()
+	r.w.Clock.Sleep(5 * time.Minute)
+	leftWake(t, r, c, "T1")
+	if text := listened(t, r); !strings.Contains(text, "/compact finished: ") || strings.Contains(text, "Built it.") || strings.Contains(text, "transcript") || len(prog.asked) != 0 {
+		t.Fatalf("%v\n%s", prog.asked, text)
 	}
 }
 
@@ -285,7 +305,7 @@ func TestEverySurfaceNamesTheSameStage(t *testing.T) {
 	now := r.w.Clock.Now()
 	at := func(m int) time.Time { return now.Add(-time.Duration(m) * time.Minute) }
 	step := func(name, kind, what string, m, commits int) progress.Stage {
-		return progress.Stage{Name: name, Step: &progress.Step{Kind: kind, Name: what, At: at(m), Text: "have we run it yet?"}, Commits: commits}
+		return progress.Stage{Name: name, Step: &progress.Step{Kind: kind, Name: what, At: at(m)}, Commits: commits}
 	}
 	for label, s := range map[string][]progress.Stage{
 		"W": {step("consult", "round", "consult-r2", 40, 0), step("build", "snippet", "implement-now", 30, 5), step("verify", "mention", "", 1, 0)},

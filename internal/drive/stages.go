@@ -88,20 +88,17 @@ func transcriptLines(s progress.Summary, zone *time.Location, now time.Time) []s
 	for _, st := range s.Stages {
 		var words []string
 		if step := st.Step; step != nil {
-			name, asked, back := stepName(*step), "", ""
+			name, back := stepName(*step), ""
 			if step.Kind == "snippet" {
 				// It was asked for, and no run is seen; a build only ever is.
 				name = "requested: " + name
-			}
-			if step.Asked != nil {
-				asked = "asked for by " + stepName(*step.Asked)
 			}
 			if step.CollectedAt != nil && !step.CollectFailed {
 				back = "result back " + clock(*step.CollectedAt, zone, now)
 			}
 			// The commits stand by the step they are counted from, which for a
 			// round is its dispatch: those before its result are not its reading.
-			words = append(words, joinWords(", ", at(step.At)+"  "+name, commitsSince(st), asked, back))
+			words = append(words, joinWords(", ", at(step.At)+"  "+name, commitsSince(st), back))
 		}
 		for _, a := range st.Asked {
 			words = append(words, "asked after that: "+stepName(a)+" at "+clock(a.At, zone, now))
