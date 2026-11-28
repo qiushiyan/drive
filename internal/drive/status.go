@@ -188,9 +188,8 @@ type Row struct {
 	Account  string
 	Input    turn.InputKind
 	Typed    string
-	Summary  progress.Summary // its stages and pull requests, when read
-	StepsErr string           // why they could not be read
-	PR       *progress.PR     // the newest pull request it named, as read
+	Summary  progress.SummaryRead // its stages and pull requests, or why they were not read
+	PR       *progress.PR         // the newest pull request it named, as read
 	PRErr    string
 	LastSent string // the last step a driver sent, and when
 	SentAt   time.Time
@@ -656,18 +655,7 @@ func (d *Driver) readSummaries(rows []Row) {
 	}
 	read := d.summaries(sids)
 	for i := range rows {
-		rows[i].summarised(read)
-	}
-}
-
-// summarised takes the row's summary from those read.
-func (r *Row) summarised(read map[string]progress.SummaryRead) {
-	if s, ok := read[r.SID]; !ok {
-		return // it has no session to read, or nothing reads them here
-	} else if s.Err != nil {
-		r.StepsErr = firstLine(s.Err.Error())
-	} else {
-		r.Summary = s.Summary
+		rows[i].Summary = read[rows[i].SID]
 	}
 }
 

@@ -415,3 +415,38 @@ func TestACloneSharesNothing(t *testing.T) {
 		t.Fatalf("nothing clones to nothing: %+v", e)
 	}
 }
+
+// A reply belongs to the turn that wrote it, by its place in the transcript,
+// since a prompt can carry its reply's own time.
+func TestAReplyBelongsToTheTurnThatWroteIt(t *testing.T) {
+	user := func(text string) string {
+		return `{"type":"user","uuid":"u-` + text[:3] + `","timestamp":"2026-11-28T10:00:00Z","origin":{"kind":"human"},"message":{"role":"user","content":"` + text + `"}}`
+	}
+	says := func(text string) string {
+		return `{"type":"assistant","uuid":"a-` + text[:3] + `","timestamp":"2026-11-28T10:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"` + text + `"}]}}`
+	}
+	notified := `{"type":"user","uuid":"n1","timestamp":"2026-11-28T10:00:00Z","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>done</task-notification>"}}`
+	compacted := `{"type":"user","uuid":"c1","timestamp":"2026-11-28T10:00:01Z","message":{"role":"user","content":"<local-command-stdout>Compacted </local-command-stdout>"}}`
+	for name, tc := range map[string]struct {
+		rows  []string
+		want  string
+		local bool
+	}{
+		"its own":                             {[]string{user("build"), says("Built it.")}, "Built it.", false},
+		"a prompt since":                      {[]string{user("build"), says("Built it."), user("check")}, "", false},
+		"its own after a prompt":              {[]string{user("build"), says("Built it."), user("check"), says("Checking.")}, "Checking.", false},
+		"a turn a notification started":       {[]string{user("build"), says("Built it."), notified}, "", false},
+		"words after that notification":       {[]string{user("build"), says("Built it."), notified, says("The job ended.")}, "The job ended.", false},
+		"a command's output":                  {[]string{user("build"), says("Built it."), user("/compact"), compacted}, "Compacted", true},
+		"a prompt since the command's output": {[]string{user("build"), says("Built it."), user("/compact"), compacted, user("check")}, "", false},
+	} {
+		f, err := Read(strings.NewReader(strings.Join(tc.rows, "\n")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, local := f.TurnAnswer()
+		if text := ""; got != nil && strings.TrimSpace(got.Text) != tc.want || got == nil && tc.want != text || local != tc.local {
+			t.Errorf("%s: %+v local %v, want %q", name, got, local, tc.want)
+		}
+	}
+}

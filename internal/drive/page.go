@@ -639,9 +639,9 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 			s.Chips = append(s.Chips, strings.ToLower(stateWords(r.State))+" for "+ago(r.For))
 		}
 	}
-	stage, staged := stageNow(c.Summary)
+	stage, staged := stageNow(c.Summary.Summary)
 	if staged {
-		s.Stage, s.StageAt = stageCell(stage), pageClock(stage.Step.At, now, ov.Zone)
+		s.Stage, s.StageAt = stage.cell(), pageClock(stage.Step.At, now, ov.Zone)
 	}
 	for _, id := range c.Asks {
 		s.Asks = append(s.Asks, askLink{ID: id, Href: href(ov.Batch.Name + "/ask-" + id)})
@@ -719,15 +719,15 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 	}
 
 	for _, st := range c.Summary.Stages {
-		lv := labelView{Name: st.Name, Age: "·", Newest: staged && st.Name == stage.Name}
-		if st.Step != nil && !st.Step.Mention() {
-			lv.On, lv.Age = true, ago(now.Sub(st.Step.At))
+		lv := labelView{Name: st.Name, Age: "·", Newest: staged && st.Name == stage.Stage}
+		if n, ok := newestStep(st); ok {
+			lv.On, lv.Age = true, ago(now.Sub(n.Step.At))
 		}
 		s.Labels = append(s.Labels, lv)
 	}
-	if len(c.Summary.Stages) > 0 {
-		s.Steps = transcriptLines(c.Summary, ov.Zone, now)
-	}
+	// Its pull requests are links above, and the track shows the rest as bare.
+	s.Steps, _ = stageLines(c.Summary.Summary, ov.Zone, now)
+	s.Steps = append(s.Steps, c.Summary.Lacks...)
 
 	// The batch's asks, for an answer or a move to name its question: an ask
 	// that moved here was put about the session that held the change before.

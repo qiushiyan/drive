@@ -25,6 +25,7 @@ type Ending struct {
 	Jobs    []session.Shell // every background job the session runs
 	Reply   string          // the newest reply's end
 	Local   bool            // Reply is a local command's output, as /compact's is
+	Earlier bool            // Reply is an earlier turn's: this one wrote none
 	Pending *turn.ToolCall
 	Screen  string // the screen's end, for a prompt the transcript does not show
 	View    turn.View
@@ -150,6 +151,8 @@ func (d *Driver) endingOf(o *Observation, t Turn) *Ending {
 		Account: o.Session.Account, Jobs: d.Host.Shells(o.Session.Status.PID), now: d.now()}
 	if a, local := o.Frontier.Answer(); a != nil {
 		e.Reply, e.Local = answerText(o.Frontier, a, local), local
+		own, _ := o.Frontier.TurnAnswer()
+		e.Earlier = own == nil
 	}
 	if t.State.blocked() {
 		if screen, err := d.Term.Capture(o.Session.Block, false); err == nil {

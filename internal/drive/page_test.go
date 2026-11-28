@@ -31,6 +31,7 @@ type pageProgress struct {
 	prs     map[int]progress.PR
 	prReads atomic.Int32
 	reads   atomic.Int32 // calls for summaries
+	named   [][]string   // the sessions each call named, open and closed
 
 	mu      sync.Mutex
 	hold    chan struct{}
@@ -40,6 +41,7 @@ type pageProgress struct {
 func (p *pageProgress) Summaries(ids []string) (map[string]progress.SummaryRead, error) {
 	p.reads.Add(1)
 	p.mu.Lock()
+	p.named = append(p.named, ids)
 	hold, waiting := p.hold, p.waiting
 	p.mu.Unlock()
 	if hold != nil {

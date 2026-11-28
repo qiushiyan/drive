@@ -1,10 +1,13 @@
 package drive_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -74,7 +77,7 @@ func TestAWakeCarriesTheReplyWithWhatTheTranscriptShowsBesideIt(t *testing.T) {
 				progress.Stage{Name: "build", Step: &progress.Step{Kind: "snippet", Name: "implement-now", At: now.Add(-2 * time.Hour)}, Commits: 4},
 				progress.Stage{Name: "review", Step: &progress.Step{Kind: "round", Name: "review-r2", At: now.Add(-30 * time.Minute), CollectedAt: &back, Outcome: "partial"}, Commits: 0,
 					Asked: []progress.Step{{Kind: "snippet", Name: "strategic-review-brief", At: now.Add(-5 * time.Minute)}}},
-				progress.Stage{Name: "verify"},
+				progress.Stage{Name: "verify", Step: &progress.Step{Kind: "skill", Name: "pl-verify", At: now.Add(-20 * time.Minute)}, Asked: []progress.Step{{Kind: "mention", At: now.Add(-3 * time.Minute)}}},
 				progress.Stage{Name: "prompts", Step: &progress.Step{Kind: "mention", At: now.Add(-time.Minute)}},
 				progress.Stage{Name: "docs", Failed: []progress.Step{{Kind: "skill", Name: "update-docs", Via: "tool", Failed: true, At: now.Add(-4 * time.Minute)}}},
 			),
@@ -95,8 +98,8 @@ func TestAWakeCarriesTheReplyWithWhatTheTranscriptShowsBesideIt(t *testing.T) {
 		t.Fatalf("one call for every session a take is about: %v", prog.asked)
 	}
 	for _, want := range []string{
-		fmt.Sprintf("--- T1's reply, whole, %d characters ---\n%s\n--- end of T1's reply ---\n", utf8.RuneCountInString(reply), reply),
-		"--- T2's reply, whole, 15 characters ---\nDesign settled.\n--- end of T2's reply ---\n",
+		fmt.Sprintf("--- T1's reply, %d characters ---\n%s\n--- end of T1's reply ---\n", utf8.RuneCountInString(reply), reply),
+		"--- T2's reply, 15 characters ---\nDesign settled.\n--- end of T2's reply ---\n",
 		"T1's transcript shows, by claude-steps",
 		"(2h0", // a step's age, beside its time on the batch's clock
 		"requested: pasted implement-now, 4 commits since\n",
@@ -104,7 +107,8 @@ func TestAWakeCarriesTheReplyWithWhatTheTranscriptShowsBesideIt(t *testing.T) {
 		"; asked after that: pasted strategic-review-brief at ",
 		"docs     tried: update-docs (failed to load) at ",
 		"prompts  ", "only named in a prompt\n",
-		"no step under spec, verify\n",
+		"pl-verify; named in a prompt after that, at ",
+		"no step under spec\n",
 		"6 commits seen, the newest ", "opened app#7\n", "claude-steps may have missed 2 × commits\n",
 		"  next for T1: decide its step from the above, on T1@",
 	} {
@@ -126,97 +130,114 @@ func TestAWakeCarriesTheReplyWithWhatTheTranscriptShowsBesideIt(t *testing.T) {
 	}
 }
 
-// Claude Code shows a command's output up to 30,000 characters and past that
-// a preview of 2,000, which would lose every reply and next: at once. So the
-// whole stays under it however much was said, each reply keeping its opening,
-// where a verdict leads, and its end, where what waits on someone closes.
-func TestALongWakeStaysWithinWhatClaudeCodeShows(t *testing.T) {
+// A wake is whole however long: its output file is the only copy of what was
+// said at the views it names, as a read later shows a later reply. Its first
+// line counts the rest, so a driver shown part of it sees that and reads on.
+func TestALongWakeIsWhole(t *testing.T) {
 	r, _ := sessionRig(t)
 	prog := &taking{prs: prs{}}
 	r.d.Progress = prog
-	// Characters of three bytes, set off by none, one and two, so a cut that
-	// splits one splits it here.
-	long := func(label string, n int) string {
-		off := strings.Repeat(".", int(label[1]-'1'))
-		return "OPENING " + label + ": one question needs your answer.\n" + off + strings.Repeat("決", n/3) + off + "\nCLOSING " + label + ": waits for you."
-	}
 	var first *testkit.Claude
-	for label, n := range map[string]int{"T1": 40_000, "T2": 40_000, "T3": 40_000, "T4": 900} {
+	long := strings.Repeat("A line of a long report.\n", 1_500) + "One question needs your answer."
+	for _, label := range []string{"T1", "T2"} {
 		c := adopted(t, r, label)
 		prog.prs[c.SID] = progress.Summary{Stages: stages(ran("build", r.w.Clock.Now()))}
-		if _, err := r.d.Ask(label, strings.Repeat("Which way? ", 30), "the first", "the merge waits", ""); err != nil {
-			t.Fatal(err)
-		}
-		done(c, "start", long(label, n))
-		if label == "T1" {
-			first = c
-		}
+		done(c, "start", label+" "+long)
+		first = cmp.Or(first, c)
 	}
 	leftWake(t, r, first, "T1")
 	text := listened(t, r)
-	if n := len(text); n >= 30_000 || n < 20_000 {
-		t.Fatalf("it uses its room and no more: %d bytes", n)
-	}
-	for _, label := range []string{"T1", "T2", "T3", "T4"} {
-		for _, want := range []string{"OPENING " + label, "CLOSING " + label, "next for " + label + ":"} {
-			if !strings.Contains(text, want) {
-				t.Errorf("%q is kept", want)
-			}
+	for _, label := range []string{"T1", "T2"} {
+		if !strings.Contains(text, "\n"+label+" "+long+"\n--- end of "+label+"'s reply ---\n") {
+			t.Errorf("%s's reply is whole", label)
 		}
-	}
-	if !strings.Contains(text, "T4's reply, whole,") || !strings.Contains(text, "T1's reply, cut,") {
-		t.Error("a short reply is whole, and only a long one is cut")
-	}
-	for _, want := range []string{"drive --batch b1 read T1 prints them …]", "next for T1: its reply is cut above: read all of it first (drive --batch b1 read T1); then decide its step, on T1@"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("a cut says so, and what reads the whole: %q", want)
-		}
-	}
-	if strings.Contains(text, "next for T4: its reply is cut") || !utf8.ValidString(text) {
-		t.Error("a whole reply is not called cut, and no character is split")
 	}
 	opening, rest, _ := strings.Cut(text, "\n")
-	if want := fmt.Sprintf("; read all %d lines:", strings.Count(rest, "\n")); !strings.HasSuffix(opening, want) {
-		t.Errorf("its first line counts the rest, so a driver that cuts it sees that it did: %q, want %q", opening, want)
+	if want := fmt.Sprintf("; read all %d lines below, in parts if they are cut:", strings.Count(rest, "\n")); !strings.HasSuffix(opening, want) {
+		t.Errorf("its first line counts the rest: %q, want %q", opening, want)
 	}
 	if !strings.HasSuffix(text, "next: act on each, then listen again, in the background: drive --batch b1 listen\n") {
 		t.Error("what to run next is last")
 	}
-	if t.Failed() {
-		t.Logf("%q", text[:min(len(text), 2000)])
-	}
 }
 
-// A turn stopped on a prompt, or ended by an API error, is decided from that:
-// the newest reply is an earlier turn's, and no stage bears on it.
+// A turn stopped on a prompt, or ended by an API error or a rejected login,
+// is decided from that and from what the turn itself wrote before it. An
+// earlier turn's reply says nothing of it, and no stage bears on it.
 func TestAWakeOnAPromptOrAnErrorCarriesWhatItStoppedOn(t *testing.T) {
 	r, _ := sessionRig(t)
 	prog := &taking{prs: prs{}}
 	r.d.Progress = prog
-	c, e := adopted(t, r, "T1"), adopted(t, r, "T2")
-	done(c, "start", "an earlier turn's reply")
-	done(e, "start", "an earlier turn's reply")
+	c, e, l := adopted(t, r, "T1"), adopted(t, r, "T2"), adopted(t, r, "T3")
+	for _, s := range []*testkit.Claude{c, e, l} {
+		done(s, "start", "The earlier turn approves the release.")
+	}
 	c.Busy("build")
+	c.Say("The lockfile moved, so this installs first.")
 	c.Ask("pnpm install")
 	c.Edit(func(c *testkit.Claude) { c.Screen = "Do you want to proceed? 1. Yes 2. No" })
 	e.Busy("build")
 	e.Fail("overloaded_error", "Overloaded")
+	l.Busy("build")
+	l.Fail("authentication_failed", "Please run /login")
 	leftWake(t, r, c, "T1")
 	leftWake(t, r, e, "T2")
+	leftWake(t, r, l, "T3")
 	text := listened(t, r)
 	for _, want := range []string{
-		"- T1: blocked:permission at T1@", "pending Bash: ", "pnpm install", "Do you want to proceed? 1. Yes 2. No", "next for T1: ", "respond T1@",
+		"- T1: blocked:permission at T1@", "pending Bash: ", "pnpm install", "\nThe lockfile moved, so this installs first.\n--- end of T1's reply ---\n",
+		"Do you want to proceed? 1. Yes 2. No", "next for T1: ", "respond T1@",
 		"- T2: error at T2@", `error: overloaded_error — "Overloaded"`, "next for T2: ",
+		"- T3: blocked:auth at T3@", "error: authentication_failed", "next for T3: ",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the wake says %q", want)
 		}
 	}
-	if strings.Contains(text, "an earlier turn's reply") || len(prog.asked) != 0 {
+	if strings.Contains(text, "approves the release") || len(prog.asked) != 0 || strings.Contains(text, "wrote nothing") {
 		t.Errorf("no earlier reply, and no stages asked for: %v", prog.asked)
 	}
 	if t.Failed() {
 		t.Log(text)
+	}
+}
+
+// The words a driver tells one kind of step from another by, each in the shape
+// claude-steps gives it.
+func TestAWakeTellsItsStepsApart(t *testing.T) {
+	r, _ := sessionRig(t)
+	c := adopted(t, r, "T1")
+	now := r.w.Clock.Now()
+	back := now.Add(-time.Minute)
+	one := func(name string, s progress.Step) progress.Stage {
+		s.At = now.Add(-time.Hour)
+		return progress.Stage{Name: name, Step: &s}
+	}
+	r.d.Progress = &taking{prs: prs{c.SID: {Stages: stages(
+		one("onboard", progress.Step{Kind: "skill", Name: "pl-onboarding", Via: "slash"}),
+		one("consult", progress.Step{Kind: "skill", Name: "consult", Via: "tool"}),
+		one("prompts", progress.Step{Kind: "read", Name: "revise-prompt"}),
+		one("review", progress.Step{Kind: "round", Name: "review-r1", Failed: true, CollectedAt: &back, Outcome: "timeout"}),
+		one("verify", progress.Step{Kind: "round", Name: "verify-r1", Failed: true, CollectFailed: true, CollectedAt: &back}),
+	)}}}
+	done(c, "start", "Built it.")
+	leftWake(t, r, c, "T1")
+	text := listened(t, r)
+	for _, want := range []string{
+		"  /pl-onboarding\n", "  consult\n", "  read revise-prompt\n",
+		"review-r1 (its run returned an error, envoy said timeout), result back ",
+		"verify-r1 (its run returned an error, its collect returned an error)\n",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the wake says %q:\n%s", want, text)
+		}
+	}
+	r.d.Progress = &taking{prs: prs{c.SID: {}}}
+	r.w.Clock.Sleep(time.Hour)
+	done(c, "go on", "Built more.")
+	leftWake(t, r, c, "T1")
+	if text := listened(t, r); !strings.Contains(text, "claude-steps has no stages configured") {
+		t.Error(text)
 	}
 }
 
@@ -307,15 +328,21 @@ func TestEverySurfaceNamesTheSameStage(t *testing.T) {
 	step := func(name, kind, what string, m, commits int) progress.Stage {
 		return progress.Stage{Name: name, Step: &progress.Step{Kind: kind, Name: what, At: at(m)}, Commits: commits}
 	}
+	later := func(st progress.Stage, key string, m int) progress.Stage {
+		st.Asked = []progress.Step{{Kind: "snippet", Name: key, At: at(m)}, {Kind: "mention", At: at(1)}}
+		return st
+	}
 	for label, s := range map[string][]progress.Stage{
 		"W": {step("consult", "round", "consult-r2", 40, 0), step("build", "snippet", "implement-now", 30, 5), step("verify", "mention", "", 1, 0)},
-		"P": {step("review", "round", "review-r3", 20, 0), step("verify", "skill", "pl-verify", 20, 1)},
+		"P": {{Name: "spec"}, step("review", "round", "review-r3", 20, 0), step("verify", "skill", "pl-verify", 20, 1)},
 		"Q": {step("verify", "mention", "", 1, 0)},
 		"L": {step("onboard", "relay", "a-kind-of-tomorrow", 2, 0)},
+		"C": {later(step("review", "round", "review-r3", 60, 4), "strategic-review-brief", 10), step("pr-review", "skill", "pl-land", 30, 1)},
 	} {
 		prog.steps[batch.Find(members, label).SID] = progress.Summary{Stages: s}
 	}
-	want := map[string]string{"W": "build: pasted implement-now, 5 commits since", "P": "verify: pl-verify, 1 commit since", "Q": "", "L": "onboard: relay a-kind-of-tomorrow"}
+	want := map[string]string{"W": "build: pasted implement-now, 5 commits since", "P": "verify: pl-verify, 1 commit since", "Q": "", "L": "onboard: relay a-kind-of-tomorrow",
+		"C": "review: pasted strategic-review-brief"} // asked for after its run, and after every other stage's
 
 	st, err := r.d.Status(true)
 	if err != nil {
@@ -342,14 +369,17 @@ func TestEverySurfaceNamesTheSameStage(t *testing.T) {
 		strip := page[strings.Index(page, `id="b1/`+label+`"`):]
 		strip = strip[:strings.Index(strip, "</details>")]
 		line := regexp.MustCompile(`(?m)^` + label + ` .*$`).FindString(text)
+		if cell != "" && !strings.Contains(strip, `<span class="stage">`+cell+" <em>") {
+			t.Errorf("the page says %s is at %q:\n%s", label, cell, strip[:600])
+		}
+		if line == "" {
+			continue // closed, and on the page alone
+		}
 		if cell == "" {
 			if strings.Contains(strip, `class="stage"`) || strings.Contains(line, "verify") {
 				t.Errorf("%s's prompt only names a skill, which is no stage: %s", label, line)
 			}
 			continue
-		}
-		if !strings.Contains(strip, `<span class="stage">`+cell+" <em>") {
-			t.Errorf("the page says %s is at %q:\n%s", label, cell, strip[:600])
 		}
 		if !strings.Contains(line, cell) {
 			t.Errorf("status says %s is at %q: %s", label, cell, line)
@@ -371,14 +401,27 @@ func TestEverySurfaceNamesTheSameStage(t *testing.T) {
 	if strip = strip[:strings.Index(strip, "</details>")]; !regexp.MustCompile(`<li>review  .{5,11} \(20m ago\)  review-r3</li><li>verify  .{5,11} \(20m ago\)  pl-verify, 1 commit since</li>`).MatchString(strip) {
 		t.Errorf("an opened card names the step under each stage:\n%s", strip)
 	}
+	if strings.Contains(strip, "no step under") {
+		t.Error("the track shows a bare stage as bare, and nothing says it twice")
+	}
+	// What could not be read says so, where an empty cell would read as none.
+	if !strings.Contains(text, "stages and pull requests not read for E: claude-steps: no such session\n") || !strings.Contains(string(body), `"stages_error":"claude-steps: no such session"`) {
+		t.Errorf("status says E's stages were not read:\n%s", text)
+	}
 	if n := prog.reads.Load(); n != 2 {
 		t.Errorf("status and the page each read every session, open and closed, in one call: %d calls", n)
 	}
+	if _, err := r.d.Metrics(); err != nil {
+		t.Fatal(err)
+	}
+	if n := prog.reads.Load(); n != 3 || len(prog.named[2]) != 7 {
+		t.Errorf("so does metrics, which counts every session of the batch: %d calls, the last naming %d", n, len(prog.named[2]))
+	}
 }
 
-// What a session's transcript shows reaches drive through one call site. A
-// second would read a session a second way, or once per session, so a new
-// surface takes a stage's words from stages.go.
+// What a session's transcript shows reaches drive through one call site, and
+// its words and what counts as a step come from one file. A second reader
+// would read a session a second way, or once per session.
 func TestStagesAreReadInOnePlace(t *testing.T) {
 	dirs, err := filepath.Glob("../*")
 	if err != nil {
@@ -387,18 +430,62 @@ func TestStagesAreReadInOnePlace(t *testing.T) {
 	for _, dir := range append(dirs, "../../cmd/drive") {
 		files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
 		for _, f := range files {
-			if strings.HasSuffix(f, "_test.go") {
+			if strings.HasSuffix(f, "_test.go") || filepath.Base(f) == "stages.go" || filepath.Base(dir) == "progress" {
 				continue
 			}
-			src, err := os.ReadFile(f)
+			src, err := parser.ParseFile(token.NewFileSet(), f, nil, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
-			code := regexp.MustCompile(`(?m)//.*$`).ReplaceAllString(string(src), "")
-			home := filepath.Base(f) == "stages.go" || filepath.Base(dir) == "progress"
-			if !home && regexp.MustCompile(`\.Summaries\(|"claude-steps"|\.Step\.(Name|Kind)\b`).MatchString(code) {
-				t.Errorf("%s reads claude-steps or words a stage's step itself: take the read from d.summaries and the words from stageCell, stepName or transcriptLines (internal/drive/stages.go)", f)
-			}
+			ast.Inspect(src, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.SelectorExpr:
+					if name := n.Sel.Name; name == "Summaries" || name == "Mention" || name == "CollectedAt" || name == "CommitsSince" && !strings.HasSuffix(f, "json.go") {
+						t.Errorf("%s reads .%s: take a session's stages from d.summaries, and what a step is or says from stageNow, newestStep, stageLines or transcriptLines (internal/drive/stages.go)", f, name)
+					}
+				case *ast.BasicLit:
+					if n.Value == `"claude-steps"` {
+						t.Errorf("%s names the claude-steps command: what it reads is progress.Source's (internal/progress/progress.go)", f)
+					}
+				}
+				return true
+			})
 		}
+	}
+}
+
+// interrupt ends c's turn as an interrupt does, with nothing written after.
+func interrupt(c *testkit.Claude) {
+	c.Write(map[string]any{"type": "user", "uuid": "int-" + c.SID, "message": map[string]any{"role": "user", "content": "[Request interrupted by user]"}})
+	c.Set("done", "", "")
+}
+
+// An interrupted turn that wrote nothing has no reply: the newest in its
+// transcript is an earlier turn's, which would read as its own. What the
+// turn did write before it was cut short is where it stopped.
+func TestAnInterruptedTurnsWakeCarriesOnlyItsOwnWords(t *testing.T) {
+	r, _ := sessionRig(t)
+	r.d.Progress = &taking{prs: prs{}}
+	c, w := adopted(t, r, "T1"), adopted(t, r, "T2")
+	done(c, "start", "The earlier turn approves the release.")
+	done(w, "start", "The earlier turn approves the release.")
+	c.Busy("now stop and check")
+	w.Busy("now check")
+	w.Say("Checking the migration first.")
+	interrupt(c)
+	interrupt(w)
+	leftWake(t, r, c, "T1")
+	leftWake(t, r, w, "T2")
+	text := listened(t, r)
+	if strings.Contains(text, "approves the release") {
+		t.Error("an earlier turn's reply is no reply of this one's")
+	}
+	for _, want := range []string{"T1: interrupted at", "it wrote nothing this turn", "T2: interrupted at", "\nChecking the migration first.\n--- end of T2's reply ---\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the wake says %q", want)
+		}
+	}
+	if t.Failed() {
+		t.Log(text)
 	}
 }

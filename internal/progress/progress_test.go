@@ -47,7 +47,8 @@ const summaryJSON = `[
  {"ref":"ffffffff","error":"no session matches ffffffff"},
  {"ref":"s-3","id":"s-3","status":"unreadable","path":"/x"},
  {"ref":"s-4","id":"s-4","status":"missing","path":"/y"},
- {"ref":"s-5","id":"s-5","status":"partial","path":"/z","unread_lines":3,"stages":[{"name":"spec"}]}
+ {"ref":"s-5","id":"s-5","status":"partial","path":"/z","unread_lines":3,"stages":[{"name":"spec"}]},
+ {"ref":"s-7","id":"s-7","status":"archived","stages":[{"name":"spec"}]}
 ]`
 
 // A batch's summaries are one call, and claude-steps exits 1 when any one
@@ -69,6 +70,10 @@ func TestSummariesKeepEachSessionsAnswer(t *testing.T) {
 	}
 	if r := read["s-5"]; r.Err != nil || len(r.Lacks) != 1 || !strings.Contains(r.Lacks[0], "could not be read: 3") {
 		t.Errorf("a transcript read in part says so beside its stages: %+v", r)
+	}
+
+	if r := read["s-7"]; r.Err != nil || len(r.Lacks) != 1 || r.Lacks[0] != `claude-steps read its transcript as "archived"` {
+		t.Errorf("a status this drive does not know is said, never as lines unread: %+v", r)
 	}
 
 	s := read["s-1"]
@@ -276,17 +281,20 @@ func TestAHungLookupIsKilled(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	defer func(was, sum time.Duration) { lookupLimit, summaryLimit = was, sum }(lookupLimit, summaryLimit)
-	lookupLimit, summaryLimit = 200*time.Millisecond, 200*time.Millisecond
-	for name, lookup := range map[string]func() error{
-		"commits":   func() error { _, err := Tools{}.Commits("s-1"); return err },
-		"summaries": func() error { _, err := Tools{}.Summaries([]string{"s-1"}); return err },
+	if summaryLimit >= lookupLimit {
+		t.Fatalf("a driver's wake waits on a summary, so it is given less than a lookup gh makes: %s, %s", summaryLimit, lookupLimit)
+	}
+	lookupLimit, summaryLimit = 400*time.Millisecond, 150*time.Millisecond
+	for limit, lookup := range map[time.Duration]func() error{
+		lookupLimit:  func() error { _, err := Tools{}.Commits("s-1"); return err },
+		summaryLimit: func() error { _, err := Tools{}.Summaries([]string{"s-1"}); return err },
 	} {
 		start := time.Now()
-		if err := lookup(); err == nil || !strings.Contains(err.Error(), "no answer within") {
-			t.Fatalf("%s: a hung lookup fails saying so: %v", name, err)
+		if err := lookup(); err == nil || !strings.Contains(err.Error(), "no answer within "+limit.String()) {
+			t.Fatalf("a hung lookup fails saying so, at its own limit of %s: %v", limit, err)
 		}
 		if took := time.Since(start); took > 5*time.Second {
-			t.Fatalf("%s: it is killed at its limit, not waited out: %s", name, took)
+			t.Fatalf("it is killed at its limit, not waited out: %s", took)
 		}
 	}
 }

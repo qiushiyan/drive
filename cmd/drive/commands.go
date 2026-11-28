@@ -45,7 +45,7 @@ func sessionOf(view string) string { return strings.SplitN(view, "@", 2)[0] }
 
 type StatusCmd struct {
 	JSON  bool `help:"Print one JSON document instead of the table."`
-	Quick bool `help:"Skip reading each session's pull request and merge state, which costs a gh call per session."`
+	Quick bool `help:"Skip reading each session's stages, and its pull request and merge state, which costs a gh call per session."`
 }
 
 func (c *StatusCmd) Help() string {
@@ -71,7 +71,7 @@ INPUT  empty | suggestion (Claude Code's dimmed guess; typing replaces it)
        | typed (a line left unsent) | prompt (a prompt's options) | unknown (no box on screen)
 STAGE  where its newest step is, by claude-steps summary: that run or pasted request, and the
        commits seen since, when any were. It never says a stage is done, and a prompt that
-       only names a skill is no step.
+       only names a skill is no step. Run without --quick.
 WAKE   armed, or armed while a job of its holds the wake, by the time it says | stuck | posting
        | woken HH:MM (nothing done since: act on it or park it,
        or drive watch --due posts it once more, at the time it says)
@@ -98,6 +98,7 @@ sessions    a row per session in the batch; others, a row per Claude session out
             state, for_seconds (in that state), account, input, input_text (a typed or
             suggested line), stage (where its newest step is; "" for none), step (that run or
             pasted request), step_at, commits_since (seen since it; left out when none were),
+            stages_error (why its stages and pull requests were not read; left out when they were),
             pr (number, state, draft, merge, review, passed, failed, pending), last_sent, watch (the WAKE column's words), unhandled_wake (a wake was
             posted and nothing done since), wake_due (why --due would arm its wake; left out
             when nothing is due), view, error (why the row could not be read), next (for a
@@ -401,9 +402,10 @@ it. Each wake waits in the batch until the listener takes it. Keep one
 listener running, in the background: it ends once wakes wait, taking them
 all, and prints each woken session as it stands now: its state and view, its
 reply, what its transcript shows of its stages (claude-steps summary --help
-says how to read them) and next:, then the listener to start again. A reply is
-whole unless it says it was cut to fit, and what prints it all. A session
-stopped on a prompt or an error is shown by that instead.
+says how to read them) and next:, then the listener to start again. A session
+stopped on a prompt or an error is shown by that, with what the turn wrote
+before it. An output longer than your tool shows is read on in the same file:
+a later read shows a later reply.
 
 When wakes wait and no listener runs, as after a Rex restart, the machine's
 watchdog types one line into the driver's own block, idle and with nothing

@@ -30,6 +30,7 @@ type Entry struct {
 	ID   string
 	At   time.Time
 	Text string
+	turn int // which turn wrote it, counted as they start
 }
 
 // APIError is an API failure that ended the turn after the newest prompt.
@@ -66,7 +67,8 @@ type Frontier struct {
 	// Dir is the directory the transcript last records the session in: the
 	// newest row's cwd, or the folder a relocated row names, which a /cd or a
 	// resume writes. "" when no row says.
-	Dir string
+	Dir   string
+	turns int // started so far
 }
 
 // Clone is f sharing nothing with f, so a reader may change what it holds.
@@ -102,10 +104,21 @@ func (f Frontier) Newest() *Prompt {
 func (f Frontier) Answer() (e *Entry, local bool) {
 	if f.Last != nil && (f.Reply == nil || f.Last.At.After(f.Reply.At)) {
 		if out, ok := localOutput(f.Last.Text); ok {
-			return &Entry{ID: f.Last.ID, At: f.Last.At, Text: out}, true
+			return &Entry{ID: f.Last.ID, At: f.Last.At, Text: out, turn: f.Last.turn}, true
 		}
 	}
 	return f.Reply, false
+}
+
+// TurnAnswer is the answer the newest turn itself wrote, nil when the newest
+// is an earlier turn's: one interrupted, stopped on a prompt or failed before
+// it wrote a word leaves that earlier one newest.
+func (f Frontier) TurnAnswer() (e *Entry, local bool) {
+	e, local = f.Answer()
+	if e == nil || e.turn != f.turns {
+		return nil, false
+	}
+	return e, local
 }
 
 var localTags = regexp.MustCompile(`</?local-command-std(out|err)>|\x1b\[[0-9;]*m`)
@@ -285,7 +298,7 @@ func Read(r io.Reader) (Frontier, error) {
 					order = append(order, b.ID)
 				}
 			}
-			entry := &Entry{ID: e.UUID, At: e.at(), Text: strings.Join(texts, "\n")}
+			entry := &Entry{ID: e.UUID, At: e.at(), Text: strings.Join(texts, "\n"), turn: f.turns}
 			if e.Message != nil && e.Message.Model == "<synthetic>" && entry.Text == "No response requested." {
 				// Claude Code writes this on resuming a session whose turn its
 				// process ended mid-way, as a Rex restart ends it: the turn was
@@ -327,13 +340,14 @@ func Read(r io.Reader) (Frontier, error) {
 			}
 			if strings.HasPrefix(strings.TrimLeft(text, " \t\n"), "<local-command-stdout>") {
 				// A local command such as /compact answers with its output, not an assistant entry.
-				f.Last = &Entry{ID: e.UUID, At: e.at(), Text: text}
+				f.Last = &Entry{ID: e.UUID, At: e.at(), Text: text, turn: f.turns}
 				continue
 			}
 			if e.human() && !e.IsMeta && !e.IsCompactSummary && typed(text) {
 				f.take(Prompt{ID: e.UUID, At: e.at(), Text: AsTyped(text), Known: true}, &q)
 			} else if !e.human() && !e.IsMeta && text != "" {
 				q.started() // a task notification or another session's message starts a turn
+				f.turns++
 			}
 		case "system":
 			text, _ := e.text()
@@ -355,10 +369,11 @@ func Read(r io.Reader) (Frontier, error) {
 					f.take(Prompt{ID: e.UUID, At: e.at(), Text: AsTyped(text), Known: true}, &q)
 				case e.CommandRun != nil && e.CommandRun.Command == "cd":
 				default:
-					f.Last = &Entry{ID: e.UUID, At: e.at(), Text: text}
+					f.Last = &Entry{ID: e.UUID, At: e.at(), Text: text, turn: f.turns}
 				}
 			case "scheduled_task_fire":
 				q.started() // a /loop or scheduled prompt starts a turn
+				f.turns++
 			case "informational":
 				if n := releasedRow(text); n > 0 {
 					q.release(n, e.at())
@@ -414,6 +429,7 @@ func (f *Frontier) take(p Prompt, q *queue) {
 		q.taken()
 	}
 	f.Error, f.Interrupted = nil, false
+	f.turns++
 }
 
 func toolInput(raw json.RawMessage) string {

@@ -367,8 +367,12 @@ func (e summaryEntry) read() SummaryRead {
 		return SummaryRead{Err: errors.New("claude-steps could not read its transcript")}
 	}
 	s := Summary{Branch: e.Branch}
-	if e.Status != "ok" {
+	switch e.Status {
+	case "ok":
+	case "partial":
 		s.Lacks = append(s.Lacks, fmt.Sprintf("lines of its transcript that could not be read: %d", e.Unread))
+	default: // a status a newer claude-steps has
+		s.Lacks = append(s.Lacks, fmt.Sprintf("claude-steps read its transcript as %q", e.Status))
 	}
 	for _, m := range e.Missed {
 		s.Lacks = append(s.Lacks, fmt.Sprintf("claude-steps may have missed %d × %s", m.Count, m.Fact))

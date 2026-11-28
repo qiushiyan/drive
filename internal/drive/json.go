@@ -56,6 +56,7 @@ type rowDoc struct {
 	Step          string          `json:"step,omitempty"`
 	StepAt        time.Time       `json:"step_at,omitzero"`
 	CommitsSince  int             `json:"commits_since,omitempty"`
+	StagesError   string          `json:"stages_error,omitempty"`
 	PR            *prDoc          `json:"pr,omitempty"`
 	LastSent      string          `json:"last_sent"`
 	Watch         string          `json:"watch"`
@@ -124,8 +125,11 @@ func (st *Status) JSON() any {
 			if r.Input == "typed" || r.Input == "suggestion" {
 				d.InputText = r.Typed
 			}
-			if st, ok := stageNow(r.Summary); ok {
-				d.Stage, d.Step, d.StepAt, d.CommitsSince = st.Name, stepName(*st.Step), st.Step.At, st.Commits
+			if st, ok := stageNow(r.Summary.Summary); ok {
+				d.Stage, d.Step, d.StepAt, d.CommitsSince = st.Stage, stepName(st.Step), st.Step.At, st.Commits
+			}
+			if err := r.Summary.Err; err != nil {
+				d.StagesError = firstLine(err.Error())
 			}
 			if p := r.PR; p != nil {
 				d.PR = &prDoc{Number: p.Number, State: p.State, Draft: p.Draft, Merge: p.Merge, Review: p.Review, Passed: p.Passed, Failed: p.Failed, Pending: p.Pending}

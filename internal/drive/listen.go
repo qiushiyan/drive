@@ -3,7 +3,6 @@ package drive
 import (
 	"cmp"
 	"fmt"
-	"math"
 	"os"
 	"slices"
 	"strings"
@@ -49,10 +48,9 @@ type Taken struct {
 // Woken is one thing a wake was about: a session whose turn is over, or a
 // line that says it all, as a timer's note does.
 type Woken struct {
-	Line    string
-	Ending  *Ending // nil when Line says it all; its reply is whole
-	SID     string
-	ReadAll string // what reads its reply whole
+	Line   string
+	Ending *Ending // nil when Line says it all; its reply is whole
+	SID    string
 	// Summary is what claude-steps shows of the session, beside the reply
 	// that tells its own story; nil when nothing reads it here.
 	Summary *progress.SummaryRead
@@ -168,8 +166,8 @@ func (d *Driver) taken(b *batch.Batch, wakes []batch.Event) *Taken {
 		case !seen[w.Session]:
 			seen[w.Session] = true
 			woken := d.sessionNow(b, members, w.Session)
-			if woken.tells() && !woken.Ending.Local {
-				sids = append(sids, woken.SID) // a local command's output claims nothing to check
+			if woken.stands() {
+				sids = append(sids, woken.SID)
 			}
 			t.Woken = append(t.Woken, woken)
 		}
@@ -203,14 +201,29 @@ func (d *Driver) sessionNow(b *batch.Batch, members []*batch.Member, label strin
 	}
 	e := d.endingOf(o, t)
 	e.Asks, e.Waiting = openAsksOn(o.in, label), d.waiterLines(b, label)
-	return Woken{Ending: e, SID: o.Session.ID, ReadAll: d.run("read", label)}
+	if e.State == Interrupted {
+		e.Next = "its turn was interrupted: its next step says so and goes on from where it stopped"
+	}
+	return Woken{Ending: e, SID: o.Session.ID}
 }
 
-// tells says the ending is decided from what the session wrote: one stopped
-// on a prompt, an API error or a rejected login is decided from that, its
-// newest reply being an earlier turn's.
-func (w Woken) tells() bool {
-	return w.Ending != nil && !w.Ending.State.onPrompt() && !w.Ending.State.failed()
+// wrote is the reply the ended turn wrote, "" for none: one cut short before
+// it wrote leaves an earlier turn's newest, which would read as its word on
+// what it was never asked. A turn that finished answered its prompt, so its
+// newest reply stands whatever row started it.
+func (w Woken) wrote() string {
+	if w.Ending == nil || w.Ending.Earlier && w.Ending.State != Done {
+		return ""
+	}
+	return w.Ending.Reply
+}
+
+// stands says where the session stands is the driver's to judge, so what its
+// transcript shows belongs beside it. A prompt, an API error and a rejected
+// login are decided from themselves, and a local command's output claims
+// nothing to check.
+func (w Woken) stands() bool {
+	return w.Ending != nil && !w.Ending.State.onPrompt() && !w.Ending.State.failed() && !w.Ending.Local
 }
 
 // openAsksOn names the asks still open on a session, "" when none is: what
@@ -258,80 +271,24 @@ func (t *Taken) Text() string {
 		fmt.Fprintf(&out, "%s; no listener is needed for it\n", t.Ended)
 		return out.String()
 	}
-	// Its first line counts the rest: a driver that has read many outputs cuts
-	// the next one with head by habit, and seeing that it did reads on.
-	opening := func(lines int) string {
-		return fmt.Sprintf("batch %s, taken %s; read all %d lines:\n", t.Batch, t.At.In(t.Zone).Format("15:04"), lines)
+	for _, w := range t.Woken {
+		out.WriteString(w.text(t.Zone, t.At))
 	}
-	var last strings.Builder
 	if t.Brief != "" {
-		fmt.Fprintf(&last, "Read %s and the skill beside it again first if they are no longer in your context.\n", t.Brief)
+		fmt.Fprintf(&out, "Read %s and the skill beside it again first if they are no longer in your context.\n", t.Brief)
 	}
-	fmt.Fprintf(&last, "next: %s\n", t.Next)
-	// Everything but the replies has its room first, then the replies share
-	// what is left.
-	room := takenRoom - len(opening(1000)) - last.Len()
-	var replies []int
-	for _, w := range t.Woken {
-		room -= len(w.text(t.Zone, t.At, ""))
-		if w.tells() {
-			replies = append(replies, len(w.Ending.Reply))
-		}
-	}
-	share := fairShare(replies, room)
-	for _, w := range t.Woken {
-		reply := ""
-		if w.tells() {
-			reply = w.Ending.Reply
-			if len(reply) > share {
-				reply = cutMiddle(reply, share, w.ReadAll)
-			}
-		}
-		out.WriteString(w.text(t.Zone, t.At, reply))
-	}
-	out.WriteString(last.String())
-	return opening(strings.Count(out.String(), "\n")) + out.String()
+	fmt.Fprintf(&out, "next: %s\n", t.Next)
+	// Its first line counts the rest: a driver cuts what it reads with head or
+	// tail by habit, and Claude Code shows 30,000 characters and past that a
+	// preview. Seeing that some is missing, it reads on in the same file,
+	// which is the only copy of what was said at these views.
+	return fmt.Sprintf("batch %s, taken %s; read all %d lines below, in parts if they are cut:\n", t.Batch, t.At.In(t.Zone).Format("15:04"), strings.Count(out.String(), "\n")) + out.String()
 }
 
-// takenRoom bounds what a listener prints, in bytes: Claude Code shows a
-// command's output up to 30,000 characters and past that a 2,000-character
-// preview, which would lose the replies and next: both.
-const takenRoom = 26_000
-
-// fairShare is the most each reply may take of room for all to fit: one
-// under it leaves what it does not use to the rest.
-func fairShare(sizes []int, room int) int {
-	sizes = slices.Sorted(slices.Values(sizes))
-	share := room
-	for i, n := range sizes {
-		if share = room / (len(sizes) - i); n > share {
-			return max(share, 0)
-		}
-		room -= n
-	}
-	return math.MaxInt // all fit
-}
-
-// cutMiddle is a reply cut to n bytes, its opening and its end kept, as a
-// verdict leads and what waits on someone closes.
-func cutMiddle(reply string, n int, readAll string) string {
-	mark := fmt.Sprintf("\n[… cut here: %d characters in all; %s prints them …]\n", utf8.RuneCountInString(reply), readAll)
-	n = max(n-len(mark), 0)
-	head := min(n/3, 2_000)
-	end := len(reply) - (n - head)
-	for head > 0 && !utf8.RuneStart(reply[head]) {
-		head--
-	}
-	for end < len(reply) && !utf8.RuneStart(reply[end]) {
-		end++
-	}
-	return reply[:head] + mark + reply[end:]
-}
-
-// text is what a listener prints of one thing woken, its reply as given: the
-// facts of its ending, the reply between lines that name it, so nothing in it
-// reads as drive's own, then its transcript's side and what to run, last.
-func (w Woken) text(zone *time.Location, now time.Time, reply string) string {
+// text is what a listener prints of one thing woken: the facts of its ending,
+// the reply between lines that name it, so nothing in it reads as drive's
+// own, then its transcript's side and what to run, last.
+func (w Woken) text(zone *time.Location, now time.Time) string {
 	if w.Ending == nil {
 		return "- " + w.Line + "\n"
 	}
@@ -341,19 +298,15 @@ func (w Woken) text(zone *time.Location, now time.Time, reply string) string {
 	if e.Asks != "" {
 		b.WriteString("; " + e.Asks)
 	}
-	b.WriteString("\n" + indented(e.facts()))
-	next := e.Next
-	switch {
-	case !w.tells() && e.Screen != "":
+	b.WriteString("\n")
+	b.WriteString(indented(e.facts()))
+	if reply := w.wrote(); reply != "" {
+		fmt.Fprintf(&b, "--- %s's reply, %d characters ---\n%s\n--- end of %s's reply ---\n", e.Label, utf8.RuneCountInString(reply), reply, e.Label)
+	} else if w.stands() {
+		b.WriteString("  it wrote nothing this turn\n")
+	}
+	if e.Screen != "" {
 		fmt.Fprintf(&b, "--- %s's screen (end) ---\n%s\n--- end of %s's screen ---\n", e.Label, e.Screen, e.Label)
-	case w.tells() && e.Reply == "":
-		b.WriteString("  it wrote no reply\n")
-	case w.tells():
-		how := "whole"
-		if reply != e.Reply {
-			how, next = "cut", cutReplyNext(w.ReadAll, cmp.Or(next, "decide its step, on "+e.View.String()))
-		}
-		fmt.Fprintf(&b, "--- %s's reply, %s, %d characters ---\n%s\n--- end of %s's reply ---\n", e.Label, how, utf8.RuneCountInString(e.Reply), reply, e.Label)
 	}
 	if s := w.Summary; s != nil && s.Err != nil {
 		fmt.Fprintf(&b, "  what its transcript shows could not be read: %s\n", firstLine(s.Err.Error()))
@@ -362,12 +315,9 @@ func (w Woken) text(zone *time.Location, now time.Time, reply string) string {
 			e.Label, indented(indented(strings.Join(transcriptLines(s.Summary, zone, now), "\n"))))
 	}
 	b.WriteString(indented(e.Waiting))
-	if next == "" {
-		// Its step is the driver's to write, who knows the commands; the view
-		// it goes on stands a whole reply further up.
-		next = "decide its step from the above, on " + e.View.String()
-	}
-	fmt.Fprintf(&b, "  next for %s: %s\n", e.Label, next)
+	// Its step is the driver's to write, who knows the commands; the view it
+	// goes on stands a whole reply further up.
+	fmt.Fprintf(&b, "  next for %s: %s\n", e.Label, cmp.Or(e.Next, "decide its step from the above, on "+e.View.String()))
 	return b.String()
 }
 

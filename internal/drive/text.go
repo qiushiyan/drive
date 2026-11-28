@@ -288,6 +288,9 @@ func (st *Status) Text(now time.Time) string {
 	} else if st.Batch != nil {
 		b.WriteString("no sessions in this batch yet\n")
 	}
+	for _, l := range unreadStages(st.Rows) {
+		b.WriteString(l + "\n")
+	}
 	if st.Unheard != "" {
 		b.WriteString(st.Unheard + "\n")
 	}
@@ -399,13 +402,35 @@ func ago(d time.Duration) string {
 	}
 }
 
+// unreadStages is a line per reason stages and pull requests were not read,
+// naming the sessions: their empty cells would read as none.
+func unreadStages(rows []Row) []string {
+	var whys []string
+	of := map[string][]string{}
+	for _, r := range rows {
+		if r.Summary.Err == nil {
+			continue
+		}
+		why := firstLine(r.Summary.Err.Error())
+		if of[why] == nil {
+			whys = append(whys, why)
+		}
+		of[why] = append(of[why], r.Label)
+	}
+	var lines []string
+	for _, why := range whys {
+		lines = append(lines, fmt.Sprintf("stages and pull requests not read for %s: %s", strings.Join(of[why], ", "), why))
+	}
+	return lines
+}
+
 // stage is the row's STAGE cell, "" for a session with no step or none read.
 func (r Row) stage() string {
-	st, ok := stageNow(r.Summary)
+	st, ok := stageNow(r.Summary.Summary)
 	if !ok {
 		return ""
 	}
-	return stageCell(st)
+	return st.cell()
 }
 
 func prText(r Row) string {
