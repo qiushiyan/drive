@@ -194,7 +194,10 @@ func (d *Driver) nextFor(o *Observation, state State, jobs []session.Shell) stri
 		}
 		return d.retryHint(o, kind)
 	case state == Interrupted:
-		return fmt.Sprintf("its turn was interrupted; read where it stopped (%s) before its next step", d.run("read", o.Label))
+		if own, _ := o.Frontier.TurnAnswer(); own == nil {
+			return "its turn was interrupted before it wrote anything, so its newest reply is an earlier turn's: decide its next step from its newest prompt"
+		}
+		return "its turn was interrupted: decide its next step from where it stopped"
 	case state == Done && len(jobs) > 0 && replyReads(o) == turn.ReadsAsking:
 		return fmt.Sprintf("its reply asks something, whatever its job does: answer with its next step (%s); if the job%s should have ended, have the session stop it: %s",
 			d.run("send", o.View.String(), text("…")), d.jobAged(jobs[0]), d.stopJob(o.View.String(), jobs[0]))

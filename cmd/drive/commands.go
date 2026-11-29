@@ -69,9 +69,8 @@ STATE  working | done | idle (no prompt yet) | interrupted (an interrupt or a de
        A background job a session still runs is listed under the table.
 INPUT  empty | suggestion (Claude Code's dimmed guess; typing replaces it)
        | typed (a line left unsent) | prompt (a prompt's options) | unknown (no box on screen)
-STAGE  where its newest step is, by claude-steps summary: that run or pasted request, and the
-       commits seen since, when any were. It never says a stage is done, and a prompt that
-       only names a skill is no step. Run without --quick.
+STAGE  the stage whose run or pasted request is newest, that step, and the commits seen since
+       (a subagent's go unseen). It never says a stage is done. Run without --quick.
 WAKE   armed, or armed while a job of its holds the wake, by the time it says | stuck | posting
        | woken HH:MM (nothing done since: act on it or park it,
        or drive watch --due posts it once more, at the time it says)
@@ -96,10 +95,11 @@ sessions    a row per session in the batch; others, a row per Claude session out
             the batch), driven_by (outside the batch, the live batch of another driver's that
             drives it: its label there, the batch and the driver), goal (what it sets out to do, as recorded; left out when none is),
             state, for_seconds (in that state), account, input, input_text (a typed or
-            suggested line), stage (where its newest step is; "" for none), step (that run or
-            pasted request), step_at, commits_since (seen since it; left out when none were),
-            stages_error (why its stages and pull requests were not read; left out when they were),
-            pr (number, state, draft, merge, review, passed, failed, pending), last_sent, watch (the WAKE column's words), unhandled_wake (a wake was
+            suggested line), stage (the STAGE column's; "" for none seen, for unread and under
+            --quick), step, step_at, commits_since (left out when none were seen), stages_error
+            (why reading its stages and pull requests failed; left out otherwise),
+            pr (number, state, draft, merge, review, passed, failed, pending), last_sent,
+            watch (the WAKE column's words), unhandled_wake (a wake was
             posted and nothing done since), wake_due (why --due would arm its wake; left out
             when nothing is due), view, error (why the row could not be read), next (for a
             session that is gone, the close that records it ended and the open that brings it
@@ -401,11 +401,10 @@ ends, at once on a prompt or an error, and as the watchdog finds what needs
 it. Each wake waits in the batch until the listener takes it. Keep one
 listener running, in the background: it ends once wakes wait, taking them
 all, and prints each woken session as it stands now: its state and view, its
-reply, what its transcript shows of its stages (claude-steps summary --help
-says how to read them) and next:, then the listener to start again. A session
-stopped on a prompt or an error is shown by that, with what the turn wrote
-before it. An output longer than your tool shows is read on in the same file:
-a later read shows a later reply.
+goal, its reply, what its transcript shows of its stages and next:, then the
+listener to start again. A turn cut short by a prompt, an error or an
+interrupt shows only what it wrote itself. A stage marked requested is a
+request with no run seen; none of it says a stage is done.
 
 When wakes wait and no listener runs, as after a Rex restart, the machine's
 watchdog types one line into the driver's own block, idle and with nothing

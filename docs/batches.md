@@ -82,7 +82,7 @@ A session batch's wake goes to no URL: `leave` appends it to the log, under the 
 
 - Nothing is cut to what a tool displays. The output file is the only copy of what was said at the views it names, as a later read shows a later reply, so its first line counts the rest, and a driver shown part of it reads on there. A chat driver's post is cut, since a webhook takes only so much (§ Pacing).
 - A reply stands between lines that name its session, since a reply can quote a wake.
-- A turn cut short (a prompt, an error, a rejected login, an interrupt) shows only what it wrote itself (`docs/sessions.md` § Where a turn stands), as the newest reply before it answers something else, and its `next:` says no more than a finished one's, since a denied command, an interrupt meant and a Rex restart read alike. A finished turn answered its prompt, so its newest reply always stands.
+- A turn cut short (a prompt, an error, a rejected login, an interrupt) shows only what it wrote itself (`docs/sessions.md` § Where a turn stands), as the newest reply before it answers something else. An interrupt's `next:` gives no reason to go on, since a denied command, a deliberate interrupt and a Rex restart read alike. A finished turn answered its prompt, so its newest reply always stands.
 - What the transcript shows stands beside a reply the driver judges, and not beside a prompt or an error, decided from themselves, or a local command's output, which claims nothing.
 - A finished turn's `next:` names the view and no commands, which a driver that keeps its context knows.
 

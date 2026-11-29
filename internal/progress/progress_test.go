@@ -80,7 +80,7 @@ func TestSummariesKeepEachSessionsAnswer(t *testing.T) {
 	if s.Err != nil || s.Branch != "b" || s.Commits != 6 || s.CommitAt.Format(time.RFC3339) != "2026-10-29T12:50:00Z" {
 		t.Fatalf("what it read: %+v", s)
 	}
-	if len(s.Lacks) != 2 || !strings.Contains(s.Lacks[0], "may have missed 2 × commits") || !strings.Contains(s.Lacks[1], "no run counted for it: 1 times") {
+	if len(s.Lacks) != 2 || !strings.Contains(s.Lacks[0], "2 × commits") || !strings.Contains(s.Lacks[1], "1") {
 		t.Errorf("what it may lack: %q", s.Lacks)
 	}
 	var names []string

@@ -474,6 +474,9 @@ func TestStagesAreReadInOnePlace(t *testing.T) {
 					name := n.Sel.Name
 					of, chained := n.X.(*ast.SelectorExpr)
 					ofStep := chained && of.Sel.Name == "Step" && (name == "Name" || name == "Kind")
+					if ofStep {
+						name = "Step." + name
+					}
 					if name == "Summaries" || name == "Mention" || name == "CollectedAt" || ofStep {
 						t.Errorf("%s reads .%s: take a session's stages from d.summaries, and what a step is or says from stageNow, newestStep, stageLines or transcriptLines (internal/drive/stages.go)", f, name)
 					}
