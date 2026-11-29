@@ -284,11 +284,44 @@ func (t *Taken) Text() string {
 		fmt.Fprintf(&out, "Read %s and the skill beside it again first if they are no longer in your context.\n", t.Brief)
 	}
 	fmt.Fprintf(&out, "next: %s\n", t.Next)
-	// Its first line counts the rest: a driver cuts what it reads with head or
-	// tail by habit, and Claude Code shows 30,000 characters and past that a
-	// preview. Seeing that some is missing, it reads on in the same file,
-	// which is the only copy of what was said at these views.
-	return fmt.Sprintf("batch %s, taken %s; read all %d lines below, in parts if they are cut:\n", t.Batch, t.At.In(t.Zone).Format("15:04"), strings.Count(out.String(), "\n")) + out.String()
+	// Its first line counts the rest, and names the parts to read it in when
+	// one command cannot show it all: a driver cuts what it reads with head or
+	// tail by habit, and plans its own way through what it is shown a preview
+	// of, past a question. The file it prints to is the only copy of what was
+	// said at these views.
+	body := out.String()
+	how := fmt.Sprintf("read all %d lines below", strings.Count(body, "\n"))
+	if parts := partsOf(body); len(parts) > 1 {
+		how += ", in these parts, as one command shows less: lines " + strings.Join(parts, ", ")
+	}
+	return fmt.Sprintf("batch %s, taken %s; %s:\n", t.Batch, t.At.In(t.Zone).Format("15:04"), how) + body
+}
+
+// partRoom is what one command shows of a listener's output: Claude Code shows
+// 30,000 characters of a command's and past that a preview, and the rest of
+// the line that reads a part takes some.
+const partRoom = 24_000
+
+// partsOf is body in parts of at most partRoom, each the lines of it in the
+// file a listener writes, after the first line: "2-180". A line longer than
+// that is a part of its own, since a driver reads by line.
+func partsOf(body string) []string {
+	var parts []string
+	start, size, n := 2, 0, 1
+	cut := func() {
+		if n >= start {
+			parts = append(parts, fmt.Sprintf("%d-%d", start, n))
+		}
+		start, size = n+1, 0
+	}
+	for line := range strings.Lines(body) {
+		if size > 0 && size+len(line) > partRoom {
+			cut()
+		}
+		n, size = n+1, size+len(line)
+	}
+	cut()
+	return parts
 }
 
 // text is what a listener prints of one thing woken: the facts of its ending,

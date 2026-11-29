@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -154,8 +155,24 @@ func TestALongWakeIsWhole(t *testing.T) {
 		}
 	}
 	opening, rest, _ := strings.Cut(text, "\n")
-	if want := fmt.Sprintf("; read all %d lines below, in parts if they are cut:", strings.Count(rest, "\n")); !strings.HasSuffix(opening, want) {
+	if want := fmt.Sprintf("read all %d lines below", strings.Count(rest, "\n")); !strings.Contains(opening, want) {
 		t.Errorf("its first line counts the rest: %q, want %q", opening, want)
+	}
+	// The parts it names cover every line once, in order, each within what one
+	// command shows.
+	lines := strings.SplitAfter(strings.TrimSuffix(text, "\n"), "\n")
+	parts := regexp.MustCompile(`(\d+)-(\d+)`).FindAllStringSubmatch(opening, -1)
+	at := 2
+	for _, p := range parts {
+		from, _ := strconv.Atoi(p[1])
+		to, _ := strconv.Atoi(p[2])
+		if from != at || to < from || to > len(lines) || len(strings.Join(lines[from-1:to], "")) > 24_000 {
+			t.Errorf("part %s of %q: want one starting at line %d", p[0], opening, at)
+		}
+		at = to + 1
+	}
+	if len(parts) < 2 || at != len(lines)+1 {
+		t.Errorf("its parts reach its end: %q, %d lines", opening, len(lines))
 	}
 	if !strings.HasSuffix(text, "next: act on each, then listen again, in the background: drive --batch b1 listen\n") {
 		t.Error("what to run next is last")
