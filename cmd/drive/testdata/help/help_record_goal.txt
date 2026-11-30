@@ -4,8 +4,7 @@ Record what a session sets out to do, in plain terms for the owner.
 
 Give a goal to a session that has none, which status names (it joined or
 opened without --goal), and replace one once the session's purpose or scope
-changes. read and the owner's page show the
-latest.
+changes. read and the owner's page show the latest.
 
 Arguments:
   <session>            The session, by its label in the batch; a closed one too.

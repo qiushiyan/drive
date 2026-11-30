@@ -502,7 +502,8 @@ func TestAGoneSessionItsOwnerHasStaysTheirs(t *testing.T) {
 			t.Fatal(err)
 		}
 		for where, next := range map[string]string{"status": st.Rows[0].Next, "read": rd.Next} {
-			if !strings.HasPrefix(next, "its owner has it since ") || !strings.Contains(next, "leave it to them; once they say you may go on, ") {
+			// Whoever runs what it names has read that it is theirs first.
+			if has, run := strings.Index(next, "its owner has it"), strings.Index(next, "drive --batch"); has != 0 || run < has {
 				t.Errorf("%s, %s: %q", what, where, next)
 			}
 		}
@@ -520,6 +521,41 @@ func TestAGoneSessionItsOwnerHasStaysTheirs(t *testing.T) {
 	if _, err := r.d.Adopt("S1", drive.AdoptOptions{}); err != nil {
 		t.Fatalf("on their word it comes back: %v", err)
 	}
+}
+
+// What its owner typed while they had a session is told however it comes back:
+// read while it is gone, and after the open that resumes it, as by an adopt.
+func TestWhatTheOwnerTypedOutlivesTheTab(t *testing.T) {
+	r := newRig(t, "webhook")
+	c := adopted(t, r, "S1")
+	done(c, "onboard", "Analysis.")
+	if _, err := r.d.Yield("S1", "asking it some questions"); err != nil {
+		t.Fatal(err)
+	}
+	c.Busy("use Postgres, not SQLite")
+	c.Done("Postgres it is.")
+	if err := r.w.Close(c.Block); err != nil {
+		t.Fatal(err)
+	}
+	told := func(when string) {
+		t.Helper()
+		rd, err := r.d.Read("S1", drive.ReadLast, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range rd.Foreign {
+			if p.Text == "use Postgres, not SQLite" {
+				return
+			}
+		}
+		t.Errorf("%s, a read tells it: %+v", when, rd.Foreign)
+	}
+	told("gone")
+	r.w.Clock.Sleep(time.Minute)
+	if _, err := r.d.Open("S1", drive.Step{}, drive.OpenOptions{Dir: r.w.Root, Resume: c.SID}); err != nil {
+		t.Fatal(err)
+	}
+	told("resumed by an open")
 }
 
 // A close of a gone session whose conversation runs elsewhere gives the adopt

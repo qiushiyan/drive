@@ -196,7 +196,7 @@ func (d *Driver) adoptable(b *batch.Batch, members []*batch.Member, m *batch.Mem
 				Next: "bring it in as that: " + d.run("adopt", short)}
 		}
 		if m.Block == s.Block && !m.Closed && m.Stand.Custody != batch.Yielded {
-			r := &Refused{Reason: fmt.Sprintf("%s is already in batch %s, and its driver has it", m.Label, b.Meta.Name), Next: "read it: " + d.run("read", m.Label)}
+			r := &Refused{Reason: fmt.Sprintf("%s is already in batch %s, and you have it", m.Label, b.Meta.Name), Next: "read it: " + d.run("read", m.Label)}
 			if m.Stand.Custody == batch.Parked {
 				r.Reason += ", parked: " + m.Stand.Why
 			}
@@ -221,7 +221,7 @@ func (d *Driver) adoptable(b *batch.Batch, members []*batch.Member, m *batch.Mem
 	for _, other := range members {
 		if other.Block == s.Block && !other.Closed && other.SID != s.ID {
 			return &Refused{Reason: fmt.Sprintf("block %s is %s's, whose own conversation no longer runs there", short, other.Label),
-				Next: fmt.Sprintf("put %s's end on record, or bring it back elsewhere, first: %s", other.Label, d.goneNext(b, other, nil, errOther))}
+				Next: fmt.Sprintf("settle %s first: %s", other.Label, d.goneNext(b, other, nil, errOther))}
 		}
 	}
 	return nil
@@ -293,7 +293,7 @@ func (d *Driver) JoinsByAdopt(ref, label string) error {
 		}
 	}
 	return &Refused{Reason: "a session joins a batch by adopt, which types nothing into it, and send goes to one that has joined",
-		Next: "bring it in, then send on the view that prints: " + d.run("adopt", ref, "--as", label)}
+		Next: "bring it in, then send on the view it prints: " + d.run("adopt", ref, "--as", label)}
 }
 
 // Yielded is a session handed to its owner.

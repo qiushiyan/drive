@@ -27,11 +27,11 @@ Inherited flags:
                        webhook's. It may stand anywhere on the line.
 
 Examples:
-  drive park S4@… --until 4h 'waits for #10137, which a teammate is landing'  # check it yourself then
-  drive park S6@… --until 2026-11-06 'waits for the 6 Nov release'
-  drive record ask S5 --question 'Start the build without #10137?' --if-unanswered 'S5 stays parked'
-  drive park S5@… 'waits for your call on #10137'      # the open ask ends it
-  drive park S7@… 'waits for the release, held by S2'  # after a send refused on that hold
+  drive park search@… --until 4h 'waits for #10137, which a teammate is landing'  # check it yourself then
+  drive park release-notes@… --until 2026-11-06 'waits for the 6 Nov release'
+  drive record ask pool-drain --question 'Start the build without #10137?' --if-unanswered 'pool-drain stays parked'
+  drive park pool-drain@… 'waits for your call on #10137'      # the open ask ends it
+  drive park grep-blank@… 'waits for the release, held by search'  # after a send refused on that hold
 
 Exit codes:
   0    success

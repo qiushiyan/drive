@@ -3,4 +3,4 @@ exit 1
 --- stdout
 --- stderr
 drive: error: a session joins a batch by adopt, which types nothing into it, and send goes to one that has joined
-next: bring it in, then send on the view that prints: drive --batch b1 adopt a00001 --as T1
+next: bring it in, then send on the view it prints: drive --batch b1 adopt a00001 --as T1

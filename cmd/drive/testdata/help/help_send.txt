@@ -6,10 +6,10 @@ The send is refused, and nothing reaches the session, when the session is
 outside the batch (adopt it first), when its owner has it, when it has moved
 past the view, when it waits on a prompt (answer it first), when its input
 box holds a line someone may have typed, or when another session holds what
---hold names. Its screen is drawn again before the box is
-judged, so what an earlier drawing left there refuses nothing, and the send
-says so. It prints how the step arrived; in a batch that wakes a chat
-driver it arms the session's wake.
+--hold names. Its screen is drawn again before the box is judged, so what an
+earlier drawing left there refuses nothing, and the send says so. It prints
+how the step arrived; in a batch that wakes its driver it arms the session's
+wake.
 
 Arguments:
   <view>               The view the step was decided on, as read, wait, status or a wake printed it

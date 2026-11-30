@@ -381,6 +381,9 @@ func Members(evs []Event) []*Member {
 					if old.Stand.Custody != Yielded {
 						m.Stand = old.Stand
 					}
+					if e.Kind == KindOpen {
+						m.Shown = old.Shown // an open shows its driver nothing of what it was told
+					}
 				}
 				*old = *m // reopened under the same label
 				m = old

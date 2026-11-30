@@ -33,14 +33,14 @@ type CLI struct {
 	Yield   YieldCmd   `cmd:"" help:"Hand a session to its owner until you adopt it back: no wake, and nothing sent to it."`
 	Open    OpenCmd    `cmd:"" help:"Open a new Claude Code session in Rex, in the batch, with an optional first step."`
 	Respond RespondCmd `cmd:"" help:"Answer the prompt a session waits on."`
-	Watch   WatchCmd   `cmd:"" help:"Arm a session's wake in a batch that wakes a chat driver; --due arms every one that needs it."`
+	Watch   WatchCmd   `cmd:"" help:"Arm a session's wake in a batch that wakes its driver; --due arms every one that needs it."`
 	Timer   TimerCmd   `cmd:"" help:"Wake the driver after a delay, with a note: a veto window, a check that is due later."`
 	Park    ParkCmd    `cmd:"" help:"Stop a session's wakes until a step is sent to it, keeping why."`
 	Close   CloseCmd   `cmd:"" help:"Close a session's block after its last step."`
-	Free    FreeCmd    `cmd:"" help:"Hand back a hold its holder no longer needs: only a job of its, or its owner, keeps it."`
+	Free    FreeCmd    `cmd:"" help:"Hand back a hold whose work is done while its holder's background job, or its owner, still keeps it."`
 	Cleanup CleanupCmd `cmd:"" help:"Remove what closed sessions left once it is merged, and say plainly what stays."`
 	Record  RecordCmd  `cmd:"" help:"Record what drive cannot see: the owner's grants, asks and answers, notes, and each session's goal."`
-	Log     LogCmd     `cmd:"" help:"Print the batch's timeline: what was sent, answered, opened, parked and closed, and every wake."`
+	Log     LogCmd     `cmd:"" help:"Print the batch's timeline: what was sent, answered, opened, adopted, yielded, parked and closed, and every wake."`
 	Metrics MetricsCmd `cmd:"" help:"Print the batch's measures: asks and the owner's wait, merges, sends, wakes, refusals."`
 	Page    PageCmd    `cmd:"" help:"Serve the live batches as a web page their owner opens: each session's goal, where it stands, its pull requests, and what waits on them."`
 	Batches BatchCmd   `cmd:"" name:"batch" help:"Print a driver's batch, or start, switch, end or list batches."`
@@ -70,12 +70,13 @@ The driver stands in for the sessions' owner, usually while they are away:
 a chat bot woken by webhook, or a Claude Code session. A batch is one
 drive's sessions and its record; ` + "`drive batch new NAME`" + ` starts one.
 
-Every action on a session is decided on a VIEW, such as search@3fa91c07,
-which read, wait, status and every wake print. The action is refused once
-the session has moved past that view, so a step decided on an old turn
-never reaches a new one. A working session's view changes as it writes:
-decide on a turn that has ended, or send with --queue. One driver acts on
-a session at a time.
+A step, an answer to a prompt and a close are each decided on a VIEW, such
+as search@3fa91c07, which read, wait, status and every wake print, and
+refused once the session has moved past it, so a step decided on an old turn
+never reaches a new one; only a step given to record answer goes on the view
+as it stands. A working session's view changes as it writes: decide on a
+turn that has ended, or send with --queue. One driver acts on a session at a
+time.
 
 A SESSION is a label in the batch (search), or a session's Rex block id,
 whose last six characters are enough, before it joins the batch. Copy a

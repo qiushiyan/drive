@@ -133,12 +133,15 @@ func (d *Driver) readEnded(b *batch.Batch, m *batch.Member, goneBy error, mode R
 	if err != nil {
 		return nil, fmt.Errorf("reading %s's transcript: %w", m.Label, err)
 	}
-	r := &Reading{Label: m.Label, SID: m.SID, Goal: m.Goal, State: state, Account: m.Account}
+	r := &Reading{Label: m.Label, SID: m.SID, Goal: m.Goal, State: state, Account: m.Account, zone: b.Zone()}
 	if state == Gone && !m.Stand.Acts() {
 		r.Held = ownerHas(m, b.Zone())
 	}
 	if state == Gone {
 		r.Next = d.goneNext(b, m, &f, goneBy)
+		if evs, err := b.Events(); err == nil {
+			r.Foreign = foreign(evs, m, f)
+		}
 	}
 	return r, d.readText(r, f, mode, n, zoneOf(b))
 }

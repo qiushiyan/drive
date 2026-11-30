@@ -72,7 +72,7 @@ func (d *Driver) holdNext(b *batch.Batch, h heldBy, label, view, retry string, o
 		}
 	}
 	if h.kind == holdOwner {
-		return fmt.Sprintf("%s's owner has it, so no wake says when %s is done with; if what they are doing there is not the held work, hand it back, saying why: %s; then send this again: %s",
+		return fmt.Sprintf("%s's owner has it, so no wake says when %s is done with; if what they are doing there is not the held work, free it, saying why: %s; then send this again: %s",
 			h.Session, h.Name, d.run("free", h.Name, text("…")), retry)
 	}
 	if h.kind == holdJob {

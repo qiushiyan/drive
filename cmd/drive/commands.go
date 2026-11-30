@@ -95,10 +95,11 @@ batch       name, driver (left out for a driver of no name), started, wake, webh
 sessions    a row per session in the batch; others, a row per Claude session outside it:
             label, sid (Claude Code's session id), block, window, name (Rex's label, outside
             the batch), tab (its tab's name, outside the batch), rex_session (the Rex session it
-            is in, when not the batch's), dir (where it works), driven_by (outside the batch, the live batch of another driver's that
-            drives it: its label there, the batch and the driver), goal (what it sets out to do, as recorded; left out when none is),
-            state, for_seconds (in that state), account, input, input_text (a typed or
-            suggested line), stage (the STAGE column's; "" for none seen, for unread and under
+            is in, when not the batch's), dir (where it works), driven_by (outside the batch, the
+            live batch of another driver's that drives it: its label there, the batch and the
+            driver), goal (what it sets out to do, as recorded; left out when none is), state,
+            for_seconds (in that state), account, input, input_text (a typed or suggested
+            line), stage (the STAGE column's; "" for none seen, for unread and under
             --quick), step, step_at, commits_since (left out when none were seen), stages_error
             (why reading its stages and pull requests failed; left out otherwise),
             pr (number, state, draft, merge, review, passed, failed, pending), last_sent,
@@ -163,8 +164,9 @@ func (c *ReadCmd) HelpSections() []clikit.Section {
 session, sid, goal (what it sets out to do, as recorded; left out when none is), state, account,
 input, input_text (a typed or suggested line), text (what was read), at (when it was written),
 not_by_drive (what it was told since the last step drive sent it, not by drive: at, text; left out
-when nothing), owner_has (since when and why, for a session its owner has; left out otherwise), view (left out for a closed or gone session), next, driven_by (for a session another driver's
-batch drives, its label there, the batch and the driver; it has no next), jobs (started, command)`}}
+when nothing), owner_has (since when and why, for a session its owner has), view (left out for a
+closed or gone session), next, driven_by (for a session another driver's batch drives, its label
+there, the batch and the driver; it has no next), jobs (started, command)`}}
 }
 
 func (c *ReadCmd) Validate() error {
@@ -294,10 +296,10 @@ The send is refused, and nothing reaches the session, when the session is
 outside the batch (adopt it first), when its owner has it, when it has moved
 past the view, when it waits on a prompt (answer it first), when its input
 box holds a line someone may have typed, or when another session holds what
---hold names. Its screen is drawn again before the box is
-judged, so what an earlier drawing left there refuses nothing, and the send
-says so. It prints how the step arrived; in a batch that wakes a chat
-driver it arms the session's wake.`
+--hold names. Its screen is drawn again before the box is judged, so what an
+earlier drawing left there refuses nothing, and the send says so. It prints
+how the step arrived; in a batch that wakes its driver it arms the session's
+wake.`
 }
 
 func (c *SendCmd) HelpSections() []clikit.Section { return stepSections }
@@ -356,15 +358,15 @@ func (c *AdoptCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 
 type YieldCmd struct {
 	Session string   `arg:"" help:"The session's label."`
-	Why     []string `arg:"" help:"What the owner has it for, in their words, since their page shows it."`
+	Why     []string `arg:"" help:"What the owner has it for; their page shows it."`
 }
 
 func (c *YieldCmd) Help() string {
 	return `
 For a session the owner wants to themselves for a while. No turn of its
-wakes you and every action on it is refused, until adopt takes it back on
-the owner's word and prints what was said. The watchdog still says if it is
-gone.`
+wakes you, and no step, key or close on a view reaches it, until they say
+you may go on and adopt takes it back, printing what was said. The watchdog
+still says if it is gone.`
 }
 
 func (c *YieldCmd) HelpSections() []clikit.Section {
@@ -500,13 +502,13 @@ type WatchCmd struct {
 
 func (c *WatchCmd) Help() string {
 	return `
-In a batch that wakes a chat driver, any send, open, respond or adopt of a
-working session arms the
-session's wake: a post to the webhook the batch names, the URL= and AUTH=
-lines in ~/.config/drive/webhooks/DRIVER. It comes about a minute after the
-turn ends, at once on an API error or an interrupt, and when the session
-stops on a prompt, and ends with next: where the ending decides what to do.
-A refused action armed nothing. Watch arms one by hand.
+In a batch that wakes its driver, any send, open or respond, and the adopt of
+a working session, arms the session's wake: for a Claude Code driver, what
+its listen prints; for a chat driver, a post to the webhook the batch names,
+the URL= and AUTH= lines in ~/.config/drive/webhooks/DRIVER. It comes about a minute after the turn ends, at once on an API error or an
+interrupt, and when the session stops on a prompt, and ends with next: where
+the ending decides what to do. A refused action armed nothing. Watch arms
+one by hand.
 
 A turn that ended while background jobs it started run wakes no one unless
 its reply asks something: a job's end usually resumes the turn, so the wake
@@ -590,8 +592,8 @@ type TimerCmd struct {
 
 func (c *TimerCmd) Help() string {
 	return `
-In a batch that wakes a chat driver, the driver is woken after SECONDS with
-the note, whatever the sessions are doing: the veto window on a plan, a
+In a batch that wakes its driver, the driver is woken after SECONDS with the
+note, whatever the sessions are doing: the veto window on a plan, a
 read that is due later.`
 }
 
@@ -628,11 +630,11 @@ time comes. An ask is for a decision that only the owner can make.`
 
 func (c *ParkCmd) HelpSections() []clikit.Section {
 	return []clikit.Section{{Title: "Examples", Body: `
-drive park S4@… --until 4h 'waits for #10137, which a teammate is landing'  # check it yourself then
-drive park S6@… --until 2026-11-06 'waits for the 6 Nov release'
-drive record ask S5 --question 'Start the build without #10137?' --if-unanswered 'S5 stays parked'
-drive park S5@… 'waits for your call on #10137'      # the open ask ends it
-drive park S7@… 'waits for the release, held by S2'  # after a send refused on that hold`}}
+drive park search@… --until 4h 'waits for #10137, which a teammate is landing'  # check it yourself then
+drive park release-notes@… --until 2026-11-06 'waits for the 6 Nov release'
+drive record ask pool-drain --question 'Start the build without #10137?' --if-unanswered 'pool-drain stays parked'
+drive park pool-drain@… 'waits for your call on #10137'      # the open ask ends it
+drive park grep-blank@… 'waits for the release, held by search'  # after a send refused on that hold`}}
 }
 
 func (c *ParkCmd) Run(ctx *kong.Context, d *drive.Driver) error {
@@ -714,11 +716,11 @@ are doing there is not the held work. The refusal on the hold prints the
 job's command; read the holder's reply when the command does not say what
 the job is.
 
-It is refused while a holder you have works, waits on a prompt, or its send is
-under way; a hold nothing holds is reported free. A freed hold is free
-until a send or open takes it again, so a step that uses it still names it
-with --hold. It prints the step to run for each session that waits for the
-hold.`
+It is refused while the holder works for you or waits on a prompt, and while
+its send is under way; a hold nothing holds is reported free. A freed hold
+is free until a send or open takes it again, so a step that uses it still
+names it with --hold. It prints the step to run for each session that waits
+for the hold.`
 }
 
 func (c *FreeCmd) HelpSections() []clikit.Section {
@@ -921,8 +923,7 @@ func (c *GoalCmd) Help() string {
 	return `
 Give a goal to a session that has none, which status names (it joined or
 opened without --goal), and replace one once the session's purpose or scope
-changes. read and the owner's page show the
-latest.`
+changes. read and the owner's page show the latest.`
 }
 
 func (c *GoalCmd) Run(ctx *kong.Context, d *drive.Driver) error {

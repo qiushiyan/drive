@@ -39,7 +39,7 @@ exit 0
     "at": "2026-10-23T01:00:00Z",
     "kind": "refused",
     "session": "T1",
-    "reason": "T1 is already in batch b1, and its driver has it"
+    "reason": "T1 is already in batch b1, and you have it"
   },
   {
     "at": "2026-10-23T01:00:00Z",

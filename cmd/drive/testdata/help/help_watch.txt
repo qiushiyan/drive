@@ -1,14 +1,14 @@
 Usage: drive watch [<session>] [flags]
 
-Arm a session's wake in a batch that wakes a chat driver; --due arms every one that needs it.
+Arm a session's wake in a batch that wakes its driver; --due arms every one that needs it.
 
-In a batch that wakes a chat driver, any send, open, respond or adopt of a
-working session arms the
-session's wake: a post to the webhook the batch names, the URL= and AUTH=
-lines in ~/.config/drive/webhooks/DRIVER. It comes about a minute after the
-turn ends, at once on an API error or an interrupt, and when the session
-stops on a prompt, and ends with next: where the ending decides what to do.
-A refused action armed nothing. Watch arms one by hand.
+In a batch that wakes its driver, any send, open or respond, and the adopt of
+a working session, arms the session's wake: for a Claude Code driver, what
+its listen prints; for a chat driver, a post to the webhook the batch names,
+the URL= and AUTH= lines in ~/.config/drive/webhooks/DRIVER. It comes about a minute after the turn ends, at once on an API error or an
+interrupt, and when the session stops on a prompt, and ends with next: where
+the ending decides what to do. A refused action armed nothing. Watch arms
+one by hand.
 
 A turn that ended while background jobs it started run wakes no one unless
 its reply asks something: a job's end usually resumes the turn, so the wake

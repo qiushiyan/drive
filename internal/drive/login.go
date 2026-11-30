@@ -53,7 +53,7 @@ func (d *Driver) workedIn(m *batch.Member, f *turn.Frontier) string {
 func (d *Driver) goneNext(b *batch.Batch, m *batch.Member, f *turn.Frontier, err error) string {
 	next := d.goneSays(b, m, f, err)
 	if !m.Stand.Acts() {
-		return fmt.Sprintf("%s, so leave it to them; once they say you may go on, %s", ownerHas(m, b.Zone()), next)
+		return fmt.Sprintf("%s, so leave it to them until they say; then: %s", ownerHas(m, b.Zone()), next)
 	}
 	return next
 }

@@ -3,13 +3,13 @@ Usage: drive yield <session> <why> ... [flags]
 Hand a session to its owner until you adopt it back: no wake, and nothing sent to it.
 
 For a session the owner wants to themselves for a while. No turn of its
-wakes you and every action on it is refused, until adopt takes it back on
-the owner's word and prints what was said. The watchdog still says if it is
-gone.
+wakes you, and no step, key or close on a view reaches it, until they say
+you may go on and adopt takes it back, printing what was said. The watchdog
+still says if it is gone.
 
 Arguments:
   <session>            The session's label.
-  <why> ...            What the owner has it for, in their words, since their page shows it.
+  <why> ...            What the owner has it for; their page shows it.
 
 Inherited flags:
   -h, --help           Show context-sensitive help.

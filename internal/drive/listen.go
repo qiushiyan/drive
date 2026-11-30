@@ -203,7 +203,7 @@ func (d *Driver) sessionNow(b *batch.Batch, members []*batch.Member, label strin
 	if !t.Over {
 		line := fmt.Sprintf("%s: working at %s", label, o.View)
 		if b.Meta.Wakes() {
-			line += ", its wake comes when that turn ends"
+			line += "; its wake comes when that turn ends"
 		}
 		return Woken{Line: line}
 	}

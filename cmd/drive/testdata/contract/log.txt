@@ -6,7 +6,7 @@ exit 0
 02:00  refused      a00001   a session that joins needs a label: one word for its work, such as search
 02:00  adopt        T1       block a00001, account acct@example.com, $ROOT/work
 02:00  goal         T1       Make the pool drain in one step.
-02:00  refused      T1       T1 is already in batch b1, and its driver has it
+02:00  refused      T1       T1 is already in batch b1, and you have it
 02:00  send-intent  T1       @$HOME/state/batches/b1/sends/T1-1.md
 02:00  send         T1       arrived: snippet land-pr
 02:02  refused      T1       T1 has moved past view T1@00000000: it has received another prompt since: the land-pr snippet drive sent at 02:00

@@ -6,12 +6,13 @@ The driver stands in for the sessions' owner, usually while they are away:
 a chat bot woken by webhook, or a Claude Code session. A batch is one
 drive's sessions and its record; `drive batch new NAME` starts one.
 
-Every action on a session is decided on a VIEW, such as search@3fa91c07,
-which read, wait, status and every wake print. The action is refused once
-the session has moved past that view, so a step decided on an old turn
-never reaches a new one. A working session's view changes as it writes:
-decide on a turn that has ended, or send with --queue. One driver acts on
-a session at a time.
+A step, an answer to a prompt and a close are each decided on a VIEW, such
+as search@3fa91c07, which read, wait, status and every wake print, and
+refused once the session has moved past it, so a step decided on an old turn
+never reaches a new one; only a step given to record answer goes on the view
+as it stands. A working session's view changes as it writes: decide on a
+turn that has ended, or send with --queue. One driver acts on a session at a
+time.
 
 A SESSION is a label in the batch (search), or a session's Rex block id,
 whose last six characters are enough, before it joins the batch. Copy a
@@ -58,15 +59,15 @@ Commands:
   open <label> [<line> ...]           Open a new Claude Code session in Rex, in the batch, with an
                                       optional first step.
   respond <view> <action>             Answer the prompt a session waits on.
-  watch [<session>]                   Arm a session's wake in a batch that wakes a chat driver;
-                                      --due arms every one that needs it.
+  watch [<session>]                   Arm a session's wake in a batch that wakes its driver; --due
+                                      arms every one that needs it.
   timer <seconds> <note> ...          Wake the driver after a delay, with a note: a veto window, a
                                       check that is due later.
   park <view> <reason> ...            Stop a session's wakes until a step is sent to it, keeping
                                       why.
   close <view>                        Close a session's block after its last step.
-  free <hold> <reason> ...            Hand back a hold its holder no longer needs: only a job of
-                                      its, or its owner, keeps it.
+  free <hold> <reason> ...            Hand back a hold whose work is done while its holder's
+                                      background job, or its owner, still keeps it.
   cleanup [<session>]                 Remove what closed sessions left once it is merged, and say
                                       plainly what stays.
   record grant --source=SOURCE --scope=SCOPE
@@ -84,7 +85,7 @@ Commands:
   record goal <session> <text> ...    Record what a session sets out to do, in plain terms for the
                                       owner.
   log                                 Print the batch's timeline: what was sent, answered, opened,
-                                      parked and closed, and every wake.
+                                      adopted, yielded, parked and closed, and every wake.
   metrics                             Print the batch's measures: asks and the owner's wait, merges,
                                       sends, wakes, refusals.
   page                                Serve the live batches as a web page their owner opens: each

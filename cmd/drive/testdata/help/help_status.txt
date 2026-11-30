@@ -58,10 +58,11 @@ JSON:
   sessions    a row per session in the batch; others, a row per Claude session outside it:
               label, sid (Claude Code's session id), block, window, name (Rex's label, outside
               the batch), tab (its tab's name, outside the batch), rex_session (the Rex session it
-              is in, when not the batch's), dir (where it works), driven_by (outside the batch, the live batch of another driver's that
-              drives it: its label there, the batch and the driver), goal (what it sets out to do, as recorded; left out when none is),
-              state, for_seconds (in that state), account, input, input_text (a typed or
-              suggested line), stage (the STAGE column's; "" for none seen, for unread and under
+              is in, when not the batch's), dir (where it works), driven_by (outside the batch, the
+              live batch of another driver's that drives it: its label there, the batch and the
+              driver), goal (what it sets out to do, as recorded; left out when none is), state,
+              for_seconds (in that state), account, input, input_text (a typed or suggested
+              line), stage (the STAGE column's; "" for none seen, for unread and under
               --quick), step, step_at, commits_since (left out when none were seen), stages_error
               (why reading its stages and pull requests failed; left out otherwise),
               pr (number, state, draft, merge, review, passed, failed, pending), last_sent,
