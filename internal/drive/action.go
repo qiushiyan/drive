@@ -3,6 +3,7 @@ package drive
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/qiushiyan/drive/internal/batch"
 	"github.com/qiushiyan/drive/internal/rex"
@@ -28,18 +29,19 @@ type action struct {
 	prompts []string      // the prompts its typing put in the session, by id
 }
 
-// driverHere names the live session batch whose driver runs in block now,
-// read from the block only when it is on record as a driver's.
+// driverHere names the live session batch whose driver runs in block now. A
+// driver is its conversation, wherever its tab was reopened; a block that
+// cannot be read is a driver's when the record says so.
 func (d *Driver) driverHere(block string) *batch.Batch {
-	in := d.driverBlock(block, "")
-	if in == nil {
-		return nil
+	live, err := d.Store.Live()
+	if err != nil || !slices.ContainsFunc(live, func(b *batch.Batch) bool { return b.Meta.Wake == batch.WakeSession }) {
+		return nil // no Claude Code session drives anything
 	}
 	s, err := session.Locate(d.Term, d.Host, block)
-	if err != nil {
-		return in // unreadable: the record stands
+	if err != nil || s.ID == "" {
+		return d.driverBlock(block)
 	}
-	return d.driverBlock(block, s.ID)
+	return drivenBy(live, s.ID)
 }
 
 // purpose is what a command takes a session for, which decides the members

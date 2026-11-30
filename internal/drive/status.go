@@ -415,18 +415,19 @@ func (d *Driver) rows(b *batch.Batch, evs []batch.Event, members []*batch.Member
 			closed++
 		}
 	}
+	live, _ := d.Store.Live()
 	var wg sync.WaitGroup
 	outside := make([]*Row, len(blocks))
 	for i, bl := range blocks {
-		if seen[bl.ID] || d.driverBlock(bl.ID, "") != nil {
-			continue // a member's, or a driver's own
+		if seen[bl.ID] {
+			continue
 		}
 		wg.Go(func() {
 			// The block is in hand, so its row reads it without listing
 			// Rex's blocks again; one with no Claude Code reads as an error.
 			r := d.rowAt(nil, nil, rex.Short(bl.ID), bl.ID)
-			if r.Error != "" {
-				return
+			if r.Error != "" || drivenBy(live, r.SID) != nil {
+				return // none, or a driver's own
 			}
 			r.Label, r.Window, r.Name, r.Tab = rex.Short(bl.ID), bl.Window, bl.Label, bl.Tab
 			if b != nil && b.Meta.RexSession != "" && bl.Session != b.Meta.RexSession {

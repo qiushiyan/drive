@@ -268,7 +268,7 @@ func (d *Driver) nameYourself(named []*batch.Batch, unnamed *batch.Batch) *Refus
 		}
 		r.Reason = "this Claude Code session drives no batch, and named drivers drive batches here: " + strings.Join(drives, ", ")
 		r.Next = "to drive, start your own batch, which makes this session its driver: `drive batch new NAME`; to read another's, name it: " + strings.Join(reads, "; ")
-		if in := d.driverBlock(d.Caller.Block, ""); in != nil {
+		if in := d.driverBlock(d.Caller.Block); in != nil {
 			r.Reason = fmt.Sprintf("this block drives batch %s under another conversation than this one", in.Meta.Name)
 			r.Next = "if this session drives it now: " + d.runIn("", "batch", "use", in.Meta.Name)
 		}
@@ -306,11 +306,10 @@ func (d *Driver) drives(b *batch.Batch, evs []batch.Event) bool {
 	return d.Caller.SID == ""
 }
 
-// driverBlock names the live session batch whose driver runs in block, nil
-// when none does: drive never types into a driver. A sid other than "" must
-// also be the registered conversation, since a batch outlives its drive and
-// its driver's tab can be reused for other work.
-func (d *Driver) driverBlock(block, sid string) *batch.Batch {
+// driverBlock names the live session batch whose driver was registered in
+// block, nil when none was. A batch outlives its drive and a tab can be
+// reused, so what runs there now is driverHere's to say.
+func (d *Driver) driverBlock(block string) *batch.Batch {
 	live, err := d.Store.Live()
 	if err != nil {
 		return nil
@@ -320,7 +319,7 @@ func (d *Driver) driverBlock(block, sid string) *batch.Batch {
 			continue
 		}
 		if evs, err := b.Events(); err == nil {
-			if reg, ok := batch.Driving(evs); ok && reg.Block != "" && reg.Block == block && (sid == "" || sid == reg.SID) {
+			if reg, ok := batch.Driving(evs); ok && reg.Block != "" && reg.Block == block {
 				return b
 			}
 		}

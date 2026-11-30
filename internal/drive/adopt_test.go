@@ -466,6 +466,21 @@ func TestStatusNamesASessionAnyWayItsOwnerMight(t *testing.T) {
 	}
 }
 
+// A driver is its conversation: one whose tab was reopened elsewhere is still
+// a driver's, neither listed nor adopted, though the record names its old
+// block. The live driver's block was no longer its registered one (2026-11-30).
+func TestADriverReopenedElsewhereIsNeitherListedNorAdopted(t *testing.T) {
+	r, drv := sessionRig(t)
+	again := moved(r, drv, "driver")
+	st, err := r.d.Status(false)
+	if err != nil || len(st.Others) != 0 {
+		t.Fatalf("its driver is listed: %+v %v", st.Others, err)
+	}
+	if _, err := r.d.Adopt(short(again), drive.AdoptOptions{Label: "D"}); !isRefused(err) || !strings.Contains(err.Error(), "is the Claude Code session that drives batch") {
+		t.Fatalf("and it is no session of its own: %v", err)
+	}
+}
+
 // A command is let at a session in one place, which says what for and refuses
 // one its owner has; a command of its own that takes the session's lock, or
 // types past an action, would reach a session its owner is talking to.
