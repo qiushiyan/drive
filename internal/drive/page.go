@@ -442,7 +442,7 @@ func healthOf(ov *Overview, now time.Time) []healthView {
 				m, r := c.Member, c.Row
 				switch {
 				case m.Closed:
-				case m.Parked != "":
+				case m.Stand.Custody == batch.Parked:
 					parked++
 				case r == nil || r.Error != "":
 					unread++
@@ -625,15 +625,15 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 		s.State, s.For = "Closed", at(m.ClosedAt)
 	case read && r.State.onPrompt():
 		s.State, s.For = stateWords(r.State), "for "+ago(r.For)
-	case m.Parked != "":
-		s.State, s.For = "Parked", at(m.ParkedAt)
+	case m.Stand.Custody == batch.Parked:
+		s.State, s.For = "Parked", at(m.Stand.At)
 	case read:
 		s.State, s.For = stateWords(r.State), "for "+ago(r.For)
 	default:
 		s.State = "Not read live"
 	}
-	if m.Parked != "" && !m.Closed {
-		s.Why = m.Parked
+	if m.Stand.Custody == batch.Parked && !m.Closed {
+		s.Why = m.Stand.Why
 		s.Since = sinceThePark(ov, c, now)
 		if read {
 			s.Chips = append(s.Chips, strings.ToLower(stateWords(r.State))+" for "+ago(r.For))
@@ -682,10 +682,10 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 	if m.Dir != "" {
 		s.Facts = append(s.Facts, factView{Title: "Directory", Text: tilde(m.Dir)})
 	}
-	if m.Parked != "" && !m.Closed {
-		says := "Parked by the driver " + at(m.ParkedAt) + ". A parked session arms no wake until its next step."
-		if !m.ParkedUntil.IsZero() {
-			says = "Parked by the driver " + at(m.ParkedAt) + ", to be looked at again " + at(m.ParkedUntil) + ". A parked session arms no wake until its next step."
+	if m.Stand.Custody == batch.Parked && !m.Closed {
+		says := "Parked by the driver " + at(m.Stand.At) + ". A parked session arms no wake until its next step."
+		if !m.Stand.Until.IsZero() {
+			says = "Parked by the driver " + at(m.Stand.At) + ", to be looked at again " + at(m.Stand.Until) + ". A parked session arms no wake until its next step."
 		}
 		s.Facts = append(s.Facts, factView{Title: "Parked", Text: says})
 	}
@@ -762,11 +762,11 @@ func sinceThePark(ov *Overview, c Card, now time.Time) []string {
 	m, r := c.Member, c.Row
 	var out []string
 	for _, e := range c.History {
-		if e.Kind == batch.KindAnswer && e.At.After(m.ParkedAt) {
+		if e.Kind == batch.KindAnswer && e.At.After(m.Stand.At) {
 			out = append(out, "Since the park: "+answerHead(e)+" "+when(e.At, now, ov.Zone)+".")
 		}
 	}
-	if r != nil && r.Error == "" && r.Since.After(m.ParkedAt) {
+	if r != nil && r.Error == "" && r.Since.After(m.Stand.At) {
 		out = append(out, "Since the park: "+sinceWords(r.State, pageClock(r.Since, now, ov.Zone))+".")
 	}
 	return out

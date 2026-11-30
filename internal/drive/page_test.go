@@ -821,7 +821,7 @@ func TestAWakeCountWithEverySessionUnreadIsNotRead(t *testing.T) {
 func TestSinceTheParkDatesAStateByWhenItBegan(t *testing.T) {
 	parked := time.Date(2026, 10, 29, 13, 0, 0, 0, time.UTC)
 	began, read := parked.Add(time.Second), parked.Add(7*time.Second)
-	m := &batch.Member{Label: "P1F", Parked: "waits for you", ParkedAt: parked}
+	m := &batch.Member{Label: "P1F", Stand: batch.Stand{Custody: batch.Parked, Why: "waits for you", At: parked}}
 	ov := &drive.Overview{Batch: &batch.Meta{Name: "b"}, Zone: time.UTC, At: parked.Add(2 * time.Second), Groups: []drive.Group{{Title: drive.GroupParked,
 		Cards: []drive.Card{{Member: m, Row: &drive.Row{Label: "P1F", State: "working", Since: began, For: read.Sub(began)}}}}}}
 	page := string(drive.PageHTML([]*drive.Overview{ov}, read))

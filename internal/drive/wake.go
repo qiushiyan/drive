@@ -452,7 +452,7 @@ func (d *Driver) carried(b *batch.Batch, evs []batch.Event, e *Ending) []Carried
 	var out []Carried
 	members := batch.Members(evs)
 	for _, m := range members {
-		if m.Label == e.Label || m.Closed || m.Parked != "" || d.Watches == nil || !d.Watches.Alive(watchName(b, m.Block)) {
+		if m.Label == e.Label || m.Closed || !m.Stand.Wakes() || d.Watches == nil || !d.Watches.Alive(watchName(b, m.Block)) {
 			continue
 		}
 		o, err := d.observe(b, members, m.Label)

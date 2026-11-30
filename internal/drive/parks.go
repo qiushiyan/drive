@@ -47,7 +47,7 @@ func (e parkEnd) words(zone *time.Location) string {
 func endOf(evs []batch.Event, m *batch.Member, until time.Time) parkEnd {
 	e := parkEnd{Until: until}
 	if e.Until.IsZero() {
-		e.Until = m.ParkedUntil
+		e.Until = m.Stand.Until
 	}
 	_, asks, _ := batch.Records(evs)
 	for _, a := range asks {
@@ -191,7 +191,7 @@ func (d *Driver) LeftParked(ask string) string {
 			continue
 		}
 		m := batch.Find(batch.Members(evs), a.Session)
-		if m == nil || m.Closed || m.Parked == "" || !endOf(evs, m, time.Time{}).none() {
+		if m == nil || m.Closed || m.Stand.Custody != batch.Parked || !endOf(evs, m, time.Time{}).none() {
 			return ""
 		}
 		// A parked session has not moved since, as a rule, so the park's own
@@ -203,7 +203,7 @@ func (d *Driver) LeftParked(ask string) string {
 			}
 		}
 		return fmt.Sprintf("%s stays parked with nothing on record to end it now that %s is answered: send it the step the answer leads to (%s); if it still waits, %s",
-			m.Label, ask, d.run("send", view, text("…")), d.parkWays(m.Label, view, m.Parked))
+			m.Label, ask, d.run("send", view, text("…")), d.parkWays(m.Label, view, m.Stand.Why))
 	}
 	return ""
 }

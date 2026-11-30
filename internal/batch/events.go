@@ -239,15 +239,13 @@ type Member struct {
 	// Goal is what the session sets out to do, in plain terms for the owner:
 	// the latest recorded for its label, which outlives a reopen and a
 	// relaunch under that label.
-	Goal     string
-	Parked   string    // why, while parked; a later send unparks
-	ParkedAt time.Time // so what the park says can be read against what happened since
-	// ParkedUntil is when its driver should look at it again, given with the
-	// park; zero when the park named no time.
-	ParkedUntil time.Time
-	Closed      bool
-	ClosedAt    time.Time
-	Resumed     bool // it carries on a session that read the notice in this batch
+	Goal string
+	// Stand is who it waits on. A send that reaches it makes it its driver's
+	// again, as does taking a yielded one back.
+	Stand    Stand
+	Closed   bool
+	ClosedAt time.Time
+	Resumed  bool // it carries on a session that read the notice in this batch
 	// LastAction is the latest thing a driver did to it: a send, a respond, a park.
 	LastAction time.Time
 	LastSend   *Event
@@ -341,7 +339,7 @@ func Members(evs []Event) []*Member {
 					// restarted: what its driver did with it stands, its park
 					// among it. Its wake is the new block's.
 					m.SID = cmp.Or(m.SID, old.SID)
-					m.Parked, m.ParkedAt, m.ParkedUntil, m.LastAction, m.LastSend, m.Noticed = old.Parked, old.ParkedAt, old.ParkedUntil, old.LastAction, old.LastSend, old.Noticed
+					m.Stand, m.LastAction, m.LastSend, m.Noticed = old.Stand, old.LastAction, old.LastSend, old.Noticed
 				}
 				*old = *m // reopened under the same label
 				m = old
@@ -351,7 +349,7 @@ func Members(evs []Event) []*Member {
 			by[e.Session] = m
 		case KindSend:
 			if m != nil && e.Outcome != "" {
-				m.LastAction, m.LastSend, m.Parked, m.ParkedUntil = e.At, e, "", time.Time{}
+				m.LastAction, m.LastSend, m.Stand = e.At, e, Stand{}
 				delete(m.Notices, NoticePark)
 				if e.Notice && Delivered(e.Outcome) {
 					m.Noticed, read[m.SID] = true, true
@@ -363,7 +361,7 @@ func Members(evs []Event) []*Member {
 			}
 		case KindPark:
 			if m != nil {
-				m.Parked, m.ParkedAt, m.ParkedUntil, m.LastAction = e.Reason, e.At, e.Due, e.At
+				m.Stand, m.LastAction = Stand{Custody: Parked, Why: e.Reason, At: e.At, Until: e.Due}, e.At
 				// A new park is told of afresh, its own time with it.
 				delete(m.Notices, NoticePark)
 			}

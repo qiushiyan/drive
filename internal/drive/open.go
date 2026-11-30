@@ -231,7 +231,9 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 	out = &Opened{Label: label, Block: block, Account: s.Account, Session: s.ID, Placed: placed, AsWas: asWas}
 	if evs, err := b.Events(); err == nil && step.empty() {
 		if m := batch.Find(batch.Members(evs), label); m != nil {
-			out.Parked = m.Parked // a parked label's own conversation, brought back
+			if m.Stand.Custody == batch.Parked {
+				out.Parked = m.Stand.Why // a parked label's own conversation, brought back
+			}
 		}
 	}
 	a, err := d.take(b, label, block, fmt.Sprintf("sending %s its first step", label))

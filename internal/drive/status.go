@@ -461,7 +461,7 @@ func (d *Driver) memberRows(b *batch.Batch, evs []batch.Event, members []*batch.
 				r.LastSent, r.SentAt = sentLabel(m.LastSend), m.LastSend.At
 			}
 			var end parkEnd
-			if m.Parked != "" {
+			if m.Stand.Custody == batch.Parked {
 				end = endOf(evs, m, time.Time{})
 			}
 			r.Wake = d.wakeOf(b, m, r, hearing, zone, free[m.Label], end)
@@ -534,12 +534,12 @@ func (d *Driver) wakeOf(b *batch.Batch, m *batch.Member, r Row, hearing batch.He
 		parked += ", which has come"
 	}
 	switch {
-	case m.Parked != "" && free != "":
+	case m.Stand.Custody == batch.Parked && free != "":
 		// It stays parked and wakes no one of itself: the hold's own line says
 		// what to send it, and the watchdog tells its driver once (freeHolds).
-		return Wake{kind: wakeParked, Watch: parked + ": " + m.Parked + "; " + free + " is free now", Park: &end}
-	case m.Parked != "":
-		return Wake{kind: wakeParked, Watch: parked + ": " + m.Parked, Park: &end}
+		return Wake{kind: wakeParked, Watch: parked + ": " + m.Stand.Why + "; " + free + " is free now", Park: &end}
+	case m.Stand.Custody == batch.Parked:
+		return Wake{kind: wakeParked, Watch: parked + ": " + m.Stand.Why, Park: &end}
 	case alive:
 		plan := r.facts.plan()
 		switch {

@@ -227,7 +227,7 @@ func TestASendEndsTheParkAndItsTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := batch.Find(batch.Members(evs), "S6")
-	if m.Parked != "" || !m.ParkedUntil.IsZero() {
+	if m.Stand.Custody != batch.Driven || !m.Stand.Until.IsZero() {
 		t.Fatalf("%+v", m)
 	}
 	if _, parks := statusOf(t, r, "S6"); len(parks) != 0 {

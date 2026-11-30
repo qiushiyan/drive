@@ -269,7 +269,7 @@ func groupOf(c Card) string {
 		return GroupClosed
 	case read && r.State.onPrompt():
 		return GroupPrompt
-	case c.Member.Parked != "":
+	case c.Member.Stand.Custody == batch.Parked:
 		return GroupParked
 	case !read:
 		return GroupUnread
