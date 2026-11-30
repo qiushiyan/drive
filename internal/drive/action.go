@@ -103,7 +103,7 @@ func (d *Driver) hasIt(b *batch.Batch, label, block string) error {
 	switch {
 	case m == nil:
 		return &Refused{Reason: fmt.Sprintf("%s is not in batch %s, whose driver acts only on its own sessions", label, b.Meta.Name),
-			Next: "bring it in first, which types nothing into it: " + d.run("adopt", rex.Short(block), "--as", "LABEL", "--goal", "…")}
+			Next: "bring it in first, which types nothing into it: " + d.run("adopt", rex.Short(block), "--as", "LABEL")}
 	case !m.Closed && !m.Stand.Acts():
 		return &Refused{Reason: fmt.Sprintf("%s's owner has it since %s: %s", m.Label, m.Stand.At.In(b.Zone()).Format("01-02 15:04"), m.Stand.Why),
 			Next: "leave it to them; once they say you may go on, take it back, which prints what was said meanwhile: " + d.run("adopt", m.Label)}

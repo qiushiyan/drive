@@ -29,7 +29,7 @@ type CLI struct {
 	Wait    WaitCmd    `cmd:"" help:"Block until a session's turn ends, then print how it ended."`
 	Listen  ListenCmd  `cmd:"" help:"Block until wakes wait for this Claude Code driver, then print where each woken session stands."`
 	Send    SendCmd    `cmd:"" help:"Send a session its next step, decided on a view."`
-	Adopt   AdoptCmd   `cmd:"" help:"Bring a session that runs to its driver: one outside the batch, one its owner had, or one whose tab was reopened by hand."`
+	Adopt   AdoptCmd   `cmd:"" help:"Bring a running session to its driver: one outside the batch, one its owner had, or one whose tab was reopened by hand."`
 	Yield   YieldCmd   `cmd:"" help:"Hand a session to its owner until you adopt it back: no wake, and nothing sent to it."`
 	Open    OpenCmd    `cmd:"" help:"Open a new Claude Code session in Rex, in the batch, with an optional first step."`
 	Respond RespondCmd `cmd:"" help:"Answer the prompt a session waits on."`
@@ -37,7 +37,7 @@ type CLI struct {
 	Timer   TimerCmd   `cmd:"" help:"Wake the driver after a delay, with a note: a veto window, a check that is due later."`
 	Park    ParkCmd    `cmd:"" help:"Stop a session's wakes until a step is sent to it, keeping why."`
 	Close   CloseCmd   `cmd:"" help:"Close a session's block after its last step."`
-	Free    FreeCmd    `cmd:"" help:"Hand back a hold that only a background job of its holder still keeps."`
+	Free    FreeCmd    `cmd:"" help:"Hand back a hold its holder no longer needs: only a job of its, or its owner, keeps it."`
 	Cleanup CleanupCmd `cmd:"" help:"Remove what closed sessions left once it is merged, and say plainly what stays."`
 	Record  RecordCmd  `cmd:"" help:"Record what drive cannot see: the owner's grants, asks and answers, notes, and each session's goal."`
 	Log     LogCmd     `cmd:"" help:"Print the batch's timeline: what was sent, answered, opened, parked and closed, and every wake."`
@@ -78,10 +78,10 @@ decide on a turn that has ended, or send with --queue. One driver acts on
 a session at a time.
 
 A SESSION is a label in the batch (search), or a session's Rex block id,
-whose last six characters are enough, before it joins the batch; its view
-starts the same way (7c1e2a@3fa91c07). Copy a view as drive printed it.
-One joins by open, or by adopt when the owner started it, and goes back to
-the owner by yield: you act only on the sessions you have.
+whose last six characters are enough, before it joins the batch. Copy a
+view as drive printed it. One joins by open, or by adopt when the owner
+started it, and goes back to the owner by yield: you act only on the
+sessions you have.
 
 A DRIVER drives a batch of its own. A chat bot is named by its webhook and
 names itself on every command, since nothing in its shell tells two bots

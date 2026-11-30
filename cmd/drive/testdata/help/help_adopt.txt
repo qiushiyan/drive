@@ -1,13 +1,13 @@
 Usage: drive adopt <session> [flags]
 
-Bring a session that runs to its driver: one outside the batch, one its owner had, or one whose tab was reopened by hand.
+Bring a running session to its driver: one outside the batch, one its owner had, or one whose tab was reopened by hand.
 
 Nothing is typed into the session, so adopt it as soon as the owner says,
 working or not: a running turn's end then wakes you like any other's.
 
 It prints every prompt a joining session was told, or what was typed in a
 returning one's window since your last step, then where it stands, as
-listen does. What the owner settled there stands.
+listen does.
 
 A session is its conversation: one that runs in another block now, as when
 its tab was reopened by hand, keeps its label, goal, asks and record, and

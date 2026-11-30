@@ -193,6 +193,15 @@ func cutReplyNext(readAll, next string) string {
 // where the ending decides it: the one answer the wake and drive read give.
 // jobs are the background jobs the session runs.
 func (d *Driver) nextFor(o *Observation, state State, jobs []session.Shell) string {
+	next := d.endNext(o, state, jobs)
+	if next != "" && o.in != nil && o.Member == nil {
+		// Whatever its ending decides, a batch's driver acts only on a member.
+		return "bring it in first, which types nothing into it: " + d.run("adopt", rex.Short(o.Session.Block), "--as", "LABEL")
+	}
+	return next
+}
+
+func (d *Driver) endNext(o *Observation, state State, jobs []session.Shell) string {
 	switch {
 	case state == BlockedAuth:
 		return d.relaunchHint(o)

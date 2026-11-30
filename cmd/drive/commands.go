@@ -64,7 +64,7 @@ func (c *StatusCmd) HelpSections() []clikit.Section {
 STATE  working | done | idle (no prompt yet) | interrupted (an interrupt or a deny)
        | error | blocked:permission | blocked:question | blocked:auth (a rejected login)
        | gone (its block or its Claude Code no longer runs; a line under the table gives
-       the close that records it ended and the open that brings it back)
+       the close that records it ended and what brings it back)
        | starting (its open is under way)
        | unread (the read failed; run status again).
        A background job a session still runs is listed under the table.
@@ -73,7 +73,7 @@ INPUT  empty | suggestion (Claude Code's dimmed guess; typing replaces it)
 STAGE  the stage whose run or pasted request is newest, that step, and the commits seen since
        (a subagent's go unseen). It never says a stage is done. Run without --quick.
 WAKE   armed, or armed while a job of its holds the wake, by the time it says | stuck | posting
-       | woken HH:MM (nothing done since: act on it or park it,
+       | woken, or adopted, HH:MM (nothing done since: act on it or park it,
        or drive watch --due posts it once more, at the time it says)
        | none, or ended without a wake: no wake comes until drive watch --due
        | parked, then what ends the park, then why: on A3 (an open ask) | behind HOLD
@@ -105,7 +105,7 @@ sessions    a row per session in the batch; others, a row per Claude session out
             watch (the WAKE column's words), unhandled_wake (a wake was
             posted and nothing done since), wake_due (why --due would arm its wake; left out
             when nothing is due), view, error (why the row could not be read), next (for a
-            session that is gone, the close that records it ended and the open that brings it
+            session that is gone, the close that records it ended and what brings it
             back), jobs (started, command)
 closed      the batch's sessions closed since
 holds       a line per hold, as the table prints it
@@ -151,10 +151,11 @@ func (c *ReadCmd) Help() string {
 	return `
 Every mode prints what it read, then where the session stands, its goal as
 recorded, what was typed in its window since your last step, not by drive,
-its view and next:; a session another driver drives says so, with no next:. A closed or gone session is read from its transcript as it ended,
-with no view, since there is nothing left to act on but a gone one's close
-by its label; a gone one's next: is that close and the open that brings it
-back.`
+its view and next:; a session another driver drives says so, with no next:.
+A closed or gone session is read from its transcript as it ended, with no
+view, since there is nothing left to act on but a gone one's close by its
+label; a gone one's next: is that close and what brings it back: the open
+that resumes it, or the adopt where its conversation runs in another block.`
 }
 
 func (c *ReadCmd) HelpSections() []clikit.Section {
@@ -290,7 +291,7 @@ type SendCmd struct {
 func (c *SendCmd) Help() string {
 	return `
 The send is refused, and nothing reaches the session, when the session is
-outside the batch or its owner has it (adopt it first), when it has moved
+outside the batch (adopt it first), when its owner has it, when it has moved
 past the view, when it waits on a prompt (answer it first), when its input
 box holds a line someone may have typed, or when another session holds what
 --hold names. Its screen is drawn again before the box is
@@ -332,7 +333,7 @@ working or not: a running turn's end then wakes you like any other's.
 
 It prints every prompt a joining session was told, or what was typed in a
 returning one's window since your last step, then where it stands, as
-listen does. What the owner settled there stands.
+listen does.
 
 A session is its conversation: one that runs in another block now, as when
 its tab was reopened by hand, keeps its label, goal, asks and record, and
@@ -499,7 +500,8 @@ type WatchCmd struct {
 
 func (c *WatchCmd) Help() string {
 	return `
-In a batch that wakes a chat driver, any send, open or respond arms the
+In a batch that wakes a chat driver, any send, open, respond or adopt of a
+working session arms the
 session's wake: a post to the webhook the batch names, the URL= and AUTH=
 lines in ~/.config/drive/webhooks/DRIVER. It comes about a minute after the
 turn ends, at once on an API error or an interrupt, and when the session
@@ -667,7 +669,7 @@ the session stop its job.
 A session that is gone, its tab closed outside drive or its Claude Code
 ended, has no view and is closed by its label: the close is put on record,
 its park and wake end, and a block left running only a shell is closed
-too. It prints the open that brings the session back.`
+too. It prints what brings the session back.`
 }
 
 func (c *CloseCmd) Run(ctx *kong.Context, d *drive.Driver) error {
@@ -705,12 +707,14 @@ type FreeCmd struct {
 func (c *FreeCmd) Help() string {
 	return `
 A hold frees itself once its holder's turn has ended and no background job
-it started runs. Free hands it back sooner: the turn has ended, and the job
-still running is not what the hold was taken for, such as an eval a release
-step also started. The refusal on the hold prints the job's command; read
-the holder's reply when the command does not say what the job is.
+it started runs. Free hands it back sooner: when the turn has ended and the
+job still running is not what the hold was taken for, such as an eval a
+release step also started, or when its owner has the holder and what they
+are doing there is not the held work. The refusal on the hold prints the
+job's command; read the holder's reply when the command does not say what
+the job is.
 
-It is refused while the holder works, waits on a prompt, or its send is
+It is refused while a holder you have works, waits on a prompt, or its send is
 under way; a hold nothing holds is reported free. A freed hold is free
 until a send or open takes it again, so a step that uses it still names it
 with --hold. It prints the step to run for each session that waits for the
@@ -915,9 +919,9 @@ type GoalCmd struct {
 
 func (c *GoalCmd) Help() string {
 	return `
-Give a goal to a session that has none, which status names (it joined the
-batch on a send, or opened without --goal), and replace one once the
-session's purpose or scope changes. read and the owner's page show the
+Give a goal to a session that has none, which status names (it joined or
+opened without --goal), and replace one once the session's purpose or scope
+changes. read and the owner's page show the
 latest.`
 }
 

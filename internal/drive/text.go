@@ -70,16 +70,19 @@ func (a *Adopted) Text() string {
 		first += "; it stays parked: " + a.From.Why
 	}
 	var body strings.Builder
-	what := "what it was told"
+	what, none := "what it was told", "it has been told nothing yet\n"
 	if !a.Joined {
-		what = "typed in its window since your last step, not by drive"
+		what, none = "typed in its window since your last step, not by drive", "nothing but drive's own steps was typed in its window since your last\n"
 	}
 	if len(a.Prompts) > 0 {
 		body.WriteString(promptsText(what, a.Prompts, a.zone))
-	} else if !a.Joined {
-		body.WriteString("nothing was " + what + "\n")
+	} else {
+		body.WriteString(none)
 	}
 	body.WriteString(a.woken.text(a.zone, a.now))
+	if a.woken.Ending == nil {
+		body.WriteString(a.woken.transcript(a.Label, a.zone, a.now)) // all that says where a working one is
+	}
 	if a.Wait != "" && a.woken.Ending == nil {
 		fmt.Fprintf(&body, "next: hear its turn end: %s\n", a.Wait)
 	}
@@ -140,6 +143,9 @@ func (r *Responded) Text() string {
 func (f *Freed) Text() string {
 	var b strings.Builder
 	switch {
+	case f.Owner:
+		fmt.Fprintf(&b, "freed %s: %s, which its owner has, held it since %s; the next send or open with --hold %s takes it\n",
+			f.Name, f.By, f.Since.In(f.zone).Format("15:04"), f.Name)
 	case f.By != "":
 		fmt.Fprintf(&b, "freed %s: %s held it since %s through a background job its turn left running (%s); the next send or open with --hold %s takes it\n",
 			f.Name, f.By, f.Since.In(f.zone).Format("15:04"), clip(f.Job, 120), f.Name)

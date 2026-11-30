@@ -2,7 +2,8 @@ Usage: drive watch [<session>] [flags]
 
 Arm a session's wake in a batch that wakes a chat driver; --due arms every one that needs it.
 
-In a batch that wakes a chat driver, any send, open or respond arms the
+In a batch that wakes a chat driver, any send, open, respond or adopt of a
+working session arms the
 session's wake: a post to the webhook the batch names, the URL= and AUTH=
 lines in ~/.config/drive/webhooks/DRIVER. It comes about a minute after the
 turn ends, at once on an API error or an interrupt, and when the session

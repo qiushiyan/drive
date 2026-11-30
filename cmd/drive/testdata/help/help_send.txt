@@ -3,7 +3,7 @@ Usage: drive send <view> [<line> ...] [flags]
 Send a session its next step, decided on a view.
 
 The send is refused, and nothing reaches the session, when the session is
-outside the batch or its owner has it (adopt it first), when it has moved
+outside the batch (adopt it first), when its owner has it, when it has moved
 past the view, when it waits on a prompt (answer it first), when its input
 box holds a line someone may have typed, or when another session holds what
 --hold names. Its screen is drawn again before the box is

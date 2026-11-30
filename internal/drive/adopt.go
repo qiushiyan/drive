@@ -210,10 +210,10 @@ func (d *Driver) adoptable(b *batch.Batch, members []*batch.Member, m *batch.Mem
 		switch label := strings.TrimSpace(opt.Label); {
 		case label == "" || strings.ContainsFunc(label, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || r == '@' }):
 			return &Refused{Reason: "a session that joins needs a label: one word for its work, such as search",
-				Next: d.run("adopt", short, "--as", "LABEL", "--goal", "…")}
+				Next: d.run("adopt", short, "--as", "LABEL")}
 		}
 		if other := batch.Find(members, opt.Label); other != nil && !other.Closed {
-			r := &Refused{Reason: fmt.Sprintf("the label %s is %s's, another conversation, in block %s", opt.Label, other.Label, rex.Short(other.Block)),
+			r := &Refused{Reason: fmt.Sprintf("the label %s already names another conversation, in block %s", opt.Label, rex.Short(other.Block)),
 				Next: "give this one a label of its own"}
 			return r
 		}
@@ -285,8 +285,15 @@ func foreign(evs []batch.Event, m *batch.Member, f turn.Frontier) []turn.Prompt 
 // JoinsByAdopt refuses the --as an older drive joined a session with, giving
 // the adopt that brings ref in under label.
 func (d *Driver) JoinsByAdopt(ref, label string) error {
+	if b, err := d.Batch(); err == nil {
+		if evs, err := b.Events(); err == nil {
+			if m := batch.Find(batch.Members(evs), ref); m != nil && !m.Closed {
+				return &Refused{Reason: fmt.Sprintf("%s is in batch %s already, under that label", m.Label, b.Meta.Name), Next: "leave out --as and send it again"}
+			}
+		}
+	}
 	return &Refused{Reason: "a session joins a batch by adopt, which types nothing into it, and send goes to one that has joined",
-		Next: "bring it in, then send on the view that prints: " + d.run("adopt", ref, "--as", label, "--goal", "…")}
+		Next: "bring it in, then send on the view that prints: " + d.run("adopt", ref, "--as", label)}
 }
 
 // Yielded is a session handed to its owner.

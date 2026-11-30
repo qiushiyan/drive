@@ -507,7 +507,7 @@ func (d *Driver) adoptCommand(members []*batch.Member, sid, block, label string)
 	if conversation(members, sid) != nil {
 		return d.run("adopt", rex.Short(block))
 	}
-	return d.run("adopt", rex.Short(block), "--as", label, "--goal", "…")
+	return d.run("adopt", rex.Short(block), "--as", label)
 }
 
 // ownedHere refuses an action of b's on a session another live batch drives.

@@ -51,6 +51,19 @@ func (d *Driver) workedIn(m *batch.Member, f *turn.Frontier) string {
 // that brings it back. A block that no longer exists was closed by hand, as
 // a restart of Rex's server brings every block back with a shell in it.
 func (d *Driver) goneNext(b *batch.Batch, m *batch.Member, f *turn.Frontier, err error) string {
+	next := d.goneSays(b, m, f, err)
+	if !m.Stand.Acts() {
+		return fmt.Sprintf("%s, so leave it to them; once they say you may go on, %s", ownerHas(m, b.Zone()), next)
+	}
+	return next
+}
+
+// ownerHas says since when a member's owner has it, and for what.
+func ownerHas(m *batch.Member, zone *time.Location) string {
+	return fmt.Sprintf("its owner has it since %s: %s", m.Stand.At.In(zone).Format("01-02 15:04"), m.Stand.Why)
+}
+
+func (d *Driver) goneSays(b *batch.Batch, m *batch.Member, f *turn.Frontier, err error) string {
 	end := d.run("close", m.Label)
 	if block, runs := d.runsIn(m.SID); runs && !m.Starting && block != m.Block {
 		return fmt.Sprintf("its conversation runs in block %s now, as when its tab was reopened by hand; bring it back under its label, where it runs: %s", rex.Short(block), d.run("adopt", rex.Short(block)))

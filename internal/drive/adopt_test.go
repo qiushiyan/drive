@@ -60,7 +60,7 @@ func TestASessionJoinsInTheMiddleOfItsTurn(t *testing.T) {
 	}
 	text := a.Text()
 	for _, want := range []string{"adopted cut-turn: block " + short(c), "wake armed", "read all ", "--- what it was told ---\n", "what should the chat show?\n", "agree, consult then build\n",
-		"cut-turn: working again at cut-turn@"} {
+		"cut-turn: working at cut-turn@", "its wake comes when that turn ends"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the adopt says %q:\n%s", want, text)
 		}
@@ -146,7 +146,7 @@ func TestAnAdoptThatCannotBeRefuses(t *testing.T) {
 		"its driver has it":               {"S1", drive.AdoptOptions{}, "S1 is already in batch b1"},
 		"no label":                        {short(b), drive.AdoptOptions{}, "needs a label"},
 		"a label of two words":            {short(b), drive.AdoptOptions{Label: "two words"}, "needs a label"},
-		"a label another session has":     {short(b), drive.AdoptOptions{Label: "S1"}, "the label S1 is S1's"},
+		"a label another session has":     {short(b), drive.AdoptOptions{Label: "S1"}, "the label S1 already names another conversation"},
 		"another label than it has":       {short(two), drive.AdoptOptions{Label: "S2"}, "runs S1's conversation"},
 		"one conversation in two blocks":  {short(two), drive.AdoptOptions{}, "runs in two blocks"},
 		"a block with no Claude Code":     {short(fresh), drive.AdoptOptions{Label: "S3"}, "runs no Claude Code session"},
@@ -275,7 +275,8 @@ func TestAHoldOfASessionItsOwnerHas(t *testing.T) {
 	if !isRefused(err) || !strings.Contains(err.Error(), "whose owner has it") || !strings.Contains(err.Error(), "free release") || strings.Contains(err.Error(), "S1's wake comes") {
 		t.Fatalf("the waiter is promised no wake: %v", err)
 	}
-	if f, err := r.d.Free("release", "the merge is in; the owner is asking about the next one"); err != nil || f.By != "S1" {
+	if f, err := r.d.Free("release", "the merge is in; the owner is asking about the next one"); err != nil || f.By != "S1" ||
+		strings.Contains(f.Text(), "background job") || !strings.Contains(f.Text(), "its owner") {
 		t.Fatalf("%+v %v", f, err)
 	}
 	if _, err := r.d.Send(r.view("S2"), drive.Step{Line: "merge mine"}, drive.SendOptions{Hold: "release"}); err != nil {
@@ -478,6 +479,107 @@ func TestADriverReopenedElsewhereIsNeitherListedNorAdopted(t *testing.T) {
 	}
 	if _, err := r.d.Adopt(short(again), drive.AdoptOptions{Label: "D"}); !isRefused(err) || !strings.Contains(err.Error(), "is the Claude Code session that drives batch") {
 		t.Fatalf("and it is no session of its own: %v", err)
+	}
+}
+
+// What drive says of a gone session its owner has leaves it theirs: a next:
+// that brought it back would end the yield on no word of theirs.
+func TestAGoneSessionItsOwnerHasStaysTheirs(t *testing.T) {
+	r := newRig(t, "webhook")
+	c := adopted(t, r, "S1")
+	done(c, "onboard", "Analysis.")
+	if _, err := r.d.Yield("S1", "asking it some questions"); err != nil {
+		t.Fatal(err)
+	}
+	theirs := func(what string) {
+		t.Helper()
+		st, err := r.d.Status(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rd, err := r.d.Read("S1", drive.ReadLast, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for where, next := range map[string]string{"status": st.Rows[0].Next, "read": rd.Next} {
+			if !strings.HasPrefix(next, "its owner has it since ") || !strings.Contains(next, "leave it to them; once they say you may go on, ") {
+				t.Errorf("%s, %s: %q", what, where, next)
+			}
+		}
+		if !strings.Contains(rd.Text(), "asking it some questions") {
+			t.Errorf("%s: a read says who has it:\n%s", what, rd.Text())
+		}
+	}
+	if err := r.w.Close(c.Block); err != nil {
+		t.Fatal(err)
+	}
+	theirs("its tab closed")
+	reopened(r, c, "by hand")
+	theirs("its tab reopened by hand")
+	// Put on record closed, it comes back where it runs, never as a second process.
+	if _, err := r.d.Adopt("S1", drive.AdoptOptions{}); err != nil {
+		t.Fatalf("on their word it comes back: %v", err)
+	}
+}
+
+// A close of a gone session whose conversation runs elsewhere gives the adopt
+// that brings it back, not an open that refuses.
+func TestAClosedGoneSessionComesBackWhereItRuns(t *testing.T) {
+	r := newRig(t, "webhook")
+	c := adopted(t, r, "S1")
+	n := moved(r, c, "by hand")
+	out, err := r.d.CloseGone("S1")
+	if err != nil || !strings.Contains(out.Text(), "adopt "+short(n)) || strings.Contains(out.Text(), "--resume") {
+		t.Fatalf("%+v %v", out, err)
+	}
+}
+
+// A session working as it joins shows its stages, which is all that says where
+// it is, and no batch that wakes no one is promised a wake.
+func TestAnAdoptMidTurnShowsTheStages(t *testing.T) {
+	r := newRig(t, "none")
+	prog := &taking{prs: prs{}}
+	r.d.Progress = prog
+	c := r.w.Add("cut")
+	prog.prs[c.SID] = progress.Summary{Stages: stages(ran("consult", r.w.Clock.Now()))}
+	c.Busy("build it")
+	a, err := r.d.Adopt(short(c), drive.AdoptOptions{Label: "cut-turn"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := a.Text(); !strings.Contains(text, "- cut-turn: working at cut-turn@") || !strings.Contains(text, "cut-turn's transcript shows") ||
+		strings.Contains(text, "its wake comes") || !strings.Contains(text, "next: hear its turn end: drive --batch b1 wait cut-turn") {
+		t.Fatal(text)
+	}
+}
+
+// What drive tells a batch's driver to run about a session outside it is the
+// adopt: every other action on it refuses.
+func TestASessionOutsideTheBatchIsToldToJoinFirst(t *testing.T) {
+	r := newRig(t, "webhook")
+	c := r.w.Add("out")
+	c.Busy("clean up")
+	c.Ask("rm -rf node_modules/.vite")
+	rd, err := r.d.Read(short(c), drive.ReadPending, 0)
+	if err != nil || !strings.Contains(rd.Next, "adopt "+short(c)+" --as LABEL") || strings.Contains(rd.Next, "respond") {
+		t.Fatalf("%+v %v", rd, err)
+	}
+	e, err := r.d.Wait(short(c), time.Minute, 10*time.Minute)
+	if err != nil || !strings.Contains(e.Next, "adopt "+short(c)+" --as LABEL") || strings.Contains(e.Next, "respond") {
+		t.Fatalf("%+v %v", e, err)
+	}
+}
+
+// A send --as of a member is told to leave --as out, as an adopt would refuse it.
+func TestSendAsOfAMemberNamesNoAdopt(t *testing.T) {
+	r := newRig(t, "webhook")
+	adopted(t, r, "S1")
+	if err := r.d.JoinsByAdopt("S1", "S1"); !isRefused(err) || strings.Contains(err.Error(), "adopt S1") || !strings.Contains(err.Error(), "leave out --as") {
+		t.Fatalf("%v", err)
+	}
+	c := r.w.Add("two")
+	if err := r.d.JoinsByAdopt(short(c), "S2"); !isRefused(err) || !strings.Contains(err.Error(), "adopt "+short(c)+" --as S2") {
+		t.Fatalf("%v", err)
 	}
 }
 

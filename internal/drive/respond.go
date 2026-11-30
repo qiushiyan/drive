@@ -386,6 +386,9 @@ func (d *Driver) CloseGoneTo(label, asksTo string) (out *ClosedGone, err error) 
 		return nil, unsent(read, again)
 	}
 	out = &ClosedGone{Label: m.Label, Back: d.reopen(b, m, nil)}
+	if at, runs := d.runsIn(m.SID); runs && !m.Starting && at != m.Block {
+		out.Back = "bring it back under its label, where its conversation runs: " + d.run("adopt", rex.Short(at))
+	}
 	closedShell := false
 	switch front, ferr := d.Term.Foreground(m.Block); {
 	case errors.Is(ferr, rex.ErrNoBlock):

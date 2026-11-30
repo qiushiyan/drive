@@ -201,7 +201,11 @@ func (d *Driver) sessionNow(b *batch.Batch, members []*batch.Member, label strin
 	}
 	t := d.turnNow(o)
 	if !t.Over {
-		return Woken{Line: fmt.Sprintf("%s: working again at %s, its wake comes when that turn ends", label, o.View)}
+		line := fmt.Sprintf("%s: working at %s", label, o.View)
+		if b.Meta.Wakes() {
+			line += ", its wake comes when that turn ends"
+		}
+		return Woken{Line: line}
 	}
 	e := d.endingOf(o, t)
 	e.Asks, e.Waiting = openAsksOn(o.in, label), d.waiterLines(b, label)
@@ -388,17 +392,26 @@ func (w Woken) text(zone *time.Location, now time.Time) string {
 	if e.Screen != "" {
 		fmt.Fprintf(&b, "--- %s's screen (end) ---\n%s\n--- end of %s's screen ---\n", e.Label, e.Screen, e.Label)
 	}
-	if s := w.Summary; s != nil && s.Err != nil {
-		fmt.Fprintf(&b, "  what its transcript shows could not be read: %s\n", firstLine(s.Err.Error()))
-	} else if s != nil {
-		fmt.Fprintf(&b, "  %s's transcript shows, by claude-steps (a subagent's work and some commits go unseen):\n%s",
-			e.Label, indented(indented(strings.Join(transcriptLines(s.Summary, zone, now), "\n"))))
-	}
+	b.WriteString(w.transcript(e.Label, zone, now))
 	b.WriteString(indented(e.Waiting))
 	// Its step is the driver's to write, who knows the commands; the view it
 	// goes on stands a whole reply further up.
 	fmt.Fprintf(&b, "  next for %s: %s\n", e.Label, cmp.Or(e.Next, "decide its step from the above, on "+e.View.String()))
 	return b.String()
+}
+
+// transcript is what label's transcript shows beside what it says, "" when
+// it was not asked.
+func (w Woken) transcript(label string, zone *time.Location, now time.Time) string {
+	switch s := w.Summary; {
+	case s == nil:
+		return ""
+	case s.Err != nil:
+		return fmt.Sprintf("  what its transcript shows could not be read: %s\n", firstLine(s.Err.Error()))
+	default:
+		return fmt.Sprintf("  %s's transcript shows, by claude-steps (a subagent's work and some commits go unseen):\n%s",
+			label, indented(indented(strings.Join(transcriptLines(s.Summary, zone, now), "\n"))))
+	}
 }
 
 // indented is lines each set in by two spaces, "" for none.

@@ -74,7 +74,7 @@ func (d *Driver) Read(ref string, mode ReadMode, n int) (*Reading, error) {
 	if m := o.Member; m != nil {
 		r.Goal, r.Foreign = m.Goal, d.foreignOf(o)
 		if !m.Stand.Acts() {
-			r.Held = fmt.Sprintf("its owner has it since %s: %s", m.Stand.At.In(o.zone()).Format("01-02 15:04"), m.Stand.Why)
+			r.Held = ownerHas(m, o.zone())
 		}
 	}
 	r.Jobs = d.Host.Shells(o.Session.Status.PID)
@@ -134,6 +134,9 @@ func (d *Driver) readEnded(b *batch.Batch, m *batch.Member, goneBy error, mode R
 		return nil, fmt.Errorf("reading %s's transcript: %w", m.Label, err)
 	}
 	r := &Reading{Label: m.Label, SID: m.SID, Goal: m.Goal, State: state, Account: m.Account}
+	if state == Gone && !m.Stand.Acts() {
+		r.Held = ownerHas(m, b.Zone())
+	}
 	if state == Gone {
 		r.Next = d.goneNext(b, m, &f, goneBy)
 	}
@@ -555,7 +558,7 @@ func (d *Driver) wakeOf(b *batch.Batch, m *batch.Member, r Row, hearing batch.He
 	}
 	switch {
 	case m.Stand.Custody == batch.Yielded:
-		return Wake{kind: wakeYielded, Watch: "its owner has it since " + m.Stand.At.In(zone).Format("01-02 15:04") + ": " + m.Stand.Why}
+		return Wake{kind: wakeYielded, Watch: ownerHas(m, zone)}
 	case m.Stand.Custody == batch.Parked && free != "":
 		// It stays parked and wakes no one of itself: the hold's own line says
 		// what to send it, and the watchdog tells its driver once (freeHolds).

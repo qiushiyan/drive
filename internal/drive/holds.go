@@ -72,7 +72,7 @@ func (d *Driver) holdNext(b *batch.Batch, h heldBy, label, view, retry string, o
 		}
 	}
 	if h.kind == holdOwner {
-		return fmt.Sprintf("%s's owner has it, so no wake says when %s is done with; if their turns there are not what it was taken for, hand it back, saying why: %s; then send this again: %s",
+		return fmt.Sprintf("%s's owner has it, so no wake says when %s is done with; if what they are doing there is not the held work, hand it back, saying why: %s; then send this again: %s",
 			h.Session, h.Name, d.run("free", h.Name, text("…")), retry)
 	}
 	if h.kind == holdJob {
@@ -312,6 +312,7 @@ type Freed struct {
 	By    string    // the session it was freed from; "" when nothing held it
 	Since time.Time // when that session took it
 	Job   string    // the background job that kept it
+	Owner bool      // its owner has the session, and only its owner's turns kept it
 	// Unnamed says no step in the batch has named the hold, and Holds the
 	// ones its steps have: a mistyped name would otherwise read as free.
 	Unnamed bool
@@ -353,7 +354,7 @@ func (d *Driver) Free(name, reason string) (*Freed, error) {
 			holder = h.Session
 			return d.unfreed(b, members, h, again)
 		default:
-			out.By, out.Since = h.Session, h.Since
+			out.By, out.Since, out.Owner = h.Session, h.Since, h.kind == holdOwner
 			if h.job != nil {
 				out.Job = h.job.Command
 			}
