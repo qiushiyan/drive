@@ -49,8 +49,6 @@ Steps:
   as that line with the rest attached, so its prompt opens with the skill; one
   that runs only when typed is never queued.
   Text that starts with a dash goes after --, which ends the flags.
-  The first step a session gets in a batch carries the owner's notice: at the head
-  of its file, or attached after its line.
 
 Exit codes:
   0    success

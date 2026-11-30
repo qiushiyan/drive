@@ -64,7 +64,7 @@ func TestAnAskOvertakenByACloseOrAMergeIsJudgedAgain(t *testing.T) {
 	for label, n := range map[string]int{"S1": 7, "S2": 8} {
 		c := r.w.Add(label)
 		done(c, "x", "y")
-		if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "onboard"}, drive.SendOptions{Label: label}); err != nil {
+		if _, err := r.d.Send(r.joins(c, label), drive.Step{Line: "onboard"}, drive.SendOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		prog.steps[c.SID] = progress.Summary{Stages: stages(ran("build", r.w.Clock.Now())), PR: ref(n), PRs: []progress.PRRef{*ref(n)}}

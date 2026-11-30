@@ -137,8 +137,8 @@ func (m *Metrics) actions(evs []batch.Event, wakes bool) {
 	for _, e := range evs {
 		switch e.Kind {
 		case batch.KindSend:
-			if e.Mode == "notice" {
-				continue // the notice ahead of a typed first step
+			if batch.OldNotice(e) {
+				continue
 			}
 			m.Sends++
 			switch {
@@ -167,7 +167,7 @@ func (m *Metrics) actions(evs []batch.Event, wakes bool) {
 			if e.Action != "clear" { // clearing the input box starts no turn
 				unwatched[e.Session]++
 			}
-		case batch.KindPark, batch.KindClose:
+		case batch.KindPark, batch.KindYield, batch.KindClose:
 			unwatched[e.Session] = 0
 		case batch.KindRefused:
 			m.Refusals[refusalKind(e.Reason)]++
@@ -361,6 +361,10 @@ func refusalKind(reason string) string {
 	switch {
 	case strings.Contains(reason, "moved past view"):
 		return "stale view"
+	case strings.Contains(reason, "whose driver acts only on its own sessions"):
+		return "session outside the batch"
+	case strings.Contains(reason, "owner has it since"):
+		return "session its owner has"
 	case strings.Contains(reason, "another driver"):
 		return "concurrent driver"
 	case strings.Contains(reason, "your own drive run"):

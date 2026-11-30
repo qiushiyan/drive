@@ -1,7 +1,7 @@
 $ drive metrics
 exit 0
 --- stdout
-batch b1, 10-23 02:00 → 10-23 02:02 BST, 2 sessions
+batch b1, 10-23 02:00 → 10-23 02:02 BST, 3 sessions
 asks: 2 (1 answered, 1 open); took the recommendation 0, amended 1, delegated 0, moot 0; needed explaining 1
 owner wait: 0s in all, median answer 0s
 merged: 0
@@ -10,5 +10,5 @@ snippets: land-pr 1
 wakes: 0 posted for sessions and 0 for timers or the watchdog, 0 failed; 0 carried by another session's post
 what each session's wake drew before its next or the batch's end: 0 a step, a prompt answered, a park or a close; 0 a driver's run that left the session as it was; 0 no trace of a run
 turns left unwatched: 0 (a send or respond that no wake, park or close of its session followed)
-refused: already open 1, park with nothing to end it 1, stale view 1
+refused: already open 1, other 2, park with nothing to end it 1, session outside the batch 1, stale view 1
 --- stderr

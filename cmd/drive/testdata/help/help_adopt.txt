@@ -1,0 +1,43 @@
+Usage: drive adopt <session> [flags]
+
+Bring a session that runs to its driver: one outside the batch, one its owner had, or one whose tab was reopened by hand.
+
+Nothing is typed into the session, so adopt it as soon as the owner says,
+working or not: a running turn's end then wakes you like any other's.
+
+It prints every prompt a joining session was told, or what was typed in a
+returning one's window since your last step, then where it stands, as
+listen does. What the owner settled there stands.
+
+A session is its conversation: one that runs in another block now, as when
+its tab was reopened by hand, keeps its label, goal, asks and record, and
+takes no --as.
+
+Arguments:
+  <session>            A block, as status lists it; or the label of a session that went to its owner
+                       or moved to another block.
+
+Flags:
+      --as=LABEL       What a session that joins the batch is called: one word for its work, such as
+                       search.
+      --goal=TEXT      What it sets out to do, in plain terms for the owner: one short paragraph, at
+                       most 600 bytes.
+
+Inherited flags:
+  -h, --help           Show context-sensitive help.
+      --batch=NAME     Act in this batch, as drive prints its name, instead of the driver's current
+                       one. It may stand anywhere on the line.
+      --driver=NAME    Act in the batch this driver drives now; a chat driver's name is its
+                       webhook's. It may stand anywhere on the line.
+
+Examples:
+  drive adopt 450787 --as cut-turn --goal 'After someone cuts a running reply, the chat never shows something untrue.'
+  drive adopt cut-turn      # the owner gives it back, or its tab was reopened
+
+Exit codes:
+  0    success
+  1    refused: nothing was done; next: says what to run instead
+  2    invalid arguments; nothing was run
+  3    tried and did not end as asked; the message says what did happen
+  4    the session's login was rejected; next: relaunches it on another account, or says to tell the
+       owner

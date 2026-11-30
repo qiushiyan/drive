@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -207,25 +208,6 @@ func TestOwnRefusesASecondDriver(t *testing.T) {
 	again()
 }
 
-// A relaunch skips the notice only for a session that read it: one whose
-// notice never reached it gets it with the step it is relaunched with.
-func TestAResumedSessionHasReadTheNoticeOnlyIfItDid(t *testing.T) {
-	for _, tc := range []struct {
-		outcome string
-		resumed bool
-	}{{"arrived", true}, {"unknown", false}} {
-		evs := []Event{
-			{Kind: KindAdopt, Session: "T4", Block: "block:a-000001", SID: "s1"},
-			{Kind: KindSend, Session: "T4", Outcome: tc.outcome, Notice: true},
-			{Kind: KindClose, Session: "T4"},
-			{Kind: KindOpen, Session: "T4", Block: "block:a-000002", SID: "s1", Ref: "s1"},
-		}
-		if m := Find(Members(evs), "T4"); m.Resumed != tc.resumed {
-			t.Fatalf("notice %s: resumed %v", tc.outcome, m.Resumed)
-		}
-	}
-}
-
 // A goal belongs to its label: an open sets it once its block opens, a
 // failed open leaves the one the label had, and a reopen or relaunch without
 // a goal keeps it, whichever of an open's two records comes last.
@@ -342,5 +324,104 @@ func TestAWaiterIsDoneUnderTheLabelItJoinedAs(t *testing.T) {
 	// What it was refused goes with it under its label.
 	if w := Waiting(with(joined, Event{At: at(2), Kind: KindFailure, Session: "S1", Intent: "i1"})); len(w) != 1 || w[0].Path != "/tmp/merge.md" || !w[0].Since.Equal(at(0)) {
 		t.Errorf("the waiter keeps the step it was refused: %+v", w)
+	}
+}
+
+// Every custody says what it means for its readers: a new one without a row
+// in rules has no name, and would read as a session nobody drives.
+func TestEveryCustodyIsDeclared(t *testing.T) {
+	names := map[string]bool{}
+	for _, c := range Custodies() {
+		if c.String() == "" || names[c.String()] {
+			t.Errorf("custody %d has no name of its own: declare it in rules (internal/batch/custody.go)", c)
+		}
+		names[c.String()] = true
+		if c.Wakes() && !c.Acts() {
+			t.Errorf("a %s session wakes a driver that may not act on it", c)
+		}
+	}
+	if got := (Stand{}).Custody; got != Driven {
+		t.Fatalf("a session nothing is said of is its driver's, not %s", got)
+	}
+}
+
+// Who has a member, and where its conversation runs, as the log tells it: a
+// park and a yield replace each other, its driver bringing it back ends a
+// yield but not a park, and its conversation in another block keeps its record.
+func TestAMemberChangesHandsAndBlocks(t *testing.T) {
+	t0 := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	evs := []Event{
+		{At: at(0), Kind: KindOpen, Session: "S1", Block: "b1", SID: "s1", Dir: "/w", Model: "fable", Effort: "xhigh"},
+		{At: at(1), Kind: KindSend, Session: "S1", Outcome: SendArrived, Text: "go"},
+		{At: at(2), Kind: KindPark, Session: "S1", Reason: "waits for A1"},
+	}
+	stand := func(more ...Event) *Member { return Members(append(slices.Clone(evs), more...))[0] }
+	yield := Event{At: at(3), Kind: KindYield, Session: "S1", Reason: "asking it some questions"}
+	if m := stand(yield); m.Stand.Custody != Yielded || m.Stand.Why != "asking it some questions" || !m.Stand.At.Equal(at(3)) || m.Stand.Acts() || m.Stand.Wakes() {
+		t.Fatalf("a yield replaces a park: %+v", m.Stand)
+	}
+	back := Event{At: at(4), Kind: KindAdopt, Session: "S1", Block: "b1", SID: "s1"}
+	if m := stand(yield, back); m.Stand.Custody != Driven || !m.Shown.Equal(at(4)) || m.LastSend == nil {
+		t.Fatalf("taken back, it is its driver's: %+v", m)
+	}
+	moved := Event{At: at(5), Kind: KindAdopt, Session: "S1", Block: "b2", SID: "s1", Ref: "s1", Account: "other"}
+	m := stand(moved)
+	if len(Members(append(slices.Clone(evs), moved))) != 1 || m.Block != "b2" || m.Stand.Custody != Parked || m.LastSend == nil ||
+		m.Model != "fable" || m.Effort != "xhigh" || m.Dir != "/w" || m.Account != "other" {
+		t.Fatalf("its conversation in another block keeps its park, its record and how it was opened: %+v", m)
+	}
+	if m := stand(yield, moved); m.Stand.Custody != Driven {
+		t.Fatalf("brought back in another block, it is its driver's again: %+v", m.Stand)
+	}
+	if m := stand(yield, Event{At: at(6), Kind: KindOpen, Session: "S1", Block: "b3", SID: "s1", Ref: "s1"}); m.Stand.Custody != Driven {
+		t.Fatalf("as it is once an open brings its conversation back: %+v", m.Stand)
+	}
+}
+
+// A view its driver was shown as it adopted the session stands as a wake it
+// heard: nothing done about it is worth one more word, and no more.
+func TestAnAdoptionThatShowsATurnStandsAsAWakeHeard(t *testing.T) {
+	t0 := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	evs := []Event{
+		{At: at(0), Kind: KindOpen, Session: "S1", Block: "b1", SID: "s1"},
+		{At: at(1), Kind: KindWatch, Session: "S1", Block: "b1"},
+		{At: at(2), Kind: KindPosting, Session: "S1", Block: "b1", View: "S1@1", Why: "turn-ended"},
+		{At: at(2), Kind: KindWake, Session: "S1", Block: "b1", View: "S1@1", Inbox: true, Why: "turn-ended"},
+		{At: at(3), Kind: KindYield, Session: "S1", Reason: "mine"},
+		{At: at(9), Kind: KindAdopt, Session: "S1", Block: "b1", SID: "s1", View: "S1@2"},
+	}
+	m := Members(evs)[0]
+	if told, ok := m.Wake.ToldOf("S1@2"); !ok || !told.Heard || !told.Shown || told.Times != 1 {
+		t.Fatalf("%+v %v", told, ok)
+	}
+	if s, since := m.Wake.Standing(at(10)); s != WakeUnhandled || !since.Equal(at(9)) {
+		t.Fatalf("its driver owes it a decision since then: %v %v", s, since)
+	}
+	if n := len(Posts(evs)); n != 1 {
+		t.Fatalf("and it is no post: %d", n)
+	}
+	sent := append(slices.Clone(evs), Event{At: at(12), Kind: KindSend, Session: "S1", Outcome: SendArrived})
+	if s, _ := Members(sent)[0].Wake.Standing(at(13)); s != WakeActed {
+		t.Fatalf("a step after it is that decision: %v", s)
+	}
+}
+
+// Rows an older drive wrote still read: a session refused a hold by its block
+// waits under the label it then joined as, and a turn that only carried the
+// notice is no step.
+func TestAnOlderDrivesRowsStillRead(t *testing.T) {
+	t0 := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	evs := []Event{
+		{At: t0, Kind: KindRefused, Session: "aaa111", Hold: "release", Text: "merge"},
+		{At: t0, Kind: KindAdopt, Session: "S1", Block: "block:x-aaa111", SID: "s1"},
+		{At: t0, Kind: KindSendIntent, Session: "S1", Mode: "notice", Intent: "n", Text: "Read /n and do what it asks.", Notice: true},
+	}
+	if w := Waiting(evs); len(w) != 1 || w[0].Session != "S1" {
+		t.Fatalf("%+v", w)
+	}
+	if !OldNotice(evs[2]) || OldNotice(evs[0]) {
+		t.Fatal("the notice's turn is known by its mode")
 	}
 }

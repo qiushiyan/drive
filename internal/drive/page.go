@@ -408,6 +408,8 @@ func groupKind(title string) string {
 	switch title {
 	case GroupParked:
 		return "park"
+	case GroupOwner:
+		return "you"
 	case GroupWorking:
 		return "work"
 	case GroupUnread:
@@ -437,11 +439,13 @@ func healthOf(ov *Overview, now time.Time) []healthView {
 	if ov.Wakes {
 		wakes := healthView{Title: "Wakes", Value: "Not read"}
 		if ov.Live == "" {
-			var open, armed, parked, woken, unread int
+			var open, armed, parked, yours, woken, unread int
 			for _, c := range cards {
 				m, r := c.Member, c.Row
 				switch {
 				case m.Closed:
+				case m.Stand.Custody == batch.Yielded:
+					yours++
 				case m.Stand.Custody == batch.Parked:
 					parked++
 				case r == nil || r.Error != "":
@@ -478,6 +482,9 @@ func healthOf(ov *Overview, now time.Time) []healthView {
 			}
 			if parked > 0 {
 				sub = append(sub, fmt.Sprintf("%d parked, which arm none", parked))
+			}
+			if yours > 0 {
+				sub = append(sub, fmt.Sprintf("%d with you, which wake no one", yours))
 			}
 			if len(sub) == 0 && open > 0 {
 				sub = append(sub, "every open session")
@@ -580,9 +587,11 @@ func actedWords(e batch.Event) string {
 	case batch.KindOpen:
 		return e.Session + " opened"
 	case batch.KindAdopt:
-		return e.Session + " joined"
+		return e.Session + " brought in"
 	case batch.KindPark:
 		return e.Session + " parked"
+	case batch.KindYield:
+		return e.Session + " handed to you"
 	case batch.KindClose:
 		return e.Session + " closed"
 	case batch.KindWatch:
@@ -623,6 +632,8 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 	switch {
 	case m.Closed:
 		s.State, s.For = "Closed", at(m.ClosedAt)
+	case m.Stand.Custody == batch.Yielded:
+		s.State, s.For = "With you", at(m.Stand.At)
 	case read && r.State.onPrompt():
 		s.State, s.For = stateWords(r.State), "for "+ago(r.For)
 	case m.Stand.Custody == batch.Parked:
@@ -631,6 +642,10 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 		s.State, s.For = stateWords(r.State), "for "+ago(r.For)
 	default:
 		s.State = "Not read live"
+	}
+	if m.Stand.Custody == batch.Yielded && !m.Closed {
+		s.Why = m.Stand.Why
+		s.Facts = append(s.Facts, factView{Title: "With you", Text: "Yours since " + at(m.Stand.At) + ": its driver sends it nothing and hears none of its turns until you give it back."})
 	}
 	if m.Stand.Custody == batch.Parked && !m.Closed {
 		s.Why = m.Stand.Why
@@ -697,10 +712,12 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 		// that should have come and has not, or none at all.
 		told, _ := m.Wake.Told()
 		switch kind := r.Wake.kind; {
+		case kind == wakeUnhandled && told.Shown:
+			s.Facts = append(s.Facts, factView{Title: "Wake", Text: "The driver took it over " + at(told.At) + " and has done nothing since."})
 		case kind == wakeUnhandled:
 			s.Facts = append(s.Facts, factView{Title: "Wake", Text: "The driver was woken " + at(told.At) + " and has done nothing since.", Error: true})
 			s.Alerts = append(s.Alerts, "woken "+pageClock(told.At, now, ov.Zone)+", nothing done since")
-		case !ov.Wakes || kind == wakeParked:
+		case !ov.Wakes || kind == wakeParked || kind == wakeYielded:
 		case kind == wakeJobHeld:
 			s.Facts = append(s.Facts, factView{Title: "Wake", Text: "Armed: " + r.HoldWhy + ", so its driver hears when that turn ends, or " + at(r.HoldsUntil) + " at the latest."})
 		case kind == wakeArmed, kind == wakeStalled:
@@ -822,7 +839,10 @@ func entryOf(e batch.Event, asks map[string]*batch.Event, now time.Time, zone *t
 			v.Head, v.Text = "Reopened", "in a new block, resuming its conversation."
 		}
 	case batch.KindAdopt:
-		v.Kind, v.Head, v.Text = "done", "Joined the batch", "when the driver first sent to it."
+		v.Kind, v.Head, v.Text = "done", "With its driver", "which brought it in."
+		if e.Ref != "" {
+			v.Text = "which found its conversation in another block."
+		}
 	case batch.KindSend:
 		v.Head, v.Text = "Sent", sentWords(e)+delivered(e.Outcome)
 		if !batch.Delivered(e.Outcome) {
@@ -832,6 +852,8 @@ func entryOf(e batch.Event, asks map[string]*batch.Event, now time.Time, zone *t
 		v.Head, v.Text = "Answered its prompt:", respondWords(e.Action)
 	case batch.KindPark:
 		v.Kind, v.Head, v.Text = "park", "Parked:", e.Reason
+	case batch.KindYield:
+		v.Kind, v.Head, v.Text = "you", "Handed to you:", e.Reason
 	case batch.KindClose:
 		v.Kind, v.Head, v.Text = "done", "Closed", e.Note // a gone one's says so
 	case batch.KindAsk:

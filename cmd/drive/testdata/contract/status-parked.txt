@@ -2,11 +2,10 @@ $ drive status --quick
 exit 0
 --- stdout
 batch b1 · wakes: none · Rex session - · times Europe/London (BST, UTC+01:00)
-SESSION  WIN  BLOCK   STATE  FOR  INPUT  STAGE  PR  LAST SENT              WAKE                                         VIEW
-T1       1    a00001  done   2m   empty             snippet land-pr 02:00  parked until 10-24 09:00: design checkpoint  T1@fefb9f5c
-
-other Claude sessions in Rex:
-  2  a00002  working  <1m  T2
+SESSION  WIN  BLOCK   STATE    FOR  INPUT  STAGE  PR  LAST SENT              WAKE                                         VIEW
+T1       1    a00001  done     2m   empty             snippet land-pr 02:00  parked until 10-24 09:00: design checkpoint  T1@fefb9f5c
+T2       2    a00002  working  <1m  empty                                    none (adopted 02:02, acted on since)         T2@46abfde4
+no goal recorded for T2; the owner's page shows each session's goal: drive --batch b1 record goal T2 '…'
 grant G1 (02:02): merge this batch's PRs — "you can merge on my behalf" (02:08)
 open ask A2 for -, <1m: Release tonight? — unanswered: it waits
 --- stderr

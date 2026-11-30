@@ -1,0 +1,5 @@
+$ drive yield T1 asking it some questions before its consult
+exit 0
+--- stdout
+T1 is its owner's: nothing wakes you for it, and nothing reaches it through drive, until you take it back on their word: drive --batch night adopt T1
+--- stderr

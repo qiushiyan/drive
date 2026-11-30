@@ -134,6 +134,9 @@ type wakePlan struct {
 // its driver has heard of it.
 func (f wakeFacts) plan() wakePlan {
 	t, m := f.turn, f.member
+	if m != nil && !m.Stand.Acts() {
+		return wakePlan{covered: true} // its owner has it, so no turn of its is its driver's to hear
+	}
 	if !t.Over {
 		return wakePlan{}
 	}

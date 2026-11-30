@@ -1,0 +1,6 @@
+$ drive adopt a00001
+exit 1
+--- stdout
+--- stderr
+drive: error: a session that joins needs a label: one word for its work, such as search
+next: drive --batch b1 adopt a00001 --as LABEL --goal '…'

@@ -25,6 +25,7 @@ type action struct {
 	evs     []batch.Event // the batch's log as of that read
 	touched bool          // the action typed or pressed into the session
 	redrew  string        // what the input box showed until its screen was drawn again
+	prompts []string      // the prompts its typing put in the session, by id
 }
 
 // driverHere names the live session batch whose driver runs in block now,
@@ -41,20 +42,77 @@ func (d *Driver) driverHere(block string) *batch.Batch {
 	return d.driverBlock(block, s.ID)
 }
 
-// take owns block, which b calls label, for an action described by what,
-// unless another live batch drives it.
-func (d *Driver) take(b *batch.Batch, label, block, what string) (*action, error) {
+// purpose is what a command takes a session for, which decides the members
+// it may take. It has no zero value, so a new command says which it is.
+type purpose int
+
+const (
+	_       purpose = iota
+	toAct           // type into it, answer it, park it, close it or arm its wake: a member its driver has
+	toJoin          // bring it to its driver: adopt, whoever has it
+	toYield         // hand it to its owner
+	toEnd           // put on record that it ended, which its owner may have done while they had it
+)
+
+// admit owns block, which b calls label, for a command described by what,
+// when the command may take it for that purpose: no driver runs there, no
+// other live batch drives it, and a command that acts on it acts for the
+// driver that has it. It is the one place a command is let at a session, and
+// a refusal is returned unrecorded, since a watchdog's run is no driver's.
+func (d *Driver) admit(b *batch.Batch, label, block, what string, for_ purpose) (release func(), err error) {
+	if for_ == 0 {
+		return nil, fmt.Errorf("drive was not told what it takes %s for", label)
+	}
 	if in := d.driverHere(block); in != nil {
-		return nil, d.refuse(b, label, &Refused{Reason: fmt.Sprintf("block %s is the Claude Code session that drives batch %s, and drive types nothing into a driver", rex.Short(block), in.Meta.Name),
-			Next: "act on the sessions it drives instead: " + d.runIn(in.Meta.Name, "status")})
+		return nil, &Refused{Reason: fmt.Sprintf("block %s is the Claude Code session that drives batch %s, and drive types nothing into a driver", rex.Short(block), in.Meta.Name),
+			Next: "act on the sessions it drives instead: " + d.runIn(in.Meta.Name, "status")}
 	}
-	release, err := d.own(b, label, block, what)
+	if release, err = d.own(b, label, block, what); err != nil {
+		return nil, err
+	}
+	// Under the session's lock, so a driver bringing it into its batch, or
+	// handing it to its owner, meanwhile is seen.
+	if err = d.ownedHere(b, label, block); err == nil && for_ == toAct {
+		err = d.hasIt(b, label, block)
+	}
 	if err != nil {
-		return nil, d.refuse(b, label, err)
-	}
-	// Under the session's lock, so a driver bringing it into its batch meanwhile is seen.
-	if err := d.ownedHere(b, label, block); err != nil {
 		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+// hasIt refuses an action on a session the batch's driver does not have: one
+// outside the batch, or one its owner has. With no batch there is no one to
+// have it.
+func (d *Driver) hasIt(b *batch.Batch, label, block string) error {
+	if b == nil {
+		return nil
+	}
+	evs, err := b.Events()
+	if err != nil {
+		return err
+	}
+	members := batch.Members(evs)
+	m := batch.Find(members, label)
+	if m == nil {
+		m = memberOf(members, block)
+	}
+	switch {
+	case m == nil:
+		return &Refused{Reason: fmt.Sprintf("%s is not in batch %s, whose driver acts only on its own sessions", label, b.Meta.Name),
+			Next: "bring it in first, which types nothing into it: " + d.run("adopt", rex.Short(block), "--as", "LABEL", "--goal", "…")}
+	case !m.Closed && !m.Stand.Acts():
+		return &Refused{Reason: fmt.Sprintf("%s's owner has it since %s: %s", m.Label, m.Stand.At.In(b.Zone()).Format("01-02 15:04"), m.Stand.Why),
+			Next: "leave it to them; once they say you may go on, take it back, which prints what was said meanwhile: " + d.run("adopt", m.Label)}
+	}
+	return nil
+}
+
+// take is admit for an action that is a driver's, whose refusal goes on record.
+func (d *Driver) take(b *batch.Batch, label, block, what string, for_ purpose) (*action, error) {
+	release, err := d.admit(b, label, block, what, for_)
+	if err != nil {
 		return nil, d.refuse(b, label, err)
 	}
 	return &action{d: d, b: b, label: label, block: block, release: release}, nil
@@ -80,7 +138,7 @@ func (d *Driver) onView(b *batch.Batch, v turn.View, what func(label string) str
 	if err != nil {
 		return nil, unsent(err, again)
 	}
-	a, err := d.take(b, label, block, what(label))
+	a, err := d.take(b, label, block, what(label), toAct)
 	if err != nil {
 		return nil, err
 	}

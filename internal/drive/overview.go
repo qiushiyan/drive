@@ -54,12 +54,17 @@ const (
 	GroupPrompt  = "Waiting on a prompt"
 	GroupNext    = "Waiting for its next step"
 	GroupParked  = "Parked"
+	GroupOwner   = "With you"
 	GroupWorking = "Working"
 	GroupUnread  = "Not read live"
 	GroupClosed  = "Closed"
 )
 
-var groupOrder = []string{GroupPrompt, GroupNext, GroupParked, GroupWorking, GroupUnread, GroupClosed}
+var groupOrder = []string{GroupPrompt, GroupNext, GroupOwner, GroupParked, GroupWorking, GroupUnread, GroupClosed}
+
+// custodyGroups are the groups of the sessions that wait on something else
+// than their turn: every custody but its driver's has one.
+var custodyGroups = map[batch.Custody]string{batch.Parked: GroupParked, batch.Yielded: GroupOwner}
 
 // Card is one session of the batch.
 type Card struct {
@@ -227,7 +232,7 @@ func forOwner(e batch.Event) bool {
 		return e.SID != "" // the open that started its Claude Code, not the block opening
 	case batch.KindSend:
 		return e.Outcome != ""
-	case batch.KindAdopt, batch.KindRespond, batch.KindPark, batch.KindClose, batch.KindAsk, batch.KindAnswer, batch.KindRestate,
+	case batch.KindAdopt, batch.KindRespond, batch.KindPark, batch.KindYield, batch.KindClose, batch.KindAsk, batch.KindAnswer, batch.KindRestate,
 		batch.KindNote, batch.KindWake, batch.KindFailure, batch.KindGoal:
 		return true
 	}
@@ -259,18 +264,18 @@ func grouped(cards []Card) []Group {
 	return out
 }
 
-// groupOf is where a card stands. A park is the record's, so it holds
-// whether or not the session was read live.
+// groupOf is where a card stands. Who it waits on is the record's, so it
+// holds whether or not the session was read live.
 func groupOf(c Card) string {
 	r := c.Row
 	read := r != nil && r.Error == ""
 	switch {
 	case c.Member.Closed:
 		return GroupClosed
-	case read && r.State.onPrompt():
-		return GroupPrompt
-	case c.Member.Stand.Custody == batch.Parked:
-		return GroupParked
+	case c.Member.Stand.Acts() && read && r.State.onPrompt():
+		return GroupPrompt // its owner's own prompt is theirs to see
+	case custodyGroups[c.Member.Stand.Custody] != "":
+		return custodyGroups[c.Member.Stand.Custody]
 	case !read:
 		return GroupUnread
 	case r.State == Working:

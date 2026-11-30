@@ -1,0 +1,12 @@
+$ drive read T1
+exit 0
+--- stdout
+One would hold the lock through the drain.
+
+T1 is done on account acct@example.com (session sid-2)
+goal: Drain the pool in one step.
+typed in its window since your last step, not by drive: 02:03 "why two steps and not one?"
+its owner has it since 10-23 02:03: asking it some questions before its consult
+view: T1@00a70a24
+next: leave it to them; once they say you may go on: drive --batch night adopt T1
+--- stderr

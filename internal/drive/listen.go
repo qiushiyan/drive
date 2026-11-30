@@ -187,6 +187,9 @@ func (d *Driver) sessionNow(b *batch.Batch, members []*batch.Member, label strin
 	if m := batch.Find(members, label); m != nil && m.Closed {
 		return Woken{Line: label + ": closed since its wake"}
 	}
+	if m := batch.Find(members, label); m != nil && !m.Stand.Acts() {
+		return Woken{Line: fmt.Sprintf("%s: its owner has it since %s, so it needs nothing of you", label, m.Stand.At.In(b.Zone()).Format("15:04"))}
+	}
 	o, err := d.observe(b, members, label)
 	if err != nil {
 		why, next := explain(err)
@@ -284,17 +287,49 @@ func (t *Taken) Text() string {
 		fmt.Fprintf(&out, "Read %s and the skill beside it again first if they are no longer in your context.\n", t.Brief)
 	}
 	fmt.Fprintf(&out, "next: %s\n", t.Next)
-	// Its first line counts the rest, and names the parts to read it in when
-	// one command cannot show it all: a driver cuts what it reads with head or
-	// tail by habit, and plans its own way through what it is shown a preview
-	// of, past a question. The file it prints to is the only copy of what was
-	// said at these views.
-	body := out.String()
+	return counted(fmt.Sprintf("batch %s, taken %s", t.Batch, t.At.In(t.Zone).Format("15:04")), out.String())
+}
+
+// counted is body under a first line that counts it, and names the parts to
+// read it in when one command cannot show it all: a driver cuts what it reads
+// with head or tail by habit, and plans its own way through what it is shown
+// a preview of, past a question. What it prints to is the only copy of what
+// was said at the views it names.
+func counted(first, body string) string {
 	how := fmt.Sprintf("read all %d lines below", strings.Count(body, "\n"))
 	if parts := partsOf(body); len(parts) > 1 {
 		how += ", in these parts, as one command shows less: lines " + strings.Join(parts, ", ")
 	}
-	return fmt.Sprintf("batch %s, taken %s; %s:\n", t.Batch, t.At.In(t.Zone).Format("15:04"), how) + body
+	return first + "; " + how + ":\n" + body
+}
+
+// promptsText is prompts whole, each under when it came, between lines that
+// name them, so nothing in them reads as drive's own.
+func promptsText(name string, ps []turn.Prompt, zone *time.Location) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "--- %s ---\n", name)
+	for _, p := range ps {
+		queued := ""
+		if p.Queued {
+			queued = " (queued)"
+		}
+		fmt.Fprintf(&b, "[%s%s]\n%s\n", p.At.In(zone).Format("01-02 15:04"), queued, strings.TrimRight(promptText(p), "\n"))
+	}
+	b.WriteString("--- end ---\n")
+	return b.String()
+}
+
+// foreignLine is, on one line, what a session was told since the last step
+// drive sent it, not by drive; "" for nothing.
+func foreignLine(ps []turn.Prompt, zone *time.Location) string {
+	if len(ps) == 0 {
+		return ""
+	}
+	var said []string
+	for _, p := range ps {
+		said = append(said, fmt.Sprintf("%s %q", p.At.In(zone).Format("15:04"), clip(promptText(p), 200)))
+	}
+	return "typed in its window since your last step, not by drive: " + strings.Join(said, "; ") + "\n"
 }
 
 // partRoom is what one command shows of a listener's output: Claude Code shows
@@ -342,6 +377,9 @@ func (w Woken) text(zone *time.Location, now time.Time) string {
 		b.WriteString("  goal: " + w.Goal + "\n")
 	}
 	b.WriteString(indented(e.facts()))
+	if len(e.Foreign) > 0 {
+		b.WriteString(promptsText("typed in "+e.Label+"'s window since your last step, not by drive", e.Foreign, zone))
+	}
 	if reply := w.wrote(); reply != "" {
 		fmt.Fprintf(&b, "--- %s's reply, %d characters ---\n%s\n--- end of %s's reply ---\n", e.Label, utf8.RuneCountInString(reply), reply, e.Label)
 	} else if w.stands() {

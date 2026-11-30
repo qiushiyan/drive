@@ -1,0 +1,9 @@
+$ drive read T1
+exit 0
+--- stdout
+analysis: the pool drains in two steps
+
+T1 is done on account acct@example.com (session sid-2)
+goal: Drain the pool in one step.
+view: T1@46ab799f
+--- stderr

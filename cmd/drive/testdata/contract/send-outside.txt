@@ -1,0 +1,6 @@
+$ drive send a00001@e274d317 --snippet land-pr D3 waits for me.
+exit 1
+--- stdout
+--- stderr
+drive: error: a00001 is not in batch b1, whose driver acts only on its own sessions
+next: bring it in first, which types nothing into it: drive --batch b1 adopt a00001 --as LABEL --goal '…'

@@ -1,0 +1,24 @@
+$ drive adopt a00002 --as T2
+exit 0
+--- stdout
+adopted T2: block a00002, account acct@example.com, $ROOT/work; read all 19 lines below:
+--- what it was told ---
+[10-23 02:00]
+land it
+--- end ---
+- T2: blocked:permission at T2@46abfde4
+  pending Bash: pnpm install
+  prompt: Claude needs your permission to use Bash
+--- T2's screen (end) ---
+Do you want to proceed?
+❯ 1. Yes
+  2. No, and tell Claude what to do differently (esc)
+--- end of T2's screen ---
+  T2's transcript shows, by claude-steps (a subagent's work and some commits go unseen):
+    build   01:10 (52m ago)  requested: pasted implement-now, 4 commits since
+    review  01:40 (22m ago)  review-r1, 1 commit since, result back 01:50; asked after that: pasted strategic-review-brief at 01:55
+    verify  01:39 (23m ago)  requested: pasted verify, 1 commit since
+    no step under spec, docs
+    4 commits seen, the newest 01:52 (10m ago)
+  next for T2: see what it asks (drive --batch b1 read T2 --pending), then answer it: drive --batch b1 respond T2@46abfde4 approve, or drive --batch b1 respond T2@46abfde4 deny
+--- stderr

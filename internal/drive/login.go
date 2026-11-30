@@ -51,8 +51,14 @@ func (d *Driver) workedIn(m *batch.Member, f *turn.Frontier) string {
 // that brings it back. A block that no longer exists was closed by hand, as
 // a restart of Rex's server brings every block back with a shell in it.
 func (d *Driver) goneNext(b *batch.Batch, m *batch.Member, f *turn.Frontier, err error) string {
-	end, back := d.run("close", m.Label), d.reopen(b, m, f)
+	end := d.run("close", m.Label)
+	if block, runs := d.runsIn(m.SID); runs && !m.Starting && block != m.Block {
+		return fmt.Sprintf("its conversation runs in block %s now, as when its tab was reopened by hand; bring it back under its label, where it runs: %s", rex.Short(block), d.run("adopt", rex.Short(block)))
+	}
+	back := d.reopen(b, m, f)
 	switch {
+	case errors.Is(err, errOther):
+		return fmt.Sprintf("another conversation runs in its block, and its own runs nowhere; if its work is done, close it: %s; if not, %s; the one that runs there is a session of its own, which joins under another label once this one is closed or reopened", end, back)
 	case errors.Is(err, rex.ErrNoBlock):
 		return fmt.Sprintf("its block no longer exists; if it was closed to end the session, put that on record: %s; if not, %s", end, back)
 	case m.Starting:
@@ -219,7 +225,7 @@ func lastStep(b *batch.Batch, label string) Step {
 		evs, _ := b.Events()
 		for _, e := range slices.Backward(evs) {
 
-			if e.Kind != batch.KindSendIntent || e.Session != label || e.Mode == "notice" {
+			if e.Kind != batch.KindSendIntent || e.Session != label || batch.OldNotice(e) {
 				continue
 			}
 			if e.Path != "" && skill.Command(e.Text) != "" {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,10 +35,24 @@ func newContract(t *testing.T) *contract {
 	w := testkit.New(t)
 	w.Root = filepath.Join(home, "world")
 	w.Clock = testkit.NewClockAt(time.Date(2026, 10, 23, 1, 0, 0, 0, time.UTC))
-	write(t, filepath.Join(home, ".agents/skills/drive-session/NOTICE.md"), "I am away.\n")
 	write(t, filepath.Join(home, ".config/tabtype/config.toml"),
 		"[[snippets]]\nkey = \"land-pr\"\nexpand = \"Open the PR and see it through code review.\"\n")
 	return &contract{t: t, w: w, home: home, app: fake(w)}
+}
+
+// joins brings the session in a block into the batch under label, and is the
+// view it then stands at; flags go ahead of each command, such as --driver.
+func (c *contract) joins(cl *testkit.Claude, label string, flags ...string) string {
+	c.t.Helper()
+	run := func(args ...string) string {
+		code, out, errs := cli(c.app, append(slices.Clone(flags), args...)...)
+		if code != 0 {
+			c.t.Fatalf("%v: %s", args, errs)
+		}
+		return out
+	}
+	run("adopt", cl.Block[len(cl.Block)-6:], "--as", label)
+	return view(c.t, run("read", label))
 }
 
 // fixedHome is a home whose path is as long on every machine and every
@@ -136,7 +151,13 @@ func TestContracts(t *testing.T) {
 	v1 := view(t, c.run("read-block", "read", block(t1)))
 	c.run("send-without-view", "send", block(t1), "go")
 	c.run("send-two-steps", "send", v1, "go", "--file", filepath.Join(c.home, "nope.md"))
-	c.run("send-first-snippet", "send", v1, "--as", "T1", "--snippet", "land-pr", "D3 waits for me.")
+	c.run("send-outside", "send", v1, "--snippet", "land-pr", "D3 waits for me.")
+	c.run("send-as", "send", v1, "--as", "T1", "--snippet", "land-pr", "D3 waits for me.")
+	c.run("adopt-without-label", "adopt", block(t1))
+	c.run("adopt", "adopt", block(t1), "--as", "T1", "--goal", "Make the pool drain in one step.")
+	c.run("adopt-again", "adopt", "T1")
+	v1 = view(t, c.run("read-adopted", "read", "T1"))
+	c.run("send-first-snippet", "send", v1, "--snippet", "land-pr", "D3 waits for me.")
 	c.run("wait", "wait", "T1")
 	c.run("wait-json", "wait", "T1", "--json")
 	c.run("read-label", "read", "T1")
@@ -145,7 +166,8 @@ func TestContracts(t *testing.T) {
 	c.run("read-screen", "read", "T1", "--screen")
 	c.run("send-stale-view", "send", "T1@00000000", "go")
 
-	v2 := view(t, c.run("read-pending", "read", block(t2), "--pending"))
+	c.run("adopt-prompt", "adopt", block(t2), "--as", "T2")
+	v2 := view(t, c.run("read-pending", "read", "T2", "--pending"))
 	c.run("respond-unknown-action", "respond", v2, "yes")
 	c.run("respond-approve", "respond", v2, "approve")
 	c.run("status-no-goal", "status", "--quick")
@@ -218,8 +240,7 @@ func TestTheJSONIsDescribed(t *testing.T) {
 	t1.Busy("onboard")
 	t1.Done("analysis")
 	cli(c.app, "batch", "new", "b1", "--tz", "Europe/London")
-	_, out, _ := cli(c.app, "read", t1.Block[len(t1.Block)-6:])
-	cli(c.app, "send", view(t, out), "--as", "T1", "go")
+	cli(c.app, "send", c.joins(t1, "T1"), "go")
 	cli(c.app, "record", "ask", "T1", "--question", "q", "--recommendation", "r", "--if-unanswered", "u")
 	cli(c.app, "record", "grant", "--source", "s", "--scope", "x")
 	// An open on a model and at an effort level of its own records both.
@@ -279,13 +300,14 @@ func TestContractDrivers(t *testing.T) {
 
 	c.run("drivers-watch-due-all-none", "watch", "--due-all")
 	c.run("drivers-batch-new", "batch", "new", "2026-10-27", "--webhook", "session-driver", "--tz", "Europe/London")
-	v := view(t, c.run("drivers-read-block", "--driver", "session-driver", "read", on.Block[len(on.Block)-6:]))
-	c.run("drivers-send", "--driver", "session-driver", "send", v, "--as", "ON", "go on")
+	c.run("drivers-read-block", "--driver", "session-driver", "read", on.Block[len(on.Block)-6:])
+	c.run("drivers-send", "--driver", "session-driver", "send", c.joins(on, "ON", "--driver", "session-driver"), "go on")
 	c.run("drivers-batch-new-webhook-pending", "batch", "new", "itell-2026-10-28", "--webhook", "itell", "--tz", "Europe/London")
 	c.run("drivers-status-no-driver", "status", "--quick")
 	c.run("drivers-status-itell", "--driver", "itell", "status", "--quick")
-	v = view(t, c.run("drivers-read-other-drivers", "--driver", "itell", "read", on.Block[len(on.Block)-6:]))
-	c.run("drivers-send-other-drivers", "--driver", "itell", "send", v, "--as", "I1", "go on")
+	v := view(t, c.run("drivers-read-other-drivers", "--driver", "itell", "read", on.Block[len(on.Block)-6:]))
+	c.run("drivers-send-other-drivers", "--driver", "itell", "send", v, "go on")
+	c.run("drivers-adopt-other-drivers", "--driver", "itell", "adopt", on.Block[len(on.Block)-6:], "--as", "I1")
 	c.run("drivers-batch-other-driver", "--driver", "itell", "--batch", "2026-10-27", "log")
 	c.run("drivers-batch-list", "batch", "list")
 	c.run("drivers-batch-end", "batch", "end", "--driver", "itell")
@@ -312,8 +334,8 @@ func TestContractLoginRejected(t *testing.T) {
 		cl.Set("blocked", "auth", "Login expired · Please run /login")
 	}
 	c.run("login-batch-new", "batch", "new", "b4")
-	v := view(t, c.run("login-read", "read", t4.Block[len(t4.Block)-6:]))
-	c.run("login-send", "send", v, "go", "--as", "T4")
+	c.run("login-read", "read", t4.Block[len(t4.Block)-6:])
+	c.run("login-send", "send", c.joins(t4, "T4"), "go")
 	c.run("login-read-after", "read", "T4")
 }
 
@@ -335,10 +357,10 @@ func TestContractRexRestart(t *testing.T) {
 	as := func(args ...string) []string { return append([]string{"--driver", "session-driver"}, args...) }
 
 	c.run("restart-batch-new", "batch", "new", "2026-10-28", "--webhook", "session-driver", "--rex-session", "work", "--tz", "Europe/London")
-	cli(c.app, as("send", view(t, c.run("restart-read-s1", as("read", s1.Block[len(s1.Block)-6:])...)), "--as", "S1", "build it")...)
-	_, out, _ := cli(c.app, as("read", s2.Block[len(s2.Block)-6:])...)
-	cli(c.app, as("send", view(t, out), "--as", "S2", "write the design")...)
-	_, out, _ = cli(c.app, as("read", "S2")...)
+	c.run("restart-read-s1", as("read", s1.Block[len(s1.Block)-6:])...)
+	cli(c.app, as("send", c.joins(s1, "S1", "--driver", "session-driver"), "build it")...)
+	cli(c.app, as("send", c.joins(s2, "S2", "--driver", "session-driver"), "write the design")...)
+	_, out, _ := cli(c.app, as("read", "S2")...)
 	cli(c.app, as("record", "ask", "S2", "--question", "Take D2 as the design recommends?", "--if-unanswered", "S2 stays parked")...)
 	cli(c.app, as("park", view(t, out), "waits for the owner's call on D2")...)
 	c.run("restart-stop-all", "watch", "--stop-all")
@@ -390,9 +412,8 @@ func TestContractCloseCleanup(t *testing.T) {
 	s.Done("Merged.")
 	s.Write(map[string]any{"type": "attachment", "gitBranch": "pool-drain"})
 	cli(c.app, "batch", "new", "b5")
-	_, out, _ := cli(c.app, "read", s.Block[len(s.Block)-6:])
-	cli(c.app, "send", view(t, out), "--as", "C1", "recap")
-	_, out, _ = cli(c.app, "read", "C1")
+	cli(c.app, "send", c.joins(s, "C1"), "recap")
+	_, out, _ := cli(c.app, "read", "C1")
 	c.run("close-cleanup", "close", view(t, out), "--cleanup")
 }
 
@@ -409,8 +430,7 @@ func TestContractCloseAfterTheOwner(t *testing.T) {
 	}
 	cli(c.app, "batch", "new", "b6")
 	for _, s := range []*testkit.Claude{typed, closed} {
-		_, out, _ := cli(c.app, "read", s.Block[len(s.Block)-6:])
-		cli(c.app, "send", view(t, out), "--as", s.Label, "recap")
+		cli(c.app, "send", c.joins(s, s.Label), "recap")
 	}
 	typed.Edit(func(c *testkit.Claude) { c.Input = "h" })
 	_, out, _ := cli(c.app, "read", "C1")
@@ -435,14 +455,13 @@ func TestContractAsksOvertaken(t *testing.T) {
 	s.Busy("land it")
 	s.Done("Merged. The production repair waits for the owner.")
 	cli(c.app, "batch", "new", "b8")
-	_, out, _ := cli(c.app, "read", s.Block[len(s.Block)-6:])
-	cli(c.app, "send", view(t, out), "--as", "S1", "recap")
+	cli(c.app, "send", c.joins(s, "S1"), "recap")
 	cli(c.app, "record", "ask", "S1", "--question", "Finish the reply before web search?", "--recommendation", "yes", "--if-unanswered", "the merge waits")
 	c.run("record-ask-replaces", "record", "ask", "S1", "--question", "Stop the reply at once for web search?", "--recommendation", "yes", "--if-unanswered", "the merge waits", "--replaces", "A1")
 	c.run("record-ask-replaces-settled", "record", "ask", "S1", "--question", "Again?", "--if-unanswered", "it waits", "--replaces", "A1")
 	c.run("record-ask-replaces-unknown", "record", "ask", "S1", "--question", "Again?", "--if-unanswered", "it waits", "--replaces", "A7")
 	c.w.Clock.Sleep(time.Hour)
-	_, out, _ = cli(c.app, "read", "S1")
+	_, out, _ := cli(c.app, "read", "S1")
 	cli(c.app, "close", view(t, out))
 	c.run("status-ask-overtaken", "status", "--quick")
 	c.run("status-ask-overtaken-json", "status", "--quick", "--json")
@@ -464,9 +483,8 @@ func TestContractSnippetOfATypedOnlyCommand(t *testing.T) {
 	s.Skill("pl-loopy-handoff-distill", true)
 	write(t, filepath.Join(s.Cwd, ".tabtype.local.toml"), "[[snippets]]\nkey = \"closeout\"\nexpand = \"/pl-loopy-handoff-distill merged and deployed\"\n")
 	cli(c.app, "batch", "new", "b7")
-	_, out, _ := cli(c.app, "read", s.Block[len(s.Block)-6:])
-	cli(c.app, "send", view(t, out), "--as", "S1", "recap")
-	_, out, _ = cli(c.app, "read", "S1")
+	cli(c.app, "send", c.joins(s, "S1"), "recap")
+	_, out, _ := cli(c.app, "read", "S1")
 	c.run("send-snippet-typed-only", "send", view(t, out), "--snippet", "closeout", "--hold", "planlab-main", "The merged record has no marker for its owed read: add one in a docs pull request.")
 }
 
@@ -495,8 +513,8 @@ func TestContractFree(t *testing.T) {
 	}
 
 	cli(c.app, "batch", "new", "2026-11-09", "--webhook", "session-driver", "--tz", "Europe/London")
-	cli(c.app, as("send", read(s2.Block[len(s2.Block)-6:]), "--as", "S2", "--hold", "release", "release, then start the eval")...)
-	cli(c.app, as("send", read(s1.Block[len(s1.Block)-6:]), "--as", "S1", "fold the review's findings")...)
+	cli(c.app, as("send", c.joins(s2, "S2", "--driver", "session-driver"), "--hold", "release", "release, then start the eval")...)
+	cli(c.app, as("send", c.joins(s1, "S1", "--driver", "session-driver"), "fold the review's findings")...)
 	c.run("free-send-refused", as("send", read("S1"), "--hold", "release", "merge when ready")...)
 	cli(c.app, as("park", read("S1"), "waits for release, held by S2")...)
 	c.run("free", as("free", "release", "S2 released; the job it left is its eval, which releases nothing")...)
@@ -520,8 +538,7 @@ func TestAReadIsHeardAndTheWatchdogIsNot(t *testing.T) {
 			on.Busy("onboard")
 			on.Done("analysis")
 			cli(c.app, "batch", "new", "b6", "--webhook", "session-driver")
-			_, out, _ := cli(c.app, "--driver", "session-driver", "read", on.Block[len(on.Block)-6:])
-			cli(c.app, "--driver", "session-driver", "send", view(t, out), "--as", "ON", "go")
+			cli(c.app, "--driver", "session-driver", "send", c.joins(on, "ON", "--driver", "session-driver"), "go")
 			c.w.Clock.Sleep(2 * time.Minute)
 			base := seenIn(t, c)
 			if code, _, errs := cli(c.app, append([]string{"--driver", "session-driver"}, args...)...); code != 0 {
@@ -570,8 +587,10 @@ func TestContractSessionDriver(t *testing.T) {
 
 	c.run("session-status-driving-nothing", "status", "--quick")
 	c.run("session-batch-new", "batch", "new", "night", "--tz", "Europe/London")
-	v := view(t, c.run("session-read-block", "read", t1.Block[len(t1.Block)-6:]))
-	c.run("session-send", "send", v, "--as", "T1", "go on")
+	c.run("session-read-block", "read", t1.Block[len(t1.Block)-6:])
+	c.run("session-adopt", "adopt", t1.Block[len(t1.Block)-6:], "--as", "T1", "--goal", "Drain the pool in one step.")
+	v := view(t, c.run("session-read-adopted", "read", "T1"))
+	c.run("session-send", "send", v, "go on")
 	c.run("session-timer", "timer", "1", "veto")
 	c.run("session-ring", "--batch", "night", "ring", "1", "--", "veto")
 	c.run("session-notify", "--batch", "night", "notify", "T1")
@@ -579,5 +598,16 @@ func TestContractSessionDriver(t *testing.T) {
 	c.run("session-status-stage", "status")
 	c.run("session-status-stage-json", "status", "--json")
 	c.run("session-listen", "listen")
+	c.run("session-yield", "yield", "T1", "asking it some questions before its consult")
+	c.run("session-yield-again", "yield", "T1", "still")
+	t1.Busy("why two steps and not one?")
+	t1.Done("One would hold the lock through the drain.")
+	c.run("session-read-yielded", "read", "T1")
+	c.run("session-read-yielded-json", "read", "T1", "--json")
+	c.run("session-send-yielded", "send", view(t, c.run("session-read-yielded-view", "read", "T1")), "consult-design")
+	c.run("session-status-yielded", "status", "--quick")
+	c.run("session-adopt-back", "adopt", "T1")
+	t1.Busy("ok, two steps")
+	t1.Done("Two it is.")
 	c.run("session-log", "log")
 }

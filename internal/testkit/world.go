@@ -100,6 +100,7 @@ type Claude struct {
 	Updated time.Time
 	Running bool
 	Rex     string // the Rex session its block is in
+	Tab     string // the name its tab has
 	Model   string // the model its launch line named; "" is the owner's default
 	Effort  string // the effort level its launch line named; "" is the owner's settings
 	Front   string // the program in front of the block's shell, when Claude Code is not
@@ -695,7 +696,7 @@ func (w *World) Blocks(session string) ([]rex.Block, error) {
 	var out []rex.Block
 	for i, id := range w.order {
 		if c, ok := w.blocks[id]; ok {
-			out = append(out, rex.Block{ID: id, Label: c.Label, Window: fmt.Sprint(i + 1), Session: c.Rex})
+			out = append(out, rex.Block{ID: id, Label: c.Label, Window: fmt.Sprint(i + 1), Tab: c.Tab, Session: c.Rex})
 		}
 	}
 	return out, nil

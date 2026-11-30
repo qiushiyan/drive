@@ -45,13 +45,14 @@ func TestASessionAnotherDriverDrivesIsTheirs(t *testing.T) {
 	typed, _ := on.Seen()
 	for what, act := range map[string]func() error{
 		"send": func() error {
-			_, err := r.d.Send(v, drive.Step{Line: "go"}, drive.SendOptions{Label: "I1"})
+			_, err := r.d.Send(v, drive.Step{Line: "go"}, drive.SendOptions{})
 			return err
 		},
 		"respond": func() error { _, err := r.d.Respond(v, "interrupt"); return err },
 		"park":    func() error { return r.d.Park(v, "waits", r.later()) },
 		"close":   func() error { return r.d.Close(v) },
 		"watch":   func() error { _, err := r.d.Watch(block); return err },
+		"adopt":   func() error { _, err := r.d.Adopt(block, drive.AdoptOptions{Label: "I1"}); return err },
 	} {
 		if err := act(); !isRefused(err) || !strings.Contains(err.Error(), "only that driver acts on it") {
 			t.Errorf("%s on another driver's session is refused: %v", what, err)
@@ -65,11 +66,11 @@ func TestASessionAnotherDriverDrivesIsTheirs(t *testing.T) {
 	}
 
 	newDriverBatch(t, r, "2026-10-28", "session-driver")
-	if _, err := r.d.Send(r.view(block), drive.Step{Line: "go on"}, drive.SendOptions{Label: "ON"}); err != nil {
+	if _, err := r.d.Adopt(block, drive.AdoptOptions{Label: "ON"}); err != nil {
 		t.Fatalf("its driver brings it into its next batch, the last one no longer live: %v", err)
 	}
 	r.d.DriverName = "itell"
-	if _, err := r.d.Send(r.view(block), drive.Step{Line: "go"}, drive.SendOptions{Label: "I1"}); !isRefused(err) ||
+	if _, err := r.d.Adopt(block, drive.AdoptOptions{Label: "I1"}); !isRefused(err) ||
 		!strings.Contains(err.Error(), "batch 2026-10-28") {
 		t.Fatalf("and it is that batch's now: %v", err)
 	}

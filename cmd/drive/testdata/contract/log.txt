@@ -2,11 +2,16 @@ $ drive log
 exit 0
 --- stdout
 02:00  batch                 started
+02:00  refused      a00001   a00001 is not in batch b1, whose driver acts only on its own sessions
+02:00  refused      a00001   a session that joins needs a label: one word for its work, such as search
 02:00  adopt        T1       block a00001, account acct@example.com, $ROOT/work
+02:00  goal         T1       Make the pool drain in one step.
+02:00  refused      T1       T1 is already in batch b1, and its driver has it
 02:00  send-intent  T1       @$HOME/state/batches/b1/sends/T1-1.md
-02:00  send         T1       arrived: snippet land-pr (the notice first)
+02:00  send         T1       arrived: snippet land-pr
 02:02  refused      T1       T1 has moved past view T1@00000000: it has received another prompt since: the land-pr snippet drive sent at 02:00
-02:02  respond      a00002   approve Bash: pnpm install → working
+02:02  adopt        T2       block a00002, account acct@example.com, $ROOT/work
+02:02  respond      T2       approve Bash: pnpm install → working
 02:02  goal         T1       Make the pool drain in one step, so a release never waits on it.
 02:02  grant                 G1 merge this batch's PRs — "you can merge on my behalf" (02:08)
 02:02  ask          T1       A1 Take the lab host down? (recommends: yes, after the read; unanswered: it keeps running)
@@ -20,7 +25,7 @@ exit 0
 02:02  open         J1       block a00003, account , $ROOT/work
 02:02  open         J1       block a00003, account acct@example.com, $ROOT/work
 02:02  send-intent  J1       Review the spec in docs/spec.md
-02:02  send         J1       arrived: Review the spec in docs/spec.md (the notice attached)
+02:02  send         J1       arrived: Review the spec in docs/spec.md
 02:02  refused      J1       J1 is already open as block a00003 (since 02:02)
 02:02  close        T1       
 02:02  cleanup      T1       branch pool-drain: removed

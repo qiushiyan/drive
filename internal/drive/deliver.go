@@ -109,7 +109,16 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 		if p == nil || p.ID == before {
 			continue
 		}
-		switch received(line, *p) {
+		got := received(line, *p)
+		if got == batch.SendArrived || got == batch.SendGarbled || got == batch.SendOther && strings.Contains(p.Text, want) {
+			// The row the line became. A queued one's row comes later, and
+			// what came in the line's place may be its owner's words.
+			a.prompts = append(a.prompts, p.ID)
+			if p.First != "" {
+				a.prompts = append(a.prompts, p.First)
+			}
+		}
+		switch got {
 		case "":
 			continue
 		case batch.SendArrived:
@@ -205,27 +214,4 @@ func (d *Driver) checkAnswer(o *Observation, at time.Time) error {
 		}
 	}
 	return nil
-}
-
-// awaitTurn waits for the turn the notice started to end.
-// queue is the send that queues the step behind that turn, built when the
-// wait gives up.
-func (d *Driver) awaitTurn(o *Observation, limit time.Duration, queue func() string) error {
-	end := d.now().Add(limit)
-	for d.now().Before(end) {
-		d.sleep(d.poll())
-		s, err := session.Locate(d.Term, d.Host, o.Session.Block)
-		if err != nil {
-			return &Failed{What: fmt.Sprintf("%s's session went away while it read the notice", o.Label)}
-		}
-		f, err := s.Frontier()
-		if err != nil {
-			continue
-		}
-		if d.turnOf(s, f, time.Time{}).Over {
-			return nil
-		}
-	}
-	return &Failed{What: fmt.Sprintf("%s did not finish reading the notice within %s", o.Label, limit),
-		Next: "it takes the step once that turn ends if the step is queued behind it: " + queue()}
 }

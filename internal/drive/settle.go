@@ -40,10 +40,13 @@ func (d *Driver) settle(b *batch.Batch, label, block string) error {
 	}
 	for _, p := range orphans {
 		e := batch.Event{At: d.now(), Session: label, Intent: p.Intent, Hold: p.Hold, View: p.View, Key: p.Key,
-			Text: p.Text, Path: p.Path, Mode: p.Mode, Notice: p.Notice}
-		switch outcome, instead := arrival(f, p); {
+			Text: p.Text, Path: p.Path, Mode: p.Mode}
+		switch outcome, instead, id := arrival(f, p); {
 		case outcome != "":
 			e.Kind, e.Outcome, e.Note = batch.KindSend, outcome, "settled: its driver ended before confirming it"
+			if outcome != batch.SendQueued {
+				e.Prompts = []string{id} // a queued one's row comes later
+			}
 		case instead != "":
 			e.Kind, e.Reason = batch.KindFailure, fmt.Sprintf("settled: its driver ended before the step reached the session, which received %q instead", clip(instead, 120))
 		default:
@@ -58,9 +61,9 @@ func (d *Driver) settle(b *batch.Batch, label, block string) error {
 
 // arrival looks for an intent's line among the prompts the session received
 // since the intent was recorded: arrived, queued, or garbled when one is the
-// line; else the newest prompt that came instead, such as the owner's own
-// words.
-func arrival(f turn.Frontier, intent batch.Event) (outcome, instead string) {
+// line, and that prompt's id; else the newest prompt that came instead, such
+// as the owner's own words.
+func arrival(f turn.Frontier, intent batch.Event) (outcome, instead, id string) {
 	ps := f.Prompts
 	if f.Queued != nil {
 		ps = append(append([]turn.Prompt{}, ps...), *f.Queued)
@@ -74,10 +77,10 @@ func arrival(f turn.Frontier, intent batch.Event) (outcome, instead string) {
 		case batch.SendOther:
 			instead = strings.TrimSpace(p.Text)
 		default:
-			return got, ""
+			return got, "", p.ID
 		}
 	}
-	return "", instead
+	return "", instead, ""
 }
 
 // settleOpen gives an outcome to the opens of label an earlier driver
@@ -97,7 +100,7 @@ func (d *Driver) settleOpen(b *batch.Batch, evs []batch.Event, label string) err
 					continue
 				}
 				// Another driver's batch may have opened a block under the same label.
-				if other, err := d.drivenElsewhere(b, bl.ID); err != nil || other != nil {
+				if other, err := d.drivenElsewhere(b, bl.ID, ""); err != nil || other != nil {
 					continue
 				}
 				ev = batch.Event{At: d.now(), Kind: batch.KindOpen, Session: label, Intent: e.Intent, Block: bl.ID, Dir: e.Dir,

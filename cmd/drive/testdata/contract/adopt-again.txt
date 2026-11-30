@@ -1,0 +1,6 @@
+$ drive adopt T1
+exit 1
+--- stdout
+--- stderr
+drive: error: T1 is already in batch b1, and its driver has it
+next: read it: drive --batch b1 read T1

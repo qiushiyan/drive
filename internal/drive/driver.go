@@ -409,11 +409,12 @@ func (e *elsewhere) String() string {
 	return fmt.Sprintf("%s in batch %s, %s", e.label, e.in.Meta.Name, strings.TrimSuffix(driverWords(batch.DriverOf(e.in.Meta)), "'s"))
 }
 
-// drivenElsewhere names the live batch other than b that drives block, nil
-// when none does. A session belongs to the live batch that brought it in
-// last, so a driver that carries a session over into its next batch keeps
-// it; the per-block lock only keeps two drivers from acting on it at once.
-func (d *Driver) drivenElsewhere(b *batch.Batch, block string) (*elsewhere, error) {
+// drivenElsewhere names the live batch other than b that drives block, or
+// the conversation sid when it is known, nil when none does. A session
+// belongs to the live batch that brought it in last, so a driver that carries
+// a session over into its next batch keeps it; the per-block lock only keeps
+// two drivers from acting on it at once.
+func (d *Driver) drivenElsewhere(b *batch.Batch, block, sid string) (*elsewhere, error) {
 	live, err := d.Store.Live()
 	if err != nil {
 		return nil, err
@@ -424,7 +425,12 @@ func (d *Driver) drivenElsewhere(b *batch.Batch, block string) (*elsewhere, erro
 		if err != nil {
 			return nil, err
 		}
-		if m := memberOf(batch.Members(evs), block); m != nil && !m.Closed {
+		members := batch.Members(evs)
+		m := memberOf(members, block)
+		if m == nil || m.Closed {
+			m = conversation(members, sid)
+		}
+		if m != nil && !m.Closed {
 			since = m.Joined
 		}
 	}
@@ -436,8 +442,11 @@ func (d *Driver) drivenElsewhere(b *batch.Batch, block string) (*elsewhere, erro
 		if err != nil {
 			return nil, err
 		}
-		if m := memberOf(batch.Members(evs), block); m != nil && !m.Closed && !m.Joined.Before(since) {
-			return &elsewhere{in: o, label: m.Label}, nil
+		members := batch.Members(evs)
+		for _, m := range []*batch.Member{memberOf(members, block), conversation(members, sid)} {
+			if m != nil && !m.Closed && !m.Joined.Before(since) {
+				return &elsewhere{in: o, label: m.Label}, nil
+			}
 		}
 	}
 	return nil, nil
@@ -453,12 +462,61 @@ func memberOf(members []*batch.Member, block string) *batch.Member {
 	return nil
 }
 
+// conversation is the member whose conversation is sid: the open one, else
+// the last to close, nil when no member's is.
+func conversation(members []*batch.Member, sid string) *batch.Member {
+	var out *batch.Member
+	for _, m := range members {
+		if sid == "" || m.SID != sid {
+			continue
+		}
+		if !m.Closed {
+			return m
+		}
+		if out == nil || m.ClosedAt.After(out.ClosedAt) {
+			out = m
+		}
+	}
+	return out
+}
+
+// errOther is a member's block that runs another conversation than the
+// member's own, such as one started in its tab since: its own session is gone
+// from there, and nothing said of it holds for the one that runs.
+var errOther = fmt.Errorf("another conversation runs in its block: %w", session.ErrNoClaude)
+
+// runsIn is the block a conversation runs in now, in any Rex session.
+func (d *Driver) runsIn(sid string) (block string, runs bool) {
+	if sid == "" {
+		return "", false
+	}
+	blocks, err := d.Term.Blocks("")
+	if err != nil {
+		return "", false
+	}
+	for _, bl := range blocks {
+		if s, err := session.Locate(d.Term, d.Host, bl.ID); err == nil && s.ID == sid {
+			return bl.ID, true
+		}
+	}
+	return "", false
+}
+
+// adoptCommand is the adopt that brings the conversation sid, which runs in
+// block, to its driver: under the label it has in the batch, else under label.
+func (d *Driver) adoptCommand(members []*batch.Member, sid, block, label string) string {
+	if conversation(members, sid) != nil {
+		return d.run("adopt", rex.Short(block))
+	}
+	return d.run("adopt", rex.Short(block), "--as", label, "--goal", "…")
+}
+
 // ownedHere refuses an action of b's on a session another live batch drives.
 func (d *Driver) ownedHere(b *batch.Batch, label, block string) error {
 	if b == nil {
 		return nil
 	}
-	e, err := d.drivenElsewhere(b, block)
+	e, err := d.drivenElsewhere(b, block, "")
 	if err != nil || e == nil {
 		return err
 	}
@@ -490,6 +548,10 @@ func (d *Driver) observeBlock(b *batch.Batch, members []*batch.Member, label, bl
 	case err != nil:
 		return nil, &Refused{Reason: fmt.Sprintf("%s (block %s) cannot be read: %v", o.Label, rex.Short(block), err),
 			Next: "the block may be gone; " + d.run("status") + " lists what is running", cause: err}
+	}
+	if m := o.Member; m != nil && !m.Starting && m.SID != "" && s.ID != "" && s.ID != m.SID {
+		return nil, &Refused{Reason: fmt.Sprintf("%s's block %s runs another conversation (%s) than %s's own (%s)", o.Label, rex.Short(block), s.ID, o.Label, m.SID),
+			Next: d.goneNext(b, m, nil, errOther), cause: errOther}
 	}
 	o.Session = s
 	if o.Frontier, err = s.Frontier(); err != nil {
@@ -595,8 +657,6 @@ func sentStep(evs []batch.Event, label string, p turn.Prompt, zone *time.Locatio
 		switch {
 		case e.Key != "":
 			what = "the " + e.Key + " snippet"
-		case e.Mode == "notice":
-			what = "the notice"
 		case e.Mode == "file":
 			what = "the file step"
 		}

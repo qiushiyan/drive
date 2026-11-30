@@ -55,6 +55,7 @@ type Post struct {
 	Acted time.Time
 
 	lost         bool // it is over with no result on record
+	shown        bool // no post: its driver was shown the session as it adopted it
 	recorded     bool // its posting is on record
 	began, ended int  // the positions of its two events, counted from 1; ended is 0 while it has none
 }
@@ -192,6 +193,9 @@ type Told struct {
 	// Heard says a driver left a trace after its post began, with no post
 	// about the session begun since.
 	Heard bool
+	// Shown says no wake carried it: its driver was shown the session as it
+	// adopted it, which stands as a wake it heard.
+	Shown bool
 }
 
 // Armed is when a watch was last armed for it; zero when none was.
@@ -203,7 +207,7 @@ func (w *WakeRecord) Told() (t Told, ok bool) {
 		return Told{}, false
 	}
 	p := w.told
-	return Told{At: p.Ended, View: p.View, Times: w.times, Acked: w.acked, Jobs: p.Jobs, Heard: w.last == p && !p.Heard.IsZero()}, true
+	return Told{At: p.Ended, View: p.View, Times: w.times, Acked: w.acked, Jobs: p.Jobs, Heard: w.last == p && !p.Heard.IsZero(), Shown: p.shown}, true
 }
 
 // ToldOf is Told when that wake carried view.

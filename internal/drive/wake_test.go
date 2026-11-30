@@ -354,7 +354,7 @@ func TestABatchWakesItsOwnDriver(t *testing.T) {
 	c := r.w.Add("T1")
 	done(c, "onboard", "analysis")
 	var f *drive.Failed
-	if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "go"}, drive.SendOptions{Label: "T1"}); !errors.As(err, &f) ||
+	if _, err := r.d.Send(r.joins(c, "T1"), drive.Step{Line: "go"}, drive.SendOptions{}); !errors.As(err, &f) ||
 		!strings.Contains(f.What, "wake did not start") || !strings.Contains(f.Next, filepath.Join("webhooks", "drive-test")) {
 		t.Fatalf("the step goes, and its wake fails saying where the URL goes: %v", err)
 	}

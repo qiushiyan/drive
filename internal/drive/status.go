@@ -44,7 +44,12 @@ type Reading struct {
 	// DrivenBy is, for a session outside the batch, the live batch of
 	// another driver's that drives it, which alone acts on it.
 	DrivenBy string
-	now      time.Time
+	// Foreign is what it was told since the last step drive sent it, not by drive.
+	Foreign []turn.Prompt
+	// Held is, for a session its owner has, since when and why.
+	Held string
+	now  time.Time
+	zone *time.Location
 }
 
 // Read reads a session and returns the view to act on.
@@ -65,17 +70,23 @@ func (d *Driver) Read(ref string, mode ReadMode, n int) (*Reading, error) {
 		return nil, err
 	}
 	d.noteLimit(o.in, o) // a driver that reads a limit and relaunches leaves no watch to find it
-	r := &Reading{Label: o.Label, SID: o.Session.ID, State: o.State(), Account: o.Session.Account, Input: o.Input, Typed: o.Typed, View: o.View, now: d.now()}
-	if o.Member != nil {
-		r.Goal = o.Member.Goal
+	r := &Reading{Label: o.Label, SID: o.Session.ID, State: o.State(), Account: o.Session.Account, Input: o.Input, Typed: o.Typed, View: o.View, now: d.now(), zone: o.zone()}
+	if m := o.Member; m != nil {
+		r.Goal, r.Foreign = m.Goal, d.foreignOf(o)
+		if !m.Stand.Acts() {
+			r.Held = fmt.Sprintf("its owner has it since %s: %s", m.Stand.At.In(o.zone()).Format("01-02 15:04"), m.Stand.Why)
+		}
 	}
 	r.Jobs = d.Host.Shells(o.Session.Status.PID)
 	if o.Member == nil {
-		if e, err := d.drivenElsewhere(b, o.Session.Block); err == nil && e != nil {
+		if e, err := d.drivenElsewhere(b, o.Session.Block, o.Session.ID); err == nil && e != nil {
 			r.DrivenBy = e.String()
 		}
 	}
-	if r.DrivenBy == "" {
+	switch {
+	case r.Held != "":
+		r.Next = "leave it to them; once they say you may go on: " + d.run("adopt", o.Label)
+	case r.DrivenBy == "":
 		r.Next = d.nextFor(o, r.State, r.Jobs)
 	}
 	if mode == ReadScreen {
@@ -196,6 +207,9 @@ type Row struct {
 	View     turn.View
 	Member   bool
 	Name     string          // the block's Rex label, for sessions outside the batch
+	Tab      string          // the name its tab has in Rex, for sessions outside the batch
+	Rex      string          // the Rex session it is in, for one outside the batch's
+	Dir      string          // where it works, for a session read live
 	DrivenBy string          // for a session outside the batch, the live batch that drives it: its label there, the batch and its driver
 	Goal     string          // what a member sets out to do, as recorded
 	Error    string          // what kept the row from being read
@@ -212,6 +226,7 @@ type wakeKind int
 const (
 	wakeNever     wakeKind = iota // no watch was ever armed for it
 	wakeParked                    // parked: it wakes no one until its next step
+	wakeYielded                   // its owner has it: it wakes no one until its driver takes it back
 	wakeArmed                     // its watch runs, and posts when its turn ends
 	wakeJobHeld                   // its watch runs, and a job holds its post
 	wakeStalled                   // its watch runs, and waits for a driver that is not answering
@@ -304,18 +319,15 @@ func (d *Driver) Status(withProgress bool) (*Status, error) {
 		return nil, err
 	}
 	out := &Status{Zone: zoneOf(b)}
-	session := ""
 	if b != nil {
-		out.Batch, out.Dir, session = &b.Meta, b.Dir, b.Meta.RexSession
+		out.Batch, out.Dir = &b.Meta, b.Dir
 	}
-	blocks, err := d.Term.Blocks(session)
+	// Every Rex session's, since the owner's own sessions may be in another
+	// than the batch's, and are brought in from wherever they are.
+	blocks, err := d.Term.Blocks("")
 	switch {
 	case errors.Is(err, rex.ErrNoServer):
 		return nil, serverDown(d.again())
-	case errors.Is(err, rex.ErrNoSession):
-		// Its Rex session ended, as on a server restart: its sessions read
-		// as gone below, each with the open that brings it back, which
-		// starts the Rex session again.
 	case err != nil:
 		return nil, err
 	}
@@ -406,8 +418,8 @@ func (d *Driver) rows(b *batch.Batch, evs []batch.Event, members []*batch.Member
 	var wg sync.WaitGroup
 	outside := make([]*Row, len(blocks))
 	for i, bl := range blocks {
-		if seen[bl.ID] {
-			continue
+		if seen[bl.ID] || d.driverBlock(bl.ID, "") != nil {
+			continue // a member's, or a driver's own
 		}
 		wg.Go(func() {
 			// The block is in hand, so its row reads it without listing
@@ -416,8 +428,11 @@ func (d *Driver) rows(b *batch.Batch, evs []batch.Event, members []*batch.Member
 			if r.Error != "" {
 				return
 			}
-			r.Label, r.Window, r.Name = rex.Short(bl.ID), bl.Window, bl.Label
-			if e, err := d.drivenElsewhere(b, bl.ID); err == nil && e != nil {
+			r.Label, r.Window, r.Name, r.Tab = rex.Short(bl.ID), bl.Window, bl.Label, bl.Tab
+			if b != nil && b.Meta.RexSession != "" && bl.Session != b.Meta.RexSession {
+				r.Rex = bl.Session
+			}
+			if e, err := d.drivenElsewhere(b, bl.ID, r.SID); err == nil && e != nil {
 				r.DrivenBy = e.String()
 			}
 			outside[i] = &r
@@ -529,11 +544,17 @@ func (d *Driver) wakeOf(b *batch.Batch, m *batch.Member, r Row, hearing batch.He
 	alive := d.Watches != nil && b != nil && d.Watches.Alive(watchName(b, m.Block))
 	standing, since := m.Wake.Standing(d.now())
 	told, _ := m.Wake.Told()
+	how := "woken "
+	if told.Shown {
+		how = "adopted " // which showed it, as a wake would have
+	}
 	parked := "parked " + end.words(zone)
 	if end.due(d.now()) {
 		parked += ", which has come"
 	}
 	switch {
+	case m.Stand.Custody == batch.Yielded:
+		return Wake{kind: wakeYielded, Watch: "its owner has it since " + m.Stand.At.In(zone).Format("01-02 15:04") + ": " + m.Stand.Why}
 	case m.Stand.Custody == batch.Parked && free != "":
 		// It stays parked and wakes no one of itself: the hold's own line says
 		// what to send it, and the watchdog tells its driver once (freeHolds).
@@ -561,7 +582,7 @@ func (d *Driver) wakeOf(b *batch.Batch, m *batch.Member, r Row, hearing batch.He
 		return Wake{kind: wakePosting, Watch: "posting since " + since.In(zone).Format("15:04")}
 	case batch.WakeUnhandled:
 		// The driver owes it a decision.
-		w := Wake{kind: wakeUnhandled, Watch: "woken " + told.At.In(zone).Format("15:04") + " (nothing done since", Unhandled: true}
+		w := Wake{kind: wakeUnhandled, Watch: how + told.At.In(zone).Format("15:04") + " (nothing done since", Unhandled: true}
 		f := r.facts
 		f.member = m
 		switch rp := f.repost(d.now()); {
@@ -576,7 +597,7 @@ func (d *Driver) wakeOf(b *batch.Batch, m *batch.Member, r Row, hearing batch.He
 		w.Watch += ")"
 		return w
 	case batch.WakeActed:
-		return Wake{kind: wakeActed, Watch: "none (woken " + told.At.In(zone).Format("15:04") + ", acted on since)", Due: "acted on with no wake armed"}
+		return Wake{kind: wakeActed, Watch: "none (" + how + told.At.In(zone).Format("15:04") + ", acted on since)", Due: "acted on with no wake armed"}
 	case batch.WakeNoResult:
 		return Wake{kind: wakeEnded, Watch: "ended without a wake (watches.log says why)", Due: "its watch ended without a wake"}
 	}
@@ -635,6 +656,7 @@ func (d *Driver) rowAt(b *batch.Batch, members []*batch.Member, label, block str
 		return r
 	}
 	r.Block, r.SID, r.State, r.Since, r.Account = o.Session.Block, o.Session.ID, o.State(), o.Session.Since(), o.Session.Account
+	r.Dir = o.Session.Dir
 	r.For = d.now().Sub(r.Since)
 	r.Input, r.Typed, r.View = o.Input, o.Typed, o.View
 	r.Jobs = d.Host.Shells(o.Session.Status.PID)

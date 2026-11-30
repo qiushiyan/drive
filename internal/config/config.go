@@ -37,8 +37,6 @@ type Config struct {
 	// LaunchEnv is set for every session drive opens. The default turns off
 	// Bench's peer nudges, which hold a session at a prompt nobody answers.
 	LaunchEnv map[string]string `toml:"launch_env"`
-	// Notice is the text a session reads before the first step drive sends it.
-	Notice string `toml:"notice"`
 	// Brief is how a chat driver talks, which every wake points its run at.
 	Brief string `toml:"brief"`
 	// SessionBrief is how a Claude Code driver is woken and talks, which
@@ -84,7 +82,6 @@ func Load() (Config, error) {
 		Launcher:     "x",
 		PrimaryName:  envOr("CLAUDE_PRIMARY_NAME", os.Getenv("HEADROOM_PRIMARY_NAME")),
 		LaunchEnv:    map[string]string{"PLANLAB_AGENT_NUDGES": "off"},
-		Notice:       filepath.Join(home, ".agents/skills/drive-session/NOTICE.md"),
 		Brief:        filepath.Join(home, ".agents/skills/drive-session/BOT.md"),
 		SessionBrief: filepath.Join(home, ".agents/skills/drive-session/SESSION.md"),
 	}
@@ -92,7 +89,6 @@ func Load() (Config, error) {
 	if _, err := toml.DecodeFile(path, &c); err != nil && !os.IsNotExist(err) {
 		return Config{}, fmt.Errorf("%s does not load, so none of its settings can be trusted: %w", path, err)
 	}
-	c.Notice = Expand(home, c.Notice)
 	c.Brief = Expand(home, c.Brief)
 	c.SessionBrief = Expand(home, c.SessionBrief)
 	for i, w := range c.Sampler {

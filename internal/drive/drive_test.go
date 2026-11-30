@@ -37,8 +37,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-const noticeText = "I am away; another session sends your next steps."
-
 type rig struct {
 	t       *testing.T
 	w       *testkit.World
@@ -51,9 +49,7 @@ func newRig(t *testing.T, wake string) *rig {
 	t.Helper()
 	w := testkit.New(t)
 	home := filepath.Join(w.Root, "home")
-	notice := filepath.Join(home, "NOTICE.md")
-	_ = os.MkdirAll(home, 0o755)
-	if err := os.WriteFile(notice, []byte(noticeText+"\n"), 0o644); err != nil {
+	if err := os.MkdirAll(home, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	store := batch.Store{Dir: filepath.Join(w.Root, "state")}
@@ -63,7 +59,7 @@ func newRig(t *testing.T, wake string) *rig {
 	}
 	watches := &testkit.Watches{}
 	d := &drive.Driver{Term: w, Host: w, Store: store, Watches: watches, Self: "/bin/drive",
-		Cfg: config.Config{Home: home, StateDir: store.Dir, Notice: notice, Launcher: "x"},
+		Cfg: config.Config{Home: home, StateDir: store.Dir, Launcher: "x"},
 		Now: w.Clock.Now, Sleep: w.Clock.Sleep, Poll: 2 * time.Second}
 	if wake == "webhook" {
 		// A batch that wakes its driver has somewhere to post; a test that reads the posts brings its own server.
@@ -79,6 +75,16 @@ func (r *rig) view(ref string) string {
 		r.t.Fatalf("read %s: %v", ref, err)
 	}
 	return rd.View.String()
+}
+
+// joins brings a session drive did not open into the batch under label, and
+// is the view it then stands at.
+func (r *rig) joins(c *testkit.Claude, label string) string {
+	r.t.Helper()
+	if _, err := r.d.Adopt(c.Block[len(c.Block)-6:], drive.AdoptOptions{Label: label}); err != nil {
+		r.t.Fatalf("adopt %s: %v", label, err)
+	}
+	return r.view(label)
 }
 
 func (r *rig) events(kind string) []batch.Event {
@@ -147,9 +153,7 @@ func TestWorkingSessionNeedsQueue(t *testing.T) {
 	r := newRig(t, "none")
 	c := r.w.Add("T1")
 	done(c, "onboard", "analysis")
-	ref := c.Block[len(c.Block)-6:]
-	// Adopt it with one send, then put it to work.
-	if _, err := r.d.Send(r.view(ref), drive.Step{Line: "build"}, drive.SendOptions{Label: "T1"}); err != nil {
+	if _, err := r.d.Send(r.joins(c, "T1"), drive.Step{Line: "build"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	c.Busy("next")
@@ -171,7 +175,7 @@ func TestQueuedSlashCommandIsQueued(t *testing.T) {
 	r := newRig(t, "none")
 	c := r.w.Add("T1")
 	done(c, "onboard", "analysis")
-	if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "decisions"}, drive.SendOptions{Label: "T1"}); err != nil {
+	if _, err := r.d.Send(r.joins(c, "T1"), drive.Step{Line: "decisions"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	c.Busy("work")
@@ -181,90 +185,13 @@ func TestQueuedSlashCommandIsQueued(t *testing.T) {
 	}
 }
 
-func TestFirstSendCarriesNoticeOnce(t *testing.T) {
-	r := newRig(t, "none")
-	c := r.w.Add("T1")
-	done(c, "onboard", "analysis")
-	step := filepath.Join(r.w.Root, "step.md")
-	_ = os.WriteFile(step, []byte("Build it end to end.\n"), 0o644)
-	sent, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{File: step}, drive.SendOptions{Label: "T1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := os.ReadFile(sent.Path)
-	if !sent.Notice || !strings.HasPrefix(string(body), noticeText) || !strings.Contains(string(body), "Build it end to end.") {
-		t.Fatalf("the first step carries the notice ahead of it: %q", body)
-	}
-	if sent.Typed != "@"+sent.Path || sent.Outcome != "arrived" {
-		t.Fatalf("a file step is typed as its copy's @-mention, which Claude Code attaches: %+v", sent)
-	}
-	if typed, keys := c.Seen(); len(typed) != 1 || typed[0] != "@"+sent.Path+" " || len(keys) != 1 {
-		t.Fatalf("a space closes the file completion, so one Enter sends: %q %q", typed, keys)
-	}
-	sent2, err := r.d.Send(r.view("T1"), drive.Step{File: step}, drive.SendOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body2, _ := os.ReadFile(sent2.Path)
-	if sent2.Notice || strings.Contains(string(body2), noticeText) || sent2.Path == sent.Path {
-		t.Fatalf("later steps go without the notice, each in its own file: %q", body2)
-	}
-	if err := os.WriteFile(sent.Path, []byte("changed"), 0o644); err == nil {
-		t.Fatal("a sent file stays as it was sent")
-	}
-}
-
-// Sent alone ahead of a typed step, the notice was a turn of its own: on
-// 10-24 to 10-28 all 13 such turns ended on "the step isn't here", and 12
-// went looking through the batch's files for it. It rides the step's line
-// as an @-mention instead, after a skill's arguments too, which Claude Code
-// attaches as it does in a prompt. A command no skill file backs may read
-// its arguments itself, such as /model, and a line the mention would
-// take past what Claude Code keeps of typing, keep the turn of their own.
-func TestTypedFirstStepCarriesTheNotice(t *testing.T) {
-	r := newRig(t, "none")
-	spec := filepath.Join(r.d.Cfg.Home, ".claude", "skills", "write-spec")
-	_ = os.MkdirAll(spec, 0o755)
-	_ = os.WriteFile(filepath.Join(spec, "SKILL.md"), []byte("---\nname: write-spec\ndisable-model-invocation: true\n---\n"), 0o644)
-	long := strings.Repeat("go on ", 80)
-	for _, c := range []struct {
-		line  string
-		alone bool
-	}{
-		{"Go with D1 and D2.", false},
-		{"/write-spec Go with D1", false},
-		{"/model sonnet", true},
-		{long, true},
-	} {
-		s := r.w.Add("T1")
-		done(s, "onboard", "analysis")
-		sent, err := r.d.Send(r.view(s.Block[len(s.Block)-6:]), drive.Step{Line: c.line}, drive.SendOptions{Label: "S" + s.Block[len(s.Block)-3:]})
-		if err != nil || !sent.Notice {
-			t.Fatalf("%.20q: %+v %v", c.line, sent, err)
-		}
-		typed, _ := s.Seen()
-		line := strings.TrimSpace(c.line)
-		switch {
-		case c.alone && (len(typed) != 2 || !strings.HasPrefix(typed[0], "@") || typed[1] != line):
-			t.Errorf("%.20q: the notice goes first as a file, then the line alone: %q", c.line, typed)
-		case !c.alone && (len(typed) != 1 || !strings.HasPrefix(typed[0], line+" @") || !strings.HasSuffix(typed[0], ".md ")):
-			t.Errorf("%.20q: the notice rides the line as an @-mention: %q", c.line, typed)
-		case !c.alone:
-			notice, _ := os.ReadFile(strings.TrimSpace(strings.TrimPrefix(typed[0], line+" @")))
-			if !strings.HasPrefix(string(notice), noticeText) || sent.Typed != strings.TrimSpace(typed[0]) {
-				t.Errorf("%.20q: the mention is the notice's copy: %q, typed %q", c.line, notice, sent.Typed)
-			}
-		}
-	}
-}
-
 // A mention typed while the session works is taken as words, with no file
 // attached, so a step sent mid-turn asks for its file to be read.
 func TestAQueuedFileStepAsksForItsFileToBeRead(t *testing.T) {
 	r := newRig(t, "none")
 	c := r.w.Add("T1")
 	done(c, "onboard", "analysis")
-	if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "decisions"}, drive.SendOptions{Label: "T1"}); err != nil {
+	if _, err := r.d.Send(r.joins(c, "T1"), drive.Step{Line: "decisions"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	c.Busy("work")
@@ -363,7 +290,7 @@ func TestAGoalIsRecordedWithTheOpen(t *testing.T) {
 	// A session that joined on a send, and one since closed, take one later.
 	c := r.w.Add("P")
 	done(c, "x", "y")
-	if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "go on"}, drive.SendOptions{Label: "P0"}); err != nil {
+	if _, err := r.d.Send(r.joins(c, "P0"), drive.Step{Line: "go on"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	r.w.Session(c.Block).Done("ok")
@@ -384,7 +311,7 @@ func TestAGoalIsRecordedWithTheOpen(t *testing.T) {
 	// An open refused on a hold gives the open to run once it is free, goal and all.
 	a := r.w.Add("A")
 	done(a, "x", "y")
-	if _, err := r.d.Send(r.view(a.Block[len(a.Block)-6:]), drive.Step{Line: "land it"}, drive.SendOptions{Label: "T3"}); err != nil {
+	if _, err := r.d.Send(r.joins(a, "T3"), drive.Step{Line: "land it"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	a.Edit(func(c *testkit.Claude) { c.Reply = func(*testkit.Claude, string) {} }) // the release runs on
@@ -482,33 +409,25 @@ func contains(xs []string, x string) bool {
 // and what reaches the session is the skill's own line, typable as any
 // other.
 func TestATypedOnlySkillInAFileIsTypedWithTheRestAttached(t *testing.T) {
-	long := strings.TrimSpace(strings.Repeat("look at the door ", 20))
+	long := strings.TrimSpace(strings.Repeat("look at the door ", 40))
 	for _, tc := range []struct {
 		name, file string
-		noticed    bool   // the session read the notice before
 		typed      string // what is typed ahead of the attachment's mention, or all that is typed
 		attached   string // what the attachment holds; "" when there is none
 	}{
-		{"its words fit the line", "/strategic-review 9531\n\nLook hardest at the door.\n", false, "/strategic-review 9531", "Look hardest at the door."},
-		{"its words are too long to type", "/strategic-review " + long + "\n", false, "/strategic-review", long},
-		{"its words hold a tab", "/strategic-review\t9531\nLook hardest at the door.\n", false, "/strategic-review", "9531"},
-		{"it is only the line, the notice read", "/strategic-review 9531\n", true, "/strategic-review 9531", ""},
+		{"its words fit the line", "/strategic-review 9531\n\nLook hardest at the door.\n", "/strategic-review 9531", "Look hardest at the door."},
+		{"its words are too long to type", "/strategic-review " + long + "\n", "/strategic-review", long},
+		{"its words hold a tab", "/strategic-review\t9531\nLook hardest at the door.\n", "/strategic-review", "9531"},
+		{"it is only the line", "/strategic-review 9531\n", "/strategic-review 9531", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t, "none")
 			c := r.w.Add("T1")
 			done(c, "onboard", "analysis")
 			typedOnly(t, r)
-			ref := c.Block[len(c.Block)-6:]
-			if tc.noticed {
-				if _, err := r.d.Send(r.view(ref), drive.Step{Line: "start"}, drive.SendOptions{Label: "T1"}); err != nil {
-					t.Fatal(err)
-				}
-				ref = "T1"
-			}
 			f := filepath.Join(r.w.Root, "sr.md")
 			_ = os.WriteFile(f, []byte(tc.file), 0o644)
-			sent, err := r.d.Send(r.view(ref), drive.Step{File: f}, drive.SendOptions{Label: "T1"})
+			sent, err := r.d.Send(r.joins(c, "T1"), drive.Step{File: f}, drive.SendOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -531,8 +450,8 @@ func TestATypedOnlySkillInAFileIsTypedWithTheRestAttached(t *testing.T) {
 				t.Fatalf("the skill's line is typed, its rest attached: %q", got)
 			}
 			rest, _ := os.ReadFile(strings.TrimSpace(path))
-			if !strings.Contains(string(rest), tc.attached) || strings.Contains(string(rest), "/strategic-review") || !strings.Contains(string(rest), noticeText) {
-				t.Fatalf("the attachment is the rest, the notice ahead of it: %q", rest)
+			if !strings.Contains(string(rest), tc.attached) || strings.Contains(string(rest), "/strategic-review") {
+				t.Fatalf("the attachment is the rest: %q", rest)
 			}
 		})
 	}
@@ -674,7 +593,7 @@ func TestTypedInputIsLeftAlone(t *testing.T) {
 	c := r.w.Add("T1")
 	done(c, "onboard", "analysis")
 	c.Edit(func(c *testkit.Claude) { c.Input = "Go heavy, take your recommendations" })
-	v := r.view(c.Block[len(c.Block)-6:])
+	v := r.joins(c, "T1")
 	if _, err := r.d.Send(v, drive.Step{Line: "consult-design"}, drive.SendOptions{}); !isRefused(err) || !strings.Contains(err.Error(), "typed text") {
 		t.Fatalf("a line someone typed and did not send stops the send, got %v", err)
 	}
@@ -683,8 +602,8 @@ func TestTypedInputIsLeftAlone(t *testing.T) {
 	}
 	// A screen with no input box on it takes no typing: it would land in whatever is there.
 	c.Edit(func(c *testkit.Claude) { c.Input, c.Screen = "", "Transcript view · ctrl+o to return" })
-	_, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "consult-design"}, drive.SendOptions{})
-	if !isRefused(err) || !strings.Contains(err.Error(), "drive --batch b1 read "+c.Block[len(c.Block)-6:]+" --screen") {
+	_, err := r.d.Send(r.view("T1"), drive.Step{Line: "consult-design"}, drive.SendOptions{})
+	if !isRefused(err) || !strings.Contains(err.Error(), "drive --batch b1 read T1 --screen") {
 		t.Fatalf("a screen with no input box stops the send, saying how to see it: %v", err)
 	}
 	if rd, _ := r.d.Read(c.Block[len(c.Block)-6:], drive.ReadScreen, 0); !strings.Contains(rd.Body, "Transcript view") {
@@ -706,7 +625,7 @@ func TestHoldIsExclusiveUntilTheTurnEnds(t *testing.T) {
 	done(a, "x", "y")
 	done(b, "x", "y")
 	for label, c := range map[string]*testkit.Claude{"T3": a, "T5": b} {
-		if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "land it"}, drive.SendOptions{Label: label}); err != nil {
+		if _, err := r.d.Send(r.joins(c, label), drive.Step{Line: "land it"}, drive.SendOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -729,7 +648,7 @@ func TestAnIntentLeftByAGoneDriverIsSettled(t *testing.T) {
 	r := newRig(t, "none")
 	c := r.w.Add("T1")
 	done(c, "onboard", "analysis")
-	if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "x"}, drive.SendOptions{Label: "T1"}); err != nil {
+	if _, err := r.d.Send(r.joins(c, "T1"), drive.Step{Line: "x"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	_ = r.b.Append(batch.Event{At: r.w.Clock.Now(), Kind: batch.KindSendIntent, Session: "T1", Intent: "lost", Text: "implement-spec"})
@@ -861,20 +780,36 @@ func TestStatusListsRexsBlocksNoMoreForSessionsOutsideTheBatch(t *testing.T) {
 	}
 }
 
-// A session outside the batch is answered by its block id, and the answer
-// is recorded under that id with the call it answered, as a refusal or a
-// close of it is.
-func TestRespondReachesASessionOutsideTheBatch(t *testing.T) {
-	r := newRig(t, "none")
+// A batch's driver acts only on its own sessions: an action on one outside
+// the batch reaches nothing and gives the adopt that brings it in, after
+// which a prompt of its is answered like any other's.
+func TestADriverActsOnlyOnSessionsInItsBatch(t *testing.T) {
+	r := newRig(t, "webhook")
 	c := r.w.Add("T1")
 	c.Busy("clean up")
 	c.Ask("rm -rf node_modules/.vite")
 	short := c.Block[len(c.Block)-6:]
-	if _, err := r.d.Respond(r.view(short), "approve"); err != nil {
+	v := r.view(short)
+	_, keys := c.Seen()
+	for what, act := range map[string]func() error{
+		"send":    func() error { _, err := r.d.Send(v, drive.Step{Line: "go"}, drive.SendOptions{}); return err },
+		"respond": func() error { _, err := r.d.Respond(v, "approve"); return err },
+		"park":    func() error { return r.d.Park(v, "waits", r.later()) },
+		"close":   func() error { return r.d.Close(v) },
+		"watch":   func() error { _, err := r.d.Watch(short); return err },
+	} {
+		if err := act(); !isRefused(err) || !strings.Contains(err.Error(), "adopt "+short+" --as LABEL") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if typed, now := c.Seen(); len(typed) != 0 || len(now) != len(keys) || len(r.watches.Running) != 0 {
+		t.Fatalf("nothing reached it, and nothing watches it: %q %q %v", typed, now, r.watches.Running)
+	}
+	if _, err := r.d.Respond(r.joins(c, "T1"), "approve"); err != nil {
 		t.Fatal(err)
 	}
-	if ev := r.events(batch.KindRespond); len(ev) != 1 || ev[0].Session != short || ev[0].Action != "approve" || !strings.Contains(ev[0].Call, "node_modules/.vite") {
-		t.Fatalf("recorded under its block, with what it approved: %+v", ev)
+	if ev := r.events(batch.KindRespond); len(ev) != 1 || ev[0].Session != "T1" || ev[0].Action != "approve" || !strings.Contains(ev[0].Call, "node_modules/.vite") {
+		t.Fatalf("recorded with what it approved: %+v", ev)
 	}
 }
 
@@ -884,7 +819,7 @@ func TestAWakeRunsThisDrivesCommandInItsBatch(t *testing.T) {
 	r := newRig(t, "webhook")
 	c := r.w.Add("T1")
 	done(c, "onboard", "analysis")
-	sent, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "go"}, drive.SendOptions{Label: "T1"})
+	sent, err := r.d.Send(r.joins(c, "T1"), drive.Step{Line: "go"}, drive.SendOptions{})
 	if err != nil || !sent.Watched {
 		t.Fatalf("a send arms the wake: %+v %v", sent, err)
 	}
@@ -918,7 +853,7 @@ func TestRecordsAndMetrics(t *testing.T) {
 	}
 	c := r.w.Add("T1")
 	done(c, "onboard", "analysis")
-	if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "go"}, drive.SendOptions{Label: "T1"}); err != nil {
+	if _, err := r.d.Send(r.joins(c, "T1"), drive.Step{Line: "go"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	g, err := r.d.Grant(`"you can merge the PR on my behalf" (chat 02:08)`, "merge and release this batch's PRs")
@@ -957,7 +892,7 @@ func TestRecordsAndMetrics(t *testing.T) {
 	// posted, so the approval is a turn left unwatched.
 	c2 := r.w.Add("T2")
 	done(c2, "onboard", "analysis")
-	if _, err := r.d.Send(r.view(c2.Block[len(c2.Block)-6:]), drive.Step{Line: "start"}, drive.SendOptions{Label: "T2"}); err != nil {
+	if _, err := r.d.Send(r.joins(c2, "T2"), drive.Step{Line: "start"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	notify(c2, "T2")
@@ -1061,8 +996,8 @@ func TestAWakeIsCountedByWhatItDrew(t *testing.T) {
 	r.d.Cfg.Webhook = config.Webhook{URL: srv.URL}
 	c := r.w.Add("T1")
 	done(c, "onboard", "analysis")
-	first := r.view(c.Block[len(c.Block)-6:])
-	if _, err := r.d.Send(first, drive.Step{Line: "go"}, drive.SendOptions{Label: "T1"}); err != nil {
+	first := r.joins(c, "T1")
+	if _, err := r.d.Send(first, drive.Step{Line: "go"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	wake := func() {
@@ -1168,7 +1103,7 @@ func TestWakeRecordsEveryPost(t *testing.T) {
 	r.d.Cfg.AfterWake = []string{"echo archived >> " + archived, "exit 7"}
 	c := r.w.Add("T1")
 	done(c, "onboard", "analysis")
-	if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "go"}, drive.SendOptions{Label: "T1"}); err != nil {
+	if _, err := r.d.Send(r.joins(c, "T1"), drive.Step{Line: "go"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	e, err := r.d.Wait("T1", time.Minute, 10*time.Minute)
@@ -1250,7 +1185,7 @@ func TestHoldWaitersAreListedAndTheRefusalSaysHowBack(t *testing.T) {
 	done(a, "x", "y")
 	done(b, "x", "y")
 	for label, c := range map[string]*testkit.Claude{"T5s": a, "T3s": b} {
-		if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "land it"}, drive.SendOptions{Label: label}); err != nil {
+		if _, err := r.d.Send(r.joins(c, label), drive.Step{Line: "land it"}, drive.SendOptions{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1330,14 +1265,13 @@ func TestAWaiterRefusedBeforeItJoinedIsDoneOnceItIsSent(t *testing.T) {
 	}
 	c := r.w.Add("S1")
 	done(c, "onboard", "analysis")
-	ref := c.Block[len(c.Block)-6:]
 	merge := filepath.Join(r.w.Root, "merge.md")
 	_ = os.WriteFile(merge, []byte("Merge when the checks are green, and release.\n"), 0o644)
-	if _, err := r.d.Send(r.view(ref), drive.Step{File: merge}, drive.SendOptions{Hold: "release"}); !isRefused(err) || !strings.Contains(err.Error(), "held by S2") {
+	if _, err := r.d.Send(r.joins(c, "S1"), drive.Step{File: merge}, drive.SendOptions{Hold: "release"}); !isRefused(err) || !strings.Contains(err.Error(), "held by S2") {
 		t.Fatalf("held: %v", err)
 	}
-	waits(ref)
-	if _, err := r.d.Send(r.view(ref), drive.Step{Line: "Fold the review's findings first."}, drive.SendOptions{Label: "S1"}); err != nil {
+	waits("S1")
+	if _, err := r.d.Send(r.view("S1"), drive.Step{Line: "Fold the review's findings first."}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	waits("")
@@ -1372,7 +1306,7 @@ func TestAStuckWatchIsFlaggedAndRestarted(t *testing.T) {
 	r.d.Cfg.Webhook = config.Webhook{URL: "http://127.0.0.1:1/none"}
 	c := r.w.Add("T4")
 	done(c, "onboard", "analysis")
-	if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "review"}, drive.SendOptions{Label: "T4"}); err != nil {
+	if _, err := r.d.Send(r.joins(c, "T4"), drive.Step{Line: "review"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	c.Ask("pnpm install")

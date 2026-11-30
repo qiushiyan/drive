@@ -1,0 +1,5 @@
+$ drive yield T1 still
+exit 1
+--- stdout
+--- stderr
+drive: error: T1's owner already has it, since 10-23 02:03: asking it some questions before its consult

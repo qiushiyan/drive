@@ -58,6 +58,7 @@ type Block struct {
 	ID      string // "block:<uuid>"
 	Label   string
 	Window  string // the window number the user counts tabs by; "-" when detached
+	Tab     string // the tab's name, as the user reads it; "" when detached
 	Session string // the Rex session's label
 }
 
@@ -288,12 +289,36 @@ func (c CLI) Blocks(session string) ([]Block, error) {
 				}
 			}
 		}
+		// A block's label is what its program shows, which for Claude Code is
+		// its status line; the name the user gave the tab is its window's.
+		tabs := map[string]string{}
+		if out, err := c.inSession(s.ID, "window", "ls", "-s", s.ID, "--json"); err == nil {
+			var ws struct {
+				Windows []struct {
+					Label  string `json:"label"`
+					Layers []struct {
+						Blocks []struct {
+							ID string `json:"block_id"`
+						} `json:"blocks"`
+					} `json:"layers"`
+				} `json:"windows"`
+			}
+			if json.Unmarshal(out, &ws) == nil {
+				for _, w := range ws.Windows {
+					for _, l := range w.Layers {
+						for _, b := range l.Blocks {
+							tabs[b.ID] = w.Label
+						}
+					}
+				}
+			}
+		}
 		for _, b := range ls.Blocks {
 			w := windows[Short(b.ID)]
 			if w == "" {
 				w = "-"
 			}
-			all = append(all, Block{ID: b.ID, Label: b.Label, Window: w, Session: s.Label})
+			all = append(all, Block{ID: b.ID, Label: b.Label, Window: w, Tab: strings.TrimPrefix(tabs[b.ID], w+" "), Session: s.Label})
 		}
 	}
 	return all, nil

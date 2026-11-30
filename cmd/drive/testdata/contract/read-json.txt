@@ -4,6 +4,7 @@ exit 0
 {
   "session": "T1",
   "sid": "sid-1",
+  "goal": "Make the pool drain in one step.",
   "state": "done",
   "account": "acct@example.com",
   "input": "empty",

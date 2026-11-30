@@ -1,0 +1,8 @@
+$ drive status --quick
+exit 0
+--- stdout
+batch night · driver claude · wakes: session · Rex session work · times Europe/London (BST, UTC+01:00)
+SESSION  WIN  BLOCK   STATE  FOR  INPUT  STAGE  PR  LAST SENT    WAKE                                                                             VIEW
+T1       2    a00002  done   <1m  empty             go on 02:00  its owner has it since 10-23 02:03: asking it some questions before its consult  T1@00a70a24
+no listener runs for the driver: start one, in the background, before its turn ends: drive --batch night listen
+--- stderr

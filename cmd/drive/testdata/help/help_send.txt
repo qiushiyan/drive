@@ -2,10 +2,11 @@ Usage: drive send <view> [<line> ...] [flags]
 
 Send a session its next step, decided on a view.
 
-The send is refused, and nothing reaches the session, when the session has
-moved past the view, when it waits on a prompt (answer it first), when its
-input box holds a line someone may have typed, or when another session
-holds what --hold names. Its screen is drawn again before the box is
+The send is refused, and nothing reaches the session, when the session is
+outside the batch or its owner has it (adopt it first), when it has moved
+past the view, when it waits on a prompt (answer it first), when its input
+box holds a line someone may have typed, or when another session holds what
+--hold names. Its screen is drawn again before the box is
 judged, so what an earlier drawing left there refuses nothing, and the send
 says so. It prints how the step arrived; in a batch that wakes a chat
 driver it arms the session's wake.
@@ -28,8 +29,6 @@ Flags:
                        refused, saying why, while this step's turn runs, waits on a prompt, or runs
                        a background job it started. The hold covers this step: a later step that
                        still does the held work names it again.
-      --as=LABEL       The label a session outside the batch joins it under, on its first send: a
-                       name for its work, such as search.
 
 Inherited flags:
   -h, --help           Show context-sensitive help.
@@ -56,8 +55,6 @@ Steps:
   as that line with the rest attached, so its prompt opens with the skill; one
   that runs only when typed is never queued.
   Text that starts with a dash goes after --, which ends the flags.
-  The first step a session gets in a batch carries the owner's notice: at the head
-  of its file, or attached after its line.
 
 Exit codes:
   0    success

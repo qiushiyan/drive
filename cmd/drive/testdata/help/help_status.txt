@@ -5,9 +5,10 @@ Print every session in the batch, live: its state, stage, pull request, wake and
 Each session in the batch is read live, from Claude Code's own registry,
 its transcript and Rex, then the batch's holds, open asks, grants and
 unfinished actions are listed under the table. Other Claude sessions
-running in Rex are listed too, by window and block, so one the owner named
-can be brought into the batch by its block id; one another driver's batch
-drives says so, and only that driver acts on it.
+running in Rex are listed too, each with its window, block, tab, directory
+and account, so one the owner named any of those ways can be adopted by its
+block; one another driver's batch drives says so, and only that driver acts
+on it.
 
 Flags:
       --json           Print one JSON document instead of the table.
@@ -39,6 +40,7 @@ Columns:
          | none, or ended without a wake: no wake comes until drive watch --due
          | parked, then what ends the park, then why: on A3 (an open ask) | behind HOLD
          | until MM-DD HH:MM, "which has come" once it has | with nothing to end it
+         | its owner has it, since when and why: leave it until they give it back
   Hold lines name who holds each hold, and who waits for it with the step it was refused;
   a free hold someone waits for gives the send or open to run for each waiter instead,
   and the watchdog wakes you about it once.
@@ -55,7 +57,8 @@ JSON:
               rex_session, tz; null with no current batch
   sessions    a row per session in the batch; others, a row per Claude session outside it:
               label, sid (Claude Code's session id), block, window, name (Rex's label, outside
-              the batch), driven_by (outside the batch, the live batch of another driver's that
+              the batch), tab (its tab's name, outside the batch), rex_session (the Rex session it
+              is in, when not the batch's), dir (where it works), driven_by (outside the batch, the live batch of another driver's that
               drives it: its label there, the batch and the driver), goal (what it sets out to do, as recorded; left out when none is),
               state, for_seconds (in that state), account, input, input_text (a typed or
               suggested line), stage (the STAGE column's; "" for none seen, for unread and under

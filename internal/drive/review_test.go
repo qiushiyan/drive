@@ -22,13 +22,12 @@ import (
 	"github.com/qiushiyan/drive/internal/testkit"
 )
 
-// adopted puts a session in the batch under label with one finished step,
-// so later sends carry no notice.
+// adopted puts a session in the batch under label with one finished step.
 func adopted(t *testing.T, r *rig, label string) *testkit.Claude {
 	t.Helper()
 	c := r.w.Add(label)
 	done(c, "onboard", "analysis")
-	if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "start"}, drive.SendOptions{Label: label}); err != nil {
+	if _, err := r.d.Send(r.joins(c, label), drive.Step{Line: "start"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	return c
@@ -102,89 +101,6 @@ func TestALostEnterIsNotTakenForAnArrival(t *testing.T) {
 	}
 }
 
-func TestANoticeTurnThatStopsOnAPromptHoldsTheStep(t *testing.T) {
-	r := newRig(t, "none")
-	c := r.w.Add("T1")
-	done(c, "onboard", "analysis")
-	c.Reply = func(c *testkit.Claude, _ string) { c.Ask("cat NOTICE.md") }
-	_, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "/write-spec go"}, drive.SendOptions{Label: "T1"})
-	if err == nil || !strings.Contains(err.Error(), "prompt") {
-		t.Fatalf("the step waits when the notice's turn stops on a prompt: %v", err)
-	}
-	if typed, _ := c.Seen(); len(typed) != 1 || !strings.HasPrefix(typed[0], "@") {
-		t.Fatalf("only the notice went: %q", typed)
-	}
-}
-
-// noticeSent says whether a session's notice has an outcome on record.
-func noticeSent(r *rig, label string) bool {
-	for _, e := range r.events(batch.KindSend) {
-		if e.Mode == "notice" && e.Session == label {
-			return true
-		}
-	}
-	return false
-}
-
-// A typed first step the notice cannot ride, such as a command no skill file
-// backs, follows the notice once the notice's turn has ended. The hold the
-// step takes stands through that gap, until the step itself has gone: the
-// notice's arrival is not the step's.
-func TestAHoldStandsBetweenTheNoticeAndItsStep(t *testing.T) {
-	r := newRig(t, "none")
-	adopted(t, r, "T3")
-	c := r.w.Add("T5")
-	done(c, "onboard", "analysis")
-	gate := make(chan struct{})
-	c.Edit(func(c *testkit.Claude) {
-		// The notice's turn ends, and the step's typing is caught after it.
-		c.Reply = func(c *testkit.Claude, _ string) {
-			c.Edit(func(c *testkit.Claude) { c.TypeGate, c.Reply = gate, nil })
-			c.Done("read it")
-		}
-	})
-	v := r.view(c.Block[len(c.Block)-6:])
-	first := make(chan error, 1)
-	go func() {
-		_, err := r.d.Send(v, drive.Step{Line: "/release"}, drive.SendOptions{Label: "T5", Hold: "release"})
-		first <- err
-	}()
-	for i := 0; i < 2000 && !noticeSent(r, "T5"); i++ {
-		time.Sleep(time.Millisecond)
-	}
-	_, err := r.d.Send(r.view("T3"), drive.Step{Line: "release"}, drive.SendOptions{Hold: "release"})
-	close(gate)
-	if ferr := <-first; ferr != nil {
-		t.Fatalf("T5's step goes after its notice: %v", ferr)
-	}
-	if !isRefused(err) || !strings.Contains(err.Error(), "held by T5") {
-		t.Fatalf("the hold stands between the notice and the step: %v", err)
-	}
-}
-
-// A notice nobody could confirm may never have reached the session: the
-// step sent after it carries it again, in a copy of its own.
-func TestANoticeLeftUnknownGoesAgain(t *testing.T) {
-	r := newRig(t, "none")
-	c := r.w.Add("T1")
-	done(c, "onboard", "analysis")
-	c.Edit(func(c *testkit.Claude) { c.LoseEnter = true })
-	if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "go"}, drive.SendOptions{Label: "T1"}); err == nil {
-		t.Fatal("a notice whose Enter was lost is not an arrival")
-	}
-	c.Edit(func(c *testkit.Claude) { c.LoseEnter = false })
-	if _, err := r.d.Respond(r.view("T1"), "clear"); err != nil {
-		t.Fatal(err)
-	}
-	sent, err := r.d.Send(r.view("T1"), drive.Step{Line: "go"}, drive.SendOptions{})
-	if err != nil || !sent.Notice {
-		t.Fatalf("the next send carries the notice: %+v %v", sent, err)
-	}
-	if typed, _ := c.Seen(); len(typed) != 2 || !strings.HasPrefix(typed[1], "go @") || typed[1] == typed[0] {
-		t.Fatalf("the step, with the notice again: %q", typed)
-	}
-}
-
 // dyingTerm ends the driver's run the moment it would type line, as a shell
 // that timed out in the notice's turn kills it: what it deferred runs, as
 // the lock's release does when a process dies, and nothing else.
@@ -198,42 +114,6 @@ func (d *dyingTerm) Type(block, text string) error {
 		runtime.Goexit()
 	}
 	return d.World.Type(block, text)
-}
-
-// A driver gone after the notice leaves its step in flight, for the next
-// driver of the session to settle from the transcript.
-func TestADriverGoneAfterTheNoticeLeavesItsStepToSettle(t *testing.T) {
-	r := newRig(t, "none")
-	c := r.w.Add("T5")
-	done(c, "onboard", "analysis")
-	v := r.view(c.Block[len(c.Block)-6:])
-	r.d.Term = &dyingTerm{World: r.w, line: "/release"}
-	gone := make(chan struct{})
-	go func() {
-		defer close(gone)
-		_, _ = r.d.Send(v, drive.Step{Line: "/release"}, drive.SendOptions{Label: "T5", Hold: "release"})
-	}()
-	<-gone
-	r.d.Term = r.w
-	st, _ := r.d.Status(false)
-	if len(st.InFlight) != 1 || st.InFlight[0].Text != "/release" || st.InFlight[0].Driver != nil {
-		t.Fatalf("the step is in flight with its driver gone: %+v", st.InFlight)
-	}
-	if _, err := r.d.Send(r.view("T5"), drive.Step{Line: "/release"}, drive.SendOptions{Hold: "release"}); err != nil {
-		t.Fatalf("the next driver sends it: %v", err)
-	}
-	settled := 0
-	for _, e := range append(r.events(batch.KindSend), r.events(batch.KindFailure)...) {
-		if e.Intent == st.InFlight[0].Intent {
-			if e.Kind != batch.KindFailure {
-				t.Fatalf("the notice's arrival is not the step's: %+v", e)
-			}
-			settled++
-		}
-	}
-	if settled != 1 {
-		t.Fatalf("the step that never went is settled once, as not sent: %d", settled)
-	}
 }
 
 // A line Claude Code would not record as typed goes as a file, which it
@@ -251,7 +131,7 @@ func TestALineTypingWouldLoseGoesAsAFile(t *testing.T) {
 			r := newRig(t, "none")
 			c := r.w.Add("T1")
 			done(c, "onboard", "analysis")
-			sent, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: line}, drive.SendOptions{Label: "T1"})
+			sent, err := r.d.Send(r.joins(c, "T1"), drive.Step{Line: line}, drive.SendOptions{})
 			if err != nil || sent.Path == "" || sent.AsFile == "" || !strings.Contains(sent.Text(), "sent as a file since") {
 				t.Fatalf("sent as a file, saying why: %+v %v", sent, err)
 			}
@@ -646,7 +526,7 @@ func TestASendWhoseWakeFailsSaysSo(t *testing.T) {
 	c := r.w.Add("T1")
 	done(c, "onboard", "analysis")
 	r.watches.Fail = errors.New("fork/exec: no such file")
-	sent, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "go"}, drive.SendOptions{Label: "T1"})
+	sent, err := r.d.Send(r.joins(c, "T1"), drive.Step{Line: "go"}, drive.SendOptions{})
 	if err == nil || !strings.Contains(err.Error(), "wake did not start") || !strings.Contains(err.Error(), "drive --batch b1 watch T1") {
 		t.Fatalf("a send whose wake failed says so: %v", err)
 	}
@@ -858,8 +738,8 @@ func TestARelaunchedSessionTakesItsStep(t *testing.T) {
 	}
 	r.w.Clock.Sleep(time.Minute) // the driver reads the failure and relaunches
 	o := relaunch(t, r, f.Next)
-	if o.Account != "other@example.com" || o.Sent == nil || o.Sent.Outcome != "arrived" || o.Sent.Typed != "implement-spec" || o.Sent.Notice {
-		t.Fatalf("resumed on another account, it takes its step with no second notice: %+v %+v", o, o.Sent)
+	if o.Account != "other@example.com" || o.Sent == nil || o.Sent.Outcome != "arrived" || o.Sent.Typed != "implement-spec" {
+		t.Fatalf("resumed on another account, it takes its step: %+v %+v", o, o.Sent)
 	}
 
 	// Rejected there too, the next relaunch is offered on the primary.
@@ -884,8 +764,8 @@ func TestARelaunchedSessionTakesItsStep(t *testing.T) {
 		t.Fatalf("the error belongs to the process it replaced: %+v", rd)
 	}
 	sent, err := r.d.Send(r.view("T4"), drive.Step{Line: "go on"}, drive.SendOptions{})
-	if err != nil || sent.Outcome != "arrived" || sent.Notice {
-		t.Fatalf("the resumed session takes the step, with no second notice: %+v %v", sent, err)
+	if err != nil || sent.Outcome != "arrived" {
+		t.Fatalf("the resumed session takes the step: %+v %v", sent, err)
 	}
 
 	// With every account seen rejected, none is offered.

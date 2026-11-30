@@ -26,12 +26,14 @@ type Ending struct {
 	Reply   string          // the newest reply's end
 	Local   bool            // Reply is a local command's output, as /compact's is
 	Earlier bool            // Reply is an earlier turn's: this one wrote none
+	Foreign []turn.Prompt   // what it was told since the last step drive sent it, not by drive
 	Pending *turn.ToolCall
 	Screen  string // the screen's end, for a prompt the transcript does not show
 	View    turn.View
 	Account string
 	Next    string // what the driver does about it, where the ending decides that
 	now     time.Time
+	zone    *time.Location
 	// Waiting names the sessions waiting on a hold it held, each with the
 	// send to run once the hold is free: a wake sets it.
 	Waiting string
@@ -148,7 +150,7 @@ func (d *Driver) wait(ref string, planFor func(o *Observation, t Turn, stable ti
 func (d *Driver) endingOf(o *Observation, t Turn) *Ending {
 	e := &Ending{Label: o.Label, Block: o.Session.Block, State: t.State, Msg: o.Session.Status.Msg, Error: o.Frontier.Error,
 		Shells: t.Shells, Orphans: t.Orphans, Capped: t.Shells > 0, Pending: o.Frontier.Pending, View: o.View,
-		Account: o.Session.Account, Jobs: d.Host.Shells(o.Session.Status.PID), now: d.now()}
+		Account: o.Session.Account, Jobs: d.Host.Shells(o.Session.Status.PID), now: d.now(), zone: o.zone()}
 	if a, local := o.Frontier.Answer(); a != nil {
 		e.Reply, e.Local = answerText(o.Frontier, a, local), local
 		own, _ := o.Frontier.TurnAnswer()
@@ -159,8 +161,26 @@ func (d *Driver) endingOf(o *Observation, t Turn) *Ending {
 			e.Screen = lastLines(screen, 25)
 		}
 	}
+	e.Foreign = d.foreignOf(o)
 	e.Next = d.nextFor(o, t.State, e.Jobs)
 	return e
+}
+
+// foreignOf is what a member was told since the last step drive sent it that
+// drive did not send, read from the record as it stands now.
+func (d *Driver) foreignOf(o *Observation) []turn.Prompt {
+	if o.in == nil || o.Member == nil {
+		return nil
+	}
+	evs, err := o.in.Events()
+	if err != nil {
+		return nil
+	}
+	m := batch.Find(batch.Members(evs), o.Label)
+	if m == nil {
+		return nil
+	}
+	return foreign(evs, m, o.Frontier)
 }
 
 // cutReplyNext is next for a message that shows only part of the reply, which
@@ -242,6 +262,7 @@ func (e *Ending) Text() string {
 	}
 	fmt.Fprintf(&b, "%s (%s): %s\n", e.Label, rex.Short(e.Block), what)
 	b.WriteString(e.facts())
+	b.WriteString(foreignLine(e.Foreign, e.zone))
 	if e.Reply != "" {
 		fmt.Fprintf(&b, "--- reply (end) ---\n%s\n", e.Reply)
 	}

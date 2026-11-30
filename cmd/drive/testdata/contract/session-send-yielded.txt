@@ -1,0 +1,6 @@
+$ drive send T1@00a70a24 consult-design
+exit 1
+--- stdout
+--- stderr
+drive: error: T1's owner has it since 10-23 02:03: asking it some questions before its consult
+next: leave it to them; once they say you may go on, take it back, which prints what was said meanwhile: drive --batch night adopt T1

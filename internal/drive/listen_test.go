@@ -138,7 +138,7 @@ func TestADriverSessionsCommandsActInItsBatchAndAnotherClaudeSessionIsToldToStar
 		t.Fatal("the chat driver's own read is heard")
 	}
 	// drive types nothing into a driver.
-	_, err = r.d.Send(r.view(drv.Block[len(drv.Block)-6:]), drive.Step{Line: "go on"}, drive.SendOptions{Label: "D"})
+	_, err = r.d.Adopt(drv.Block[len(drv.Block)-6:], drive.AdoptOptions{Label: "D"})
 	if !isRefused(err) || !strings.Contains(err.Error(), "drives batch b1") {
 		t.Fatalf("a send into the driver's own block is refused: %v", err)
 	}
@@ -518,7 +518,7 @@ func TestADriversBlockRunningAnotherConversationTakesSteps(t *testing.T) {
 	if err := r.b.Append(batch.Event{At: r.w.Clock.Now(), Kind: batch.KindDriver, SID: "an-older-conversation", Block: drv.Block}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.d.Send(r.view(drv.Block[len(drv.Block)-6:]), drive.Step{Line: "go on"}, drive.SendOptions{Label: "D"}); err != nil && strings.Contains(err.Error(), "drives batch") {
+	if _, err := r.d.Send(r.joins(drv, "D"), drive.Step{Line: "go on"}, drive.SendOptions{}); err != nil && strings.Contains(err.Error(), "drives batch") {
 		t.Fatalf("a block whose conversation is not the registered one is not a driver: %v", err)
 	}
 }

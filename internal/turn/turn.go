@@ -7,6 +7,7 @@ package turn
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"os"
@@ -19,6 +20,7 @@ import (
 // Prompt is one prompt the session received.
 type Prompt struct {
 	ID     string
+	First  string // the id its first row had, when Claude Code wrote it twice, as it does a /compact; "" otherwise
 	At     time.Time
 	Text   string
 	Known  bool // false for a line Claude Code queued without its text: a slash command typed while busy, most often
@@ -428,7 +430,8 @@ func Read(r io.Reader) (Frontier, error) {
 
 func (f *Frontier) take(p Prompt, q *queue) {
 	// A typed /compact is recorded as text, then as markup once it ends: one prompt.
-	if n := len(f.Prompts); n > 0 && f.Prompts[n-1].Text == p.Text {
+	if n := len(f.Prompts); n > 0 && f.Prompts[n-1].Text == p.Text && strings.HasPrefix(p.Text, "/") {
+		p.First = cmp.Or(f.Prompts[n-1].First, f.Prompts[n-1].ID)
 		f.Prompts[n-1] = p
 	} else {
 		f.Prompts = append(f.Prompts, p)

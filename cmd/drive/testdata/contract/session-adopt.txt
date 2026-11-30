@@ -1,0 +1,21 @@
+$ drive adopt a00002 --as T1 --goal Drain the pool in one step.
+exit 0
+--- stdout
+adopted T1: block a00002, account acct@example.com, $ROOT/work; read all 16 lines below:
+--- what it was told ---
+[10-23 02:00]
+onboard
+--- end ---
+- T1: done at T1@46ab799f
+  goal: Drain the pool in one step.
+--- T1's reply, 38 characters ---
+analysis: the pool drains in two steps
+--- end of T1's reply ---
+  T1's transcript shows, by claude-steps (a subagent's work and some commits go unseen):
+    build   01:10 (50m ago)  requested: pasted implement-now, 4 commits since
+    review  01:40 (20m ago)  review-r1, 1 commit since, result back 01:50; asked after that: pasted strategic-review-brief at 01:55
+    verify  01:39 (21m ago)  requested: pasted verify, 1 commit since
+    no step under spec, docs
+    4 commits seen, the newest 01:52 (8m ago)
+  next for T1: decide its step from the above, on T1@46ab799f
+--- stderr

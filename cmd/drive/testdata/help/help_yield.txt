@@ -1,0 +1,30 @@
+Usage: drive yield <session> <why> ... [flags]
+
+Hand a session to its owner until you adopt it back: no wake, and nothing sent to it.
+
+For a session the owner wants to themselves for a while. No turn of its
+wakes you and every action on it is refused, until adopt takes it back on
+the owner's word and prints what was said. The watchdog still says if it is
+gone.
+
+Arguments:
+  <session>            The session's label.
+  <why> ...            What the owner has it for, in their words, since their page shows it.
+
+Inherited flags:
+  -h, --help           Show context-sensitive help.
+      --batch=NAME     Act in this batch, as drive prints its name, instead of the driver's current
+                       one. It may stand anywhere on the line.
+      --driver=NAME    Act in the batch this driver drives now; a chat driver's name is its
+                       webhook's. It may stand anywhere on the line.
+
+Examples:
+  drive yield cut-turn 'asking it some questions before its consult'
+
+Exit codes:
+  0    success
+  1    refused: nothing was done; next: says what to run instead
+  2    invalid arguments; nothing was run
+  3    tried and did not end as asked; the message says what did happen
+  4    the session's login was rejected; next: relaunches it on another account, or says to tell the
+       owner

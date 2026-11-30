@@ -9,12 +9,37 @@ exit 0
   },
   {
     "at": "2026-10-23T01:00:00Z",
+    "kind": "refused",
+    "session": "a00001",
+    "reason": "a00001 is not in batch b1, whose driver acts only on its own sessions"
+  },
+  {
+    "at": "2026-10-23T01:00:00Z",
+    "kind": "refused",
+    "session": "a00001",
+    "reason": "a session that joins needs a label: one word for its work, such as search"
+  },
+  {
+    "at": "2026-10-23T01:00:00Z",
     "kind": "adopt",
     "session": "T1",
     "block": "block:00000000-0000-0000-0000-000000a00001",
     "sid": "sid-1",
     "account": "acct@example.com",
-    "dir": "$ROOT/work"
+    "dir": "$ROOT/work",
+    "view": "T1@e274d317"
+  },
+  {
+    "at": "2026-10-23T01:00:00Z",
+    "kind": "goal",
+    "session": "T1",
+    "goal": "Make the pool drain in one step."
+  },
+  {
+    "at": "2026-10-23T01:00:00Z",
+    "kind": "refused",
+    "session": "T1",
+    "reason": "T1 is already in batch b1, and its driver has it"
   },
   {
     "at": "2026-10-23T01:00:00Z",
@@ -25,8 +50,7 @@ exit 0
     "key": "land-pr",
     "path": "$HOME/state/batches/b1/sends/T1-1.md",
     "text": "@$HOME/state/batches/b1/sends/T1-1.md",
-    "notice": true,
-    "view": "a00001@e274d317"
+    "view": "T1@e274d317"
   },
   {
     "at": "2026-10-23T01:00:03Z",
@@ -37,9 +61,11 @@ exit 0
     "key": "land-pr",
     "path": "$HOME/state/batches/b1/sends/T1-1.md",
     "text": "@$HOME/state/batches/b1/sends/T1-1.md",
-    "notice": true,
+    "prompts": [
+      "u-000006"
+    ],
     "outcome": "arrived",
-    "view": "a00001@e274d317"
+    "view": "T1@e274d317"
   },
   {
     "at": "2026-10-23T01:02:03Z",
@@ -48,11 +74,21 @@ exit 0
     "reason": "T1 has moved past view T1@00000000: it has received another prompt since: the land-pr snippet drive sent at 02:00"
   },
   {
+    "at": "2026-10-23T01:02:03Z",
+    "kind": "adopt",
+    "session": "T2",
+    "block": "block:00000000-0000-0000-0000-000000a00002",
+    "sid": "sid-2",
+    "account": "acct@example.com",
+    "dir": "$ROOT/work",
+    "view": "T2@46abfde4"
+  },
+  {
     "at": "2026-10-23T01:02:04Z",
     "kind": "respond",
-    "session": "a00002",
+    "session": "T2",
     "outcome": "working",
-    "view": "a00002@46abfde4",
+    "view": "T2@46abfde4",
     "action": "approve",
     "call": "Bash: pnpm install"
   },
@@ -154,8 +190,7 @@ exit 0
     "session": "J1",
     "intent": "intent-3",
     "mode": "typed",
-    "text": "Review the spec in docs/spec.md @$HOME/state/batches/b1/sends/J1-1.md",
-    "notice": true,
+    "text": "Review the spec in docs/spec.md",
     "view": "J1@bd50bd50"
   },
   {
@@ -164,8 +199,10 @@ exit 0
     "session": "J1",
     "intent": "intent-3",
     "mode": "typed",
-    "text": "Review the spec in docs/spec.md @$HOME/state/batches/b1/sends/J1-1.md",
-    "notice": true,
+    "text": "Review the spec in docs/spec.md",
+    "prompts": [
+      "u-000009"
+    ],
     "outcome": "arrived",
     "view": "J1@bd50bd50"
   },

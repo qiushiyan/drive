@@ -1,4 +1,4 @@
-$ drive respond a00002@46abfde4 yes
+$ drive respond T2@46abfde4 yes
 exit 2
 --- stdout
 --- stderr

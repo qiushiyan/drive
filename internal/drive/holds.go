@@ -71,6 +71,10 @@ func (d *Driver) holdNext(b *batch.Batch, h heldBy, label, view, retry string, o
 				label, d.run("park", view, text("waits for "+h.Name+", held by "+h.Session)), h.Name, d.run("watch", "--due"))
 		}
 	}
+	if h.kind == holdOwner {
+		return fmt.Sprintf("%s's owner has it, so no wake says when %s is done with; if their turns there are not what it was taken for, hand it back, saying why: %s; then send this again: %s",
+			h.Session, h.Name, d.run("free", h.Name, text("…")), retry)
+	}
 	if h.kind == holdJob {
 		// A job can outlast what the hold was taken for by hours, as an eval
 		// started beside a release did: only the driver can tell the two apart.
@@ -125,6 +129,7 @@ const (
 	holdPrompt                  // its holder waits on a prompt
 	holdJob                     // its holder's turn ended, and a background job it started still runs
 	holdUnread                  // its holder cannot be read, so nothing says where its turn stands
+	holdOwner                   // its holder works, or waits, for its owner, who has it: only they or its driver can say whether that is the held work
 )
 
 // heldBy is a hold as it stands: the taking, what keeps it, and, where a job
@@ -139,9 +144,9 @@ type heldBy struct {
 // held says the hold stands.
 func (h heldBy) held() bool { return h.kind != holdFree }
 
-// freeable says its driver may hand it back: only a job keeps it, and only
-// the driver can say the job is not the held work.
-func (h heldBy) freeable() bool { return h.kind == holdJob }
+// freeable says its driver may hand it back: a job keeps it, or its owner's
+// own turns do, and only the driver can say that is not the held work.
+func (h heldBy) freeable() bool { return h.kind == holdJob || h.kind == holdOwner }
 
 // why says what keeps it, after "held by S2 since 14:45, ".
 func (h heldBy) why() string {
@@ -156,6 +161,8 @@ func (h heldBy) why() string {
 		return "whose turn ended, but a background job it started still runs: " + clip(h.job.Command, 120)
 	case holdUnread:
 		return "whose session cannot be read"
+	case holdOwner:
+		return "whose owner has it"
 	}
 	return "whose turn is still running"
 }
@@ -188,6 +195,9 @@ func (d *Driver) holder(evs []batch.Event, members []*batch.Member, name, label 
 		if errors.Is(err, session.ErrNoClaude) || err != nil && !d.blockExists(m.Block) {
 			return hb
 		}
+		if err == nil && m.SID != "" && s.ID != "" && s.ID != m.SID {
+			return hb // another conversation runs there: the holder's is gone
+		}
 		var f turn.Frontier
 		if err == nil {
 			f, err = s.Frontier()
@@ -212,6 +222,11 @@ func (d *Driver) holder(evs []batch.Event, members []*batch.Member, name, label 
 			// A turn that ended while a job it started runs, such as a wait on
 			// checks before a merge, resumes when the job ends.
 			hb.kind, hb.job, hb.view = holdJob, &t.Jobs[0], turn.ViewOf(m.Label, s.ID, f).String()
+		}
+		if hb.held() && m.Stand.Custody == batch.Yielded {
+			// A turn its owner started reads as the held one's, and no wake of
+			// its comes to say which it was.
+			hb.kind, hb.job = holdOwner, nil
 		}
 		return hb
 	}
@@ -259,7 +274,7 @@ func sentSince(evs []batch.Event, h batch.Hold) bool {
 		case e.Kind != batch.KindSend || e.Session != h.Session || e.Outcome == "":
 		case e.Intent == h.Intent:
 			took = e.At
-		case !took.IsZero() && e.Mode != "notice" && e.At.After(took):
+		case !took.IsZero() && !batch.OldNotice(e) && e.At.After(took):
 			return true
 		}
 	}
@@ -338,7 +353,10 @@ func (d *Driver) Free(name, reason string) (*Freed, error) {
 			holder = h.Session
 			return d.unfreed(b, members, h, again)
 		default:
-			out.By, out.Since, out.Job = h.Session, h.Since, h.job.Command
+			out.By, out.Since = h.Session, h.Since
+			if h.job != nil {
+				out.Job = h.job.Command
+			}
 			if err := b.Append(batch.Event{At: d.now(), Kind: batch.KindFree, Session: h.Session, Hold: name, Intent: h.Intent, Reason: reason}); err != nil {
 				return err
 			}

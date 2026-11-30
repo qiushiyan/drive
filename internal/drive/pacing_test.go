@@ -950,7 +950,7 @@ func TestTheWatchdogPostsOnlyWhatNeedsADriver(t *testing.T) {
 	l := hook(t, r)
 	s := r.w.Add("S1")
 	done(s, "onboard", "analysis")
-	if _, err := r.d.Send(r.view(s.Block[len(s.Block)-6:]), drive.Step{Line: "go"}, drive.SendOptions{Label: "S1"}); err != nil {
+	if _, err := r.d.Send(r.joins(s, "S1"), drive.Step{Line: "go"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	reports, err := r.d.DueAll()

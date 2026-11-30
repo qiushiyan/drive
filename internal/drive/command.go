@@ -80,9 +80,6 @@ func (d *Driver) sendCommand(view string, step Step, opt SendOptions) string {
 	if opt.Hold != "" {
 		words = append(words, "--hold", opt.Hold)
 	}
-	if opt.Label != "" {
-		words = append(words, "--as", opt.Label)
-	}
 	return d.run(words...)
 }
 

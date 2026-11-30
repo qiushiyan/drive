@@ -16,6 +16,8 @@ exit 0
       "sid": "sid-2",
       "block": "a00002",
       "window": "2",
+      "dir": "$ROOT/work",
+      "goal": "Drain the pool in one step.",
       "state": "done",
       "for_seconds": 182,
       "account": "acct@example.com",
@@ -31,25 +33,7 @@ exit 0
     }
   ],
   "closed": 0,
-  "others": [
-    {
-      "label": "a00001",
-      "sid": "sid-1",
-      "block": "a00001",
-      "window": "1",
-      "name": "driver",
-      "state": "done",
-      "for_seconds": 183,
-      "account": "acct@example.com",
-      "input": "empty",
-      "stage": "",
-      "last_sent": "",
-      "watch": "",
-      "unhandled_wake": false,
-      "view": "a00001@e274d317",
-      "jobs": []
-    }
-  ],
+  "others": [],
   "holds": [],
   "open_asks": [],
   "grants": [],

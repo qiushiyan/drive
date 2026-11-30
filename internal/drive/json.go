@@ -45,6 +45,9 @@ type rowDoc struct {
 	Block         string          `json:"block"`
 	Window        string          `json:"window"`
 	Name          string          `json:"name,omitempty"`
+	Tab           string          `json:"tab,omitempty"`
+	RexSession    string          `json:"rex_session,omitempty"`
+	Dir           string          `json:"dir,omitempty"`
 	DrivenBy      string          `json:"driven_by,omitempty"`
 	Goal          string          `json:"goal,omitempty"`
 	State         string          `json:"state"`
@@ -119,7 +122,7 @@ func (st *Status) JSON() any {
 	rows := func(rs []Row) []rowDoc {
 		out := []rowDoc{}
 		for _, r := range rs {
-			d := rowDoc{Label: r.Label, SID: r.SID, Block: rex.Short(r.Block), Window: r.Window, Name: r.Name, DrivenBy: r.DrivenBy, Goal: r.Goal, State: string(r.State),
+			d := rowDoc{Label: r.Label, SID: r.SID, Block: rex.Short(r.Block), Window: r.Window, Name: r.Name, Tab: r.Tab, RexSession: r.Rex, Dir: r.Dir, DrivenBy: r.DrivenBy, Goal: r.Goal, State: string(r.State),
 				ForSeconds: int(r.For.Seconds()), Account: r.Account, Input: string(r.Input), LastSent: r.LastSent,
 				Watch: r.Watch, UnhandledWake: r.Unhandled, WakeDue: r.Due, View: viewOrEmpty(r.View), Error: r.Error, Next: r.Next, Jobs: jobs(r.Jobs)}
 			if r.Input == "typed" || r.Input == "suggestion" {
@@ -182,13 +185,23 @@ type readDoc struct {
 	View      string          `json:"view,omitempty"`
 	Next      string          `json:"next,omitempty"`
 	DrivenBy  string          `json:"driven_by,omitempty"`
+	OwnerHas  string          `json:"owner_has,omitempty"`
+	Foreign   []promptDoc     `json:"not_by_drive,omitempty"`
 	Jobs      []session.Shell `json:"jobs"`
+}
+
+type promptDoc struct {
+	At   time.Time `json:"at"`
+	Text string    `json:"text"`
 }
 
 // JSON is what read --json prints.
 func (r *Reading) JSON() any {
 	d := readDoc{Session: r.Label, SID: r.SID, Goal: r.Goal, State: string(r.State), Account: r.Account, Input: string(r.Input), Text: r.Body,
-		View: viewOrEmpty(r.View), Next: r.Next, DrivenBy: r.DrivenBy, Jobs: jobs(r.Jobs)}
+		View: viewOrEmpty(r.View), Next: r.Next, DrivenBy: r.DrivenBy, OwnerHas: r.Held, Jobs: jobs(r.Jobs)}
+	for _, p := range r.Foreign {
+		d.Foreign = append(d.Foreign, promptDoc{At: p.At, Text: promptText(p)})
+	}
 	if r.Input == "typed" || r.Input == "suggestion" {
 		d.InputText = r.Typed
 	}

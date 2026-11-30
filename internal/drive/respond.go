@@ -178,8 +178,8 @@ func (d *Driver) Park(view, reason string, until time.Time) (err error) {
 	}
 	defer a.finish(&err)
 	o := a.o
-	if b == nil || o.Member == nil {
-		return &Refused{Reason: fmt.Sprintf("%s is not in the batch", o.Label)}
+	if b == nil {
+		return &Refused{Reason: fmt.Sprintf("%s is in no batch, so nothing wakes anyone for it and there is nothing to park", o.Label)}
 	}
 	evs, err := b.Events()
 	if err != nil {
@@ -353,7 +353,7 @@ func (d *Driver) CloseGoneTo(label, asksTo string) (out *ClosedGone, err error) 
 		_, err := turn.ParseView(label)
 		return nil, &Refused{Reason: err.Error()}
 	}
-	a, err := d.take(b, m.Label, m.Block, "closing "+m.Label)
+	a, err := d.take(b, m.Label, m.Block, "closing "+m.Label, toEnd)
 	if err != nil {
 		return nil, err
 	}

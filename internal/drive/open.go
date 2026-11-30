@@ -50,7 +50,7 @@ type Opened struct {
 }
 
 // Open starts a session in a new block under label and sends it its first
-// step, the notice ahead of it. A label already open in the batch is refused,
+// step. A label already open in the batch is refused,
 // so two drivers deciding at once open one session, not two. The step and
 // the hold are checked before anything opens: a refusal means no block was
 // opened, and anything that goes wrong after one has is a failure saying so.
@@ -141,7 +141,7 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 	whole := d.openCommand(label, asked, step) // the open as it was asked for, its step on it
 	if !step.empty() && !composed {
 		// The account is the launcher's choice, so skills are read from the default one.
-		if _, err := d.plan(opt.Dir, filepath.Join(d.Cfg.Home, ".claude"), step, !d.readNotice(b, opt.Resume), false); err != nil {
+		if _, err := d.plan(opt.Dir, filepath.Join(d.Cfg.Home, ".claude"), step, false); err != nil {
 			return nil, err
 		}
 	}
@@ -160,6 +160,12 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 				return &Refused{Reason: fmt.Sprintf("%s is already open as block %s (since %s)", label, rex.Short(m.Block), m.Joined.In(b.Zone()).Format("15:04")),
 					Next: "send to it instead: " + d.run("read", label)}
 			}
+		}
+		// Two processes on one conversation write over each other's turns, and
+		// a tab its owner reopened by hand already runs it (2026-11-29).
+		if block, runs := d.runsIn(opt.Resume); runs {
+			return &Refused{Reason: fmt.Sprintf("that conversation already runs, in block %s, and a second process would run on it too", rex.Short(block)),
+				Next: "bring it in where it runs: " + d.adoptCommand(batch.Members(evs), opt.Resume, block, label)}
 		}
 		if opt.Hold != "" {
 			if h := d.holder(evs, batch.Members(evs), opt.Hold, label); h.held() {
@@ -236,7 +242,7 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 			}
 		}
 	}
-	a, err := d.take(b, label, block, fmt.Sprintf("sending %s its first step", label))
+	a, err := d.take(b, label, block, fmt.Sprintf("sending %s its first step", label), toAct)
 	if err != nil {
 		return out, err
 	}
@@ -253,8 +259,7 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 	}
 	f, _ := s.Frontier()
 	a.o = &Observation{in: b, Label: label, Session: s, Frontier: f, View: turn.ViewOf(label, s.ID, f)}
-	// A resumed session read the notice in the conversation it resumes.
-	p, err := d.plan(s.Dir, s.Config, step, !d.readNotice(b, opt.Resume), false)
+	p, err := d.plan(s.Dir, s.Config, step, false)
 	if err != nil {
 		return out, err
 	}
@@ -488,23 +493,4 @@ func (d *Driver) awaitSession(block string, limit time.Duration) (*session.Sessi
 		}
 	}
 	return nil, fmt.Errorf("no session")
-}
-
-// readNotice says whether the session an open resumes read the notice in
-// this batch; a session whose first step never reached it gets the notice
-// with its relaunch.
-func (d *Driver) readNotice(b *batch.Batch, sid string) bool {
-	if sid == "" {
-		return false
-	}
-	evs, err := b.Events()
-	if err != nil {
-		return false
-	}
-	for _, m := range batch.Members(evs) {
-		if m.SID == sid && (m.Noticed || m.Resumed) {
-			return true
-		}
-	}
-	return false
 }

@@ -13,7 +13,7 @@ const (
 	KindBatch      = "batch"
 	KindOpenIntent = "open-intent"  // a session is being opened under this label
 	KindOpen       = "open"         // it opened: its block, account, directory
-	KindAdopt      = "adopt"        // a session drive did not open joined the batch
+	KindAdopt      = "adopt"        // a session drive did not open joined the batch, or a member came back to its driver, from its owner or in another block (Ref its conversation); View and Jobs are what its driver was shown of a turn that was over
 	KindSendIntent = "send-intent"  // recorded before typing, so a crash leaves a trace
 	KindSend       = "send"         // a send that reached its session, or may have: Outcome arrived, queued, recovered, garbled, other (something else came) or unknown
 	KindRespond    = "respond"      // approve, deny or interrupt
@@ -24,6 +24,7 @@ const (
 	KindTaken      = "taken"        // a session driver's listener took every wake left for it until then
 	KindDriver     = "driver"       // the Claude Code session that drives a session batch: SID, Block, Account (its config directory)
 	KindPark       = "park"
+	KindYield      = "yield" // its owner has it until an adopt takes it back: Reason why
 	KindClose      = "close"
 	KindFree       = "free"    // a hold handed back: by a driver, when only a job of its holder kept it, or by a step sent to its holder without it once the held step had ended: Hold, Session its holder, Reason
 	KindRefused    = "refused" // an action drive would not take, and why
@@ -116,7 +117,7 @@ func Unable(evs []Event, now time.Time) map[string]time.Time {
 func ByDriver(e Event) bool { return byDriver[e.Kind] }
 
 var byDriver = map[string]bool{
-	KindSendIntent: true, KindSend: true, KindRespond: true, KindPark: true,
+	KindSendIntent: true, KindSend: true, KindRespond: true, KindPark: true, KindYield: true, KindAdopt: true,
 	KindClose: true, KindWatch: true, KindRefused: true, KindOpenIntent: true, KindOpen: true,
 	KindFree: true,
 }
@@ -134,7 +135,7 @@ func Acted(e Event) bool {
 		return e.SID != ""
 	case KindWatch:
 		return e.Session == "" // a timer
-	case KindRespond, KindAdopt, KindPark, KindClose:
+	case KindRespond, KindAdopt, KindPark, KindYield, KindClose:
 		return true
 	}
 	return false
@@ -145,7 +146,7 @@ func Acted(e Event) bool {
 // them with no driver running, nor does anything a watch writes.
 func Heard(e Event) bool {
 	switch e.Kind {
-	case KindSeen, KindSendIntent, KindSend, KindRespond, KindPark, KindClose, KindOpenIntent, KindOpen, KindAdopt,
+	case KindSeen, KindSendIntent, KindSend, KindRespond, KindPark, KindYield, KindClose, KindOpenIntent, KindOpen, KindAdopt,
 		KindRefused, KindAsk, KindAnswer, KindRestate, KindGrant, KindGoal, KindCleanup, KindFree, KindDriver:
 		return true
 	case KindNote:
@@ -166,18 +167,21 @@ type Event struct {
 	Model   string    `json:"model,omitempty"`  // on an open: the model it was asked to run on
 	Effort  string    `json:"effort,omitempty"` // on an open: the effort level it was asked to run at
 
-	Intent  string `json:"intent,omitempty"`  // joins a send-intent or open-intent to its outcome
-	Mode    string `json:"mode,omitempty"`    // typed or file
-	Key     string `json:"key,omitempty"`     // the snippet a step came from
-	Path    string `json:"path,omitempty"`    // the file sent
-	Text    string `json:"text,omitempty"`    // what was typed into the session
-	Notice  bool   `json:"notice,omitempty"`  // the step carried the notice
-	Outcome string `json:"outcome,omitempty"` // arrived, queued, unknown, recovered, …
-	Reason  string `json:"reason,omitempty"`
-	Hold    string `json:"hold,omitempty"`
-	View    string `json:"view,omitempty"` // the view an action was decided on
-	Action  string `json:"action,omitempty"`
-	Call    string `json:"call,omitempty"` // the tool call a respond answered
+	Intent string `json:"intent,omitempty"` // joins a send-intent or open-intent to its outcome
+	Mode   string `json:"mode,omitempty"`   // typed or file
+	Key    string `json:"key,omitempty"`    // the snippet a step came from
+	Path   string `json:"path,omitempty"`   // the file sent
+	Text   string `json:"text,omitempty"`   // what was typed into the session
+	Notice bool   `json:"notice,omitempty"` // on an older drive's send: it carried the notice
+	// Prompts, on a send, are the ids of the prompts it put in the session, as
+	// its transcript has them: what drive typed is known by these.
+	Prompts []string `json:"prompts,omitempty"`
+	Outcome string   `json:"outcome,omitempty"` // arrived, queued, unknown, recovered, …
+	Reason  string   `json:"reason,omitempty"`
+	Hold    string   `json:"hold,omitempty"`
+	View    string   `json:"view,omitempty"` // the view an action was decided on
+	Action  string   `json:"action,omitempty"`
+	Call    string   `json:"call,omitempty"` // the tool call a respond answered
 
 	ID             string `json:"id,omitempty"`     // G1, A1, N1
 	Ref            string `json:"ref,omitempty"`    // the ask an answer answers or a restate restates, or an ask replaces; the session an open resumed
@@ -210,6 +214,10 @@ type Event struct {
 	Due    time.Time `json:"due,omitzero"`
 	HeldBy string    `json:"held_by,omitempty"`
 }
+
+// OldNotice says e is a turn an older drive sent a session ahead of its first
+// step, to read the notice it no longer sends: no step of its driver's.
+func OldNotice(e Event) bool { return e.Mode == "notice" }
 
 // Delivered says a wake reached its driver's door: the webhook took it, or it
 // was left for a session driver's listener. Neither says a driver heard it.
@@ -245,13 +253,12 @@ type Member struct {
 	Stand    Stand
 	Closed   bool
 	ClosedAt time.Time
-	Resumed  bool // it carries on a session that read the notice in this batch
 	// LastAction is the latest thing a driver did to it: a send, a respond, a park.
 	LastAction time.Time
 	LastSend   *Event
-	// Noticed says a send that carried the notice reached the session:
-	// arrived, queued or recovered. One left unknown or garbled may not have.
-	Noticed bool
+	// Shown is when its driver was last shown what it had been told: when it
+	// joined, or came back from its owner or in another block.
+	Shown time.Time
 	// Wake is what the log says of its wake: the watch armed for it, the posts
 	// made about it and whether a driver answered them.
 	Wake WakeRecord
@@ -259,7 +266,9 @@ type Member struct {
 	// gone, watch-failing or park. Each counts once a driver left a trace after it.
 	Notices map[string]Notice
 
-	born int // the position of the open or adoption that put it in its block
+	born     int    // the position of the open or adoption that put it in its block
+	adopt    *Event // the newest adoption that showed its driver a turn that was over
+	adoptPos int    // its position
 }
 
 // NoticePark is the watchdog telling a driver of a park nothing on record
@@ -285,11 +294,29 @@ func (m *Member) heard() {
 	}
 }
 
+// showed notes an adoption that showed the driver a turn that was over, e at
+// position pos.
+func (m *Member) showed(e *Event, pos int) {
+	if e.View != "" {
+		m.adopt, m.adoptPos = e, pos
+	}
+}
+
+// addShown gives the member's wake record the adoption that showed its driver
+// the session, once its posts reach position before: a wake for that view
+// would tell the driver what it has just read, so it stands as one it heard.
+func (m *Member) addShown(before int) {
+	if e := m.adopt; e != nil && m.adoptPos < before {
+		m.adopt = nil
+		m.Wake.add(&Post{Session: e.Session, Block: e.Block, View: e.View, Jobs: e.Jobs, Began: e.At, Ended: e.At, Inbox: true,
+			Heard: e.At, shown: true, began: m.adoptPos, ended: m.adoptPos})
+	}
+}
+
 // Members derives the batch's sessions, in the order they joined.
 func Members(evs []Event) []*Member {
 	var order []*Member
 	by := map[string]*Member{}
-	read := map[string]bool{} // session ids that read the notice
 	goals := map[string]string{}
 	opening := map[string]string{} // an open's intent, to the goal it sets once the block opens
 	asked := map[string]*Event{}   // an open's intent, to the request it recorded
@@ -326,20 +353,34 @@ func Members(evs []Event) []*Member {
 				old.SID, old.Account, old.Dir = cmp.Or(e.SID, old.SID), cmp.Or(e.Account, old.Account), cmp.Or(e.Dir, old.Dir)
 				old.Model, old.Effort = cmp.Or(e.Model, old.Model), cmp.Or(e.Effort, old.Effort)
 				old.Starting, old.Opening = false, nil
+				if e.Kind == KindAdopt {
+					old.Stand, old.Shown = Stand{}, e.At // its driver's again, from its owner
+					old.showed(e, i+1)
+					delete(old.Notices, NoticePark)
+				}
 				continue
 			}
-			m = &Member{Label: e.Session, Block: e.Block, SID: e.SID, Account: e.Account, Dir: e.Dir, Model: e.Model, Effort: e.Effort, Joined: e.At, Resumed: read[e.Ref], born: i + 1,
+			m = &Member{Label: e.Session, Block: e.Block, SID: e.SID, Account: e.Account, Dir: e.Dir, Model: e.Model, Effort: e.Effort, Joined: e.At, Shown: e.At, born: i + 1,
 				Starting: !started, Ref: e.Ref}
 			if m.Starting && e.Intent != "" {
 				m.Opening = asked[e.Intent]
 			}
+			if e.Kind == KindAdopt {
+				m.showed(e, i+1)
+			}
 			if old, ok := by[e.Session]; ok {
 				if e.Ref != "" && e.Ref == old.SID {
-					// Its own conversation resumed in a new block, as after Rex
-					// restarted: what its driver did with it stands, its park
-					// among it. Its wake is the new block's.
+					// Its own conversation in a new block, as after Rex restarted:
+					// what its driver did with it stands, its park among it, and
+					// a reopen still knows the model it was opened on. Its wake
+					// is the new block's, and its driver bringing it back ends
+					// its owner having it.
 					m.SID = cmp.Or(m.SID, old.SID)
-					m.Stand, m.LastAction, m.LastSend, m.Noticed = old.Stand, old.LastAction, old.LastSend, old.Noticed
+					m.Account, m.Dir, m.Model, m.Effort = cmp.Or(m.Account, old.Account), cmp.Or(m.Dir, old.Dir), cmp.Or(m.Model, old.Model), cmp.Or(m.Effort, old.Effort)
+					m.LastAction, m.LastSend = old.LastAction, old.LastSend
+					if old.Stand.Custody != Yielded {
+						m.Stand = old.Stand
+					}
 				}
 				*old = *m // reopened under the same label
 				m = old
@@ -351,9 +392,6 @@ func Members(evs []Event) []*Member {
 			if m != nil && e.Outcome != "" {
 				m.LastAction, m.LastSend, m.Stand = e.At, e, Stand{}
 				delete(m.Notices, NoticePark)
-				if e.Notice && Delivered(e.Outcome) {
-					m.Noticed, read[m.SID] = true, true
-				}
 			}
 		case KindRespond:
 			if m != nil {
@@ -363,6 +401,11 @@ func Members(evs []Event) []*Member {
 			if m != nil {
 				m.Stand, m.LastAction = Stand{Custody: Parked, Why: e.Reason, At: e.At, Until: e.Due}, e.At
 				// A new park is told of afresh, its own time with it.
+				delete(m.Notices, NoticePark)
+			}
+		case KindYield:
+			if m != nil {
+				m.Stand, m.LastAction = Stand{Custody: Yielded, Why: e.Reason, At: e.At}, e.At
 				delete(m.Notices, NoticePark)
 			}
 		case KindClose:
@@ -400,10 +443,12 @@ func Members(evs []Event) []*Member {
 	for i := range posts {
 		p := &posts[i]
 		if m := by[p.Session]; m != nil && p.began > m.born && (p.Block == "" || m.Block == "" || p.Block == m.Block) {
+			m.addShown(p.began)
 			m.Wake.add(p)
 		}
 	}
 	for _, m := range order {
+		m.addShown(len(evs) + 1)
 		m.Goal = goals[m.Label]
 		m.Wake.acted = m.LastAction
 	}

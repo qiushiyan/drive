@@ -122,7 +122,7 @@ func pageBatch(t *testing.T) (*rig, *pageProgress) {
 	join := func(label string) *testkit.Claude {
 		c := r.w.Add(label)
 		done(c, "x", "y")
-		if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "onboard"}, drive.SendOptions{Label: label}); err != nil {
+		if _, err := r.d.Send(r.joins(c, label), drive.Step{Line: "onboard"}, drive.SendOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		return c
@@ -301,7 +301,7 @@ func TestTheWakeLineSaysWhatTheWakeIs(t *testing.T) {
 	for _, label := range []string{"K", "N"} {
 		c := r.w.Add(label)
 		done(c, "onboard", "analysis")
-		if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "review"}, drive.SendOptions{Label: label}); err != nil {
+		if _, err := r.d.Send(r.joins(c, label), drive.Step{Line: "review"}, drive.SendOptions{}); err != nil {
 			t.Fatal(err)
 		}
 		if label == "K" {
@@ -706,7 +706,7 @@ func TestWhatWasNotReadIsNotNone(t *testing.T) {
 	r.d.Cfg.Webhook = config.Webhook{URL: "http://127.0.0.1:1/none"}
 	c := r.w.Add("K")
 	done(c, "onboard", "analysis")
-	if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "review"}, drive.SendOptions{Label: "K"}); err != nil {
+	if _, err := r.d.Send(r.joins(c, "K"), drive.Step{Line: "review"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	ov, err := r.d.Overview(false)
@@ -801,7 +801,7 @@ func TestAWakeCountWithEverySessionUnreadIsNotRead(t *testing.T) {
 	r.d.Cfg.Webhook = config.Webhook{URL: "http://127.0.0.1:1/none"}
 	c := r.w.Add("K")
 	done(c, "onboard", "analysis")
-	if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "review"}, drive.SendOptions{Label: "K"}); err != nil {
+	if _, err := r.d.Send(r.joins(c, "K"), drive.Step{Line: "review"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	r.w.StatusFails = 100
@@ -1035,7 +1035,7 @@ func TestASessionsHistoryIsReadFromTheLog(t *testing.T) {
 	}
 	for label, wants := range map[string][]string{
 		"W": {`<span class="kind">Reopened</span>`, `<span class="kind">Answered its prompt:</span> approved.`, `<span class="kind">Woke the driver:</span> turn ended.`,
-			`<span class="kind">Failed:</span> watch ended without a wake: webhook answered 502`, `<span class="kind">Sent</span> “build it”`, `<span class="kind">Joined the batch</span>`},
+			`<span class="kind">Failed:</span> watch ended without a wake: webhook answered 502`, `<span class="kind">Sent</span> “build it”`, `<span class="kind">With its driver</span>`},
 		"C": {`<span class="kind">Closed</span>`},
 	} {
 		for _, want := range wants {

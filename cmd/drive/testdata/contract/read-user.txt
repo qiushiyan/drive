@@ -4,5 +4,6 @@ exit 0
 @$HOME/state/batches/b1/sends/T1-1.md
 
 T1 is done on account acct@example.com (session sid-1)
+goal: Make the pool drain in one step.
 view: T1@fefb9f5c
 --- stderr

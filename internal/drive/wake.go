@@ -83,14 +83,11 @@ func (d *Driver) Watch(ref string) (*Watched, error) {
 	if err != nil {
 		return nil, err
 	}
-	release, err := d.own(b, label, block, "arming "+label+"'s wake")
+	release, err := d.admit(b, label, block, "arming "+label+"'s wake", toAct)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
-	if err := d.ownedHere(b, label, block); err != nil {
-		return nil, err
-	}
 	o, err := d.observe(b, members, ref)
 	if err != nil {
 		return nil, err
@@ -415,6 +412,10 @@ func (d *Driver) claim(b *batch.Batch, e *Ending, p *pace) bool {
 			return nil
 		}
 		posts = true
+		if m := batch.Find(batch.Members(evs), e.Label); m != nil && !m.Stand.Acts() {
+			e.Covered = true // it went to its owner since this watch looked
+			return nil
+		}
 		e.post.heldBy = p.heldBy
 		view := ""
 		if e.View.Session != "" {
@@ -429,7 +430,7 @@ func (d *Driver) claim(b *batch.Batch, e *Ending, p *pace) bool {
 	if err != nil {
 		return true
 	}
-	if posts {
+	if posts && !e.Covered {
 		e.Also, e.claimed = also, true
 	}
 	return posts

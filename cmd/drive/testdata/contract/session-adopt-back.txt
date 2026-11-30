@@ -1,0 +1,21 @@
+$ drive adopt T1
+exit 0
+--- stdout
+T1 is yours again, its owner's since 10-23 02:03: block a00002, account acct@example.com, $ROOT/work; read all 16 lines below:
+--- typed in its window since your last step, not by drive ---
+[10-23 02:03]
+why two steps and not one?
+--- end ---
+- T1: done at T1@00a70a24
+  goal: Drain the pool in one step.
+--- T1's reply, 42 characters ---
+One would hold the lock through the drain.
+--- end of T1's reply ---
+  T1's transcript shows, by claude-steps (a subagent's work and some commits go unseen):
+    build   01:10 (53m ago)  requested: pasted implement-now, 4 commits since
+    review  01:40 (23m ago)  review-r1, 1 commit since, result back 01:50; asked after that: pasted strategic-review-brief at 01:55
+    verify  01:39 (24m ago)  requested: pasted verify, 1 commit since
+    no step under spec, docs
+    4 commits seen, the newest 01:52 (11m ago)
+  next for T1: decide its step from the above, on T1@00a70a24
+--- stderr

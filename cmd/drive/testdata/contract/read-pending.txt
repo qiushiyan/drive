@@ -1,10 +1,10 @@
-$ drive read a00002 --pending
+$ drive read T2 --pending
 exit 0
 --- stdout
 Bash:
 pnpm install
 
-a00002 is blocked:permission on account acct@example.com (session sid-2)
-view: a00002@46abfde4
-next: see what it asks (drive --batch b1 read a00002 --pending), then answer it: drive --batch b1 respond a00002@46abfde4 approve, or drive --batch b1 respond a00002@46abfde4 deny
+T2 is blocked:permission on account acct@example.com (session sid-2)
+view: T2@46abfde4
+next: see what it asks (drive --batch b1 read T2 --pending), then answer it: drive --batch b1 respond T2@46abfde4 approve, or drive --batch b1 respond T2@46abfde4 deny
 --- stderr

@@ -1,0 +1,5 @@
+$ drive --driver itell adopt a00001 --as I1
+exit 1
+--- stdout
+--- stderr
+drive: error: a00001 is ON in batch 2026-10-27, driver session-driver; only that driver acts on it

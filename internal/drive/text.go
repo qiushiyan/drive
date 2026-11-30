@@ -28,12 +28,6 @@ func (s *Sent) Text() string {
 		what = s.Path
 	}
 	extra := ""
-	switch {
-	case s.line != "":
-		what, extra = s.line, ", notice attached"
-	case s.Notice:
-		extra += ", notice first"
-	}
 	if s.From != "" {
 		extra += ", snippet from " + s.From
 	}
@@ -52,6 +46,57 @@ func (s *Sent) Text() string {
 		out.WriteString(fmt.Sprintf("%s is free: the step %s took it for has ended, and this one went without --hold %s, so another session's step can take it meanwhile\n", h, s.Label, h))
 	}
 	return out.String()
+}
+
+// Text is what an adopt prints: how the session came to its driver, what it
+// was told, then where it stands as a listener prints it.
+func (a *Adopted) Text() string {
+	where := fmt.Sprintf("block %s, account %s, %s", rex.Short(a.Block), orDash(a.Account), orDash(a.Dir))
+	var first string
+	switch {
+	case a.Joined && a.Was == "":
+		first = fmt.Sprintf("adopted %s: %s", a.Label, where)
+	case a.Joined:
+		first = fmt.Sprintf("%s is back, its conversation reopened: %s", a.Label, where)
+	case a.From.Custody == batch.Yielded:
+		first = fmt.Sprintf("%s is yours again, its owner's since %s: %s", a.Label, a.From.At.In(a.zone).Format("01-02 15:04"), where)
+	default:
+		first = fmt.Sprintf("%s moved to where its conversation runs: %s", a.Label, where)
+	}
+	switch {
+	case a.Watched:
+		first += "; wake armed"
+	case !a.Joined && a.From.Custody == batch.Parked:
+		first += "; it stays parked: " + a.From.Why
+	}
+	var body strings.Builder
+	what := "what it was told"
+	if !a.Joined {
+		what = "typed in its window since your last step, not by drive"
+	}
+	if len(a.Prompts) > 0 {
+		body.WriteString(promptsText(what, a.Prompts, a.zone))
+	} else if !a.Joined {
+		body.WriteString("nothing was " + what + "\n")
+	}
+	body.WriteString(a.woken.text(a.zone, a.now))
+	if a.Wait != "" && a.woken.Ending == nil {
+		fmt.Fprintf(&body, "next: hear its turn end: %s\n", a.Wait)
+	}
+	return counted(first, body.String())
+}
+
+// Text is what a yield prints.
+func (y *Yielded) Text() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s is its owner's: nothing wakes you for it, and nothing reaches it through drive, until you take it back on their word: %s\n", y.Label, y.Back)
+	for _, h := range y.Freed {
+		fmt.Fprintf(&b, "%s is free: the step %s took it for has ended\n", h, y.Label)
+	}
+	for _, h := range y.Holds {
+		b.WriteString(h + "\n")
+	}
+	return b.String()
 }
 
 // Text is what an open prints: the block it opened, then its first step.
@@ -233,6 +278,10 @@ func (r *Reading) Text() string {
 	if r.Goal != "" {
 		fmt.Fprintf(&b, "goal: %s\n", r.Goal)
 	}
+	b.WriteString(foreignLine(r.Foreign, r.zone))
+	if r.Held != "" {
+		b.WriteString(r.Held + "\n")
+	}
 	if r.DrivenBy != "" {
 		fmt.Fprintf(&b, "another driver drives it, and only that driver acts on it: %s\n", r.DrivenBy)
 	}
@@ -315,11 +364,14 @@ func (st *Status) Text(now time.Time) string {
 		b.WriteString("\nother Claude sessions in Rex:\n")
 		w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 		for _, r := range st.Others {
-			driven := ""
+			tab, driven := orDash(r.Tab), ""
+			if r.Rex != "" {
+				tab += " (Rex session " + r.Rex + ")"
+			}
 			if r.DrivenBy != "" {
 				driven = "\tanother driver's: " + r.DrivenBy
 			}
-			fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s%s\n", orDash(r.Window), r.Label, r.State, ago(r.For), r.Name, driven)
+			fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\t%s\t%s%s\n", orDash(r.Window), r.Label, r.State, ago(r.For), tab, orDash(tilde(r.Dir)), orDash(r.Account), driven)
 		}
 		w.Flush()
 	}
@@ -500,12 +552,6 @@ func describe(e batch.Event, zone *time.Location) string {
 		if e.Key != "" {
 			s = e.Outcome + ": snippet " + e.Key
 		}
-		switch {
-		case e.Notice && e.Mode == "typed":
-			s += " (the notice attached)"
-		case e.Notice:
-			s += " (the notice first)"
-		}
 		if e.Hold != "" {
 			s += " (holds " + e.Hold + ")"
 		}
@@ -517,6 +563,8 @@ func describe(e batch.Event, zone *time.Location) string {
 			return clip(openWords(e), 100) + " (goal: " + clip(e.Goal, 100) + ")"
 		}
 		return clip(openWords(e), 100)
+	case batch.KindYield:
+		return e.Reason
 	case batch.KindOpen, batch.KindAdopt:
 		return fmt.Sprintf("block %s, account %s, %s", rex.Short(e.Block), e.Account, e.Dir)
 	case batch.KindRespond:

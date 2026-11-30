@@ -53,9 +53,10 @@ func (c *StatusCmd) Help() string {
 Each session in the batch is read live, from Claude Code's own registry,
 its transcript and Rex, then the batch's holds, open asks, grants and
 unfinished actions are listed under the table. Other Claude sessions
-running in Rex are listed too, by window and block, so one the owner named
-can be brought into the batch by its block id; one another driver's batch
-drives says so, and only that driver acts on it.`
+running in Rex are listed too, each with its window, block, tab, directory
+and account, so one the owner named any of those ways can be adopted by its
+block; one another driver's batch drives says so, and only that driver acts
+on it.`
 }
 
 func (c *StatusCmd) HelpSections() []clikit.Section {
@@ -77,6 +78,7 @@ WAKE   armed, or armed while a job of its holds the wake, by the time it says | 
        | none, or ended without a wake: no wake comes until drive watch --due
        | parked, then what ends the park, then why: on A3 (an open ask) | behind HOLD
        | until MM-DD HH:MM, "which has come" once it has | with nothing to end it
+       | its owner has it, since when and why: leave it until they give it back
 Hold lines name who holds each hold, and who waits for it with the step it was refused;
 a free hold someone waits for gives the send or open to run for each waiter instead,
 and the watchdog wakes you about it once.
@@ -92,7 +94,8 @@ batch       name, driver (left out for a driver of no name), started, wake, webh
             rex_session, tz; null with no current batch
 sessions    a row per session in the batch; others, a row per Claude session outside it:
             label, sid (Claude Code's session id), block, window, name (Rex's label, outside
-            the batch), driven_by (outside the batch, the live batch of another driver's that
+            the batch), tab (its tab's name, outside the batch), rex_session (the Rex session it
+            is in, when not the batch's), dir (where it works), driven_by (outside the batch, the live batch of another driver's that
             drives it: its label there, the batch and the driver), goal (what it sets out to do, as recorded; left out when none is),
             state, for_seconds (in that state), account, input, input_text (a typed or
             suggested line), stage (the STAGE column's; "" for none seen, for unread and under
@@ -147,8 +150,8 @@ type ReadCmd struct {
 func (c *ReadCmd) Help() string {
 	return `
 Every mode prints what it read, then where the session stands, its goal as
-recorded, its view and next:; a session another driver drives says so, with
-no next:. A closed or gone session is read from its transcript as it ended,
+recorded, what was typed in its window since your last step, not by drive,
+its view and next:; a session another driver drives says so, with no next:. A closed or gone session is read from its transcript as it ended,
 with no view, since there is nothing left to act on but a gone one's close
 by its label; a gone one's next: is that close and the open that brings it
 back.`
@@ -158,7 +161,8 @@ func (c *ReadCmd) HelpSections() []clikit.Section {
 	return []clikit.Section{{Title: "JSON", Body: `
 session, sid, goal (what it sets out to do, as recorded; left out when none is), state, account,
 input, input_text (a typed or suggested line), text (what was read), at (when it was written),
-view (left out for a closed or gone session), next, driven_by (for a session another driver's
+not_by_drive (what it was told since the last step drive sent it, not by drive: at, text; left out
+when nothing), owner_has (since when and why, for a session its owner has; left out otherwise), view (left out for a closed or gone session), next, driven_by (for a session another driver's
 batch drives, its label there, the batch and the driver; it has no next), jobs (started, command)`}}
 }
 
@@ -273,24 +277,23 @@ A step is one of:
 A file or a snippet whose first line starts a skill the session has is typed
 as that line with the rest attached, so its prompt opens with the skill; one
 that runs only when typed is never queued.
-Text that starts with a dash goes after --, which ends the flags.
-The first step a session gets in a batch carries the owner's notice: at the head
-of its file, or attached after its line.`}}
+Text that starts with a dash goes after --, which ends the flags.`}}
 
 type SendCmd struct {
 	View  string `arg:"" help:"The view the step was decided on, as read, wait, status or a wake printed it (search@3fa91c07)."`
 	Step  `embed:""`
 	Queue bool   `help:"Send to a working session, which takes the step mid-turn: the view then needs only that no prompt came since. A session on a prompt takes nothing until it is answered."`
 	Hold  string `placeholder:"NAME" help:"Name what this step uses that only one session may use at a time, such as a release or commits into a shared checkout. A second send or open naming it is refused, saying why, while this step's turn runs, waits on a prompt, or runs a background job it started. The hold covers this step: a later step that still does the held work names it again."`
-	As    string `placeholder:"LABEL" help:"The label a session outside the batch joins it under, on its first send: a name for its work, such as search."`
+	As    string `hidden:"" help:"An older drive joined a session at its first send; adopt does now."`
 }
 
 func (c *SendCmd) Help() string {
 	return `
-The send is refused, and nothing reaches the session, when the session has
-moved past the view, when it waits on a prompt (answer it first), when its
-input box holds a line someone may have typed, or when another session
-holds what --hold names. Its screen is drawn again before the box is
+The send is refused, and nothing reaches the session, when the session is
+outside the batch or its owner has it (adopt it first), when it has moved
+past the view, when it waits on a prompt (answer it first), when its input
+box holds a line someone may have typed, or when another session holds what
+--hold names. Its screen is drawn again before the box is
 judged, so what an earlier drawing left there refuses nothing, and the send
 says so. It prints how the step arrived; in a batch that wakes a chat
 driver it arms the session's wake.`
@@ -306,10 +309,74 @@ func (c *SendCmd) Validate() error {
 }
 
 func (c *SendCmd) Run(ctx *kong.Context, d *drive.Driver) error {
-	sent, err := d.Send(c.View, c.step(), drive.SendOptions{Queue: c.Queue, Hold: c.Hold, Label: c.As})
+	if c.As != "" {
+		return d.JoinsByAdopt(sessionOf(c.View), c.As)
+	}
+	sent, err := d.Send(c.View, c.step(), drive.SendOptions{Queue: c.Queue, Hold: c.Hold})
 	if sent != nil && sent.Outcome != "" {
 		_, _ = io.WriteString(ctx.Stdout, sent.Text())
 	}
+	return err
+}
+
+type AdoptCmd struct {
+	Session string  `arg:"" help:"A block, as status lists it; or the label of a session that went to its owner or moved to another block."`
+	As      string  `placeholder:"LABEL" help:"What a session that joins the batch is called: one word for its work, such as search."`
+	Goal    *string `placeholder:"TEXT" help:"What it sets out to do, in plain terms for the owner: one short paragraph, at most 600 bytes."`
+}
+
+func (c *AdoptCmd) Help() string {
+	return `
+Nothing is typed into the session, so adopt it as soon as the owner says,
+working or not: a running turn's end then wakes you like any other's.
+
+It prints every prompt a joining session was told, or what was typed in a
+returning one's window since your last step, then where it stands, as
+listen does. What the owner settled there stands.
+
+A session is its conversation: one that runs in another block now, as when
+its tab was reopened by hand, keeps its label, goal, asks and record, and
+takes no --as.`
+}
+
+func (c *AdoptCmd) HelpSections() []clikit.Section {
+	return []clikit.Section{{Title: "Examples", Body: `
+drive adopt 450787 --as cut-turn --goal 'After someone cuts a running reply, the chat never shows something untrue.'
+drive adopt cut-turn      # the owner gives it back, or its tab was reopened`}}
+}
+
+func (c *AdoptCmd) Run(ctx *kong.Context, d *drive.Driver) error {
+	a, err := d.Adopt(c.Session, drive.AdoptOptions{Label: c.As, Goal: c.Goal})
+	if a != nil && err == nil {
+		_, _ = io.WriteString(ctx.Stdout, a.Text())
+	}
+	return err
+}
+
+type YieldCmd struct {
+	Session string   `arg:"" help:"The session's label."`
+	Why     []string `arg:"" help:"What the owner has it for, in their words, since their page shows it."`
+}
+
+func (c *YieldCmd) Help() string {
+	return `
+For a session the owner wants to themselves for a while. No turn of its
+wakes you and every action on it is refused, until adopt takes it back on
+the owner's word and prints what was said. The watchdog still says if it is
+gone.`
+}
+
+func (c *YieldCmd) HelpSections() []clikit.Section {
+	return []clikit.Section{{Title: "Examples", Body: `
+drive yield cut-turn 'asking it some questions before its consult'`}}
+}
+
+func (c *YieldCmd) Run(ctx *kong.Context, d *drive.Driver) error {
+	y, err := d.Yield(c.Session, strings.Join(c.Why, " "))
+	if err != nil {
+		return err
+	}
+	_, err = io.WriteString(ctx.Stdout, y.Text())
 	return err
 }
 
@@ -870,7 +937,7 @@ type LogCmd struct {
 func (c *LogCmd) HelpSections() []clikit.Section {
 	return []clikit.Section{{Title: "JSON", Body: `
 The batch's events, oldest first, as recorded: at, kind, and the fields its kind carries,
-among session, block, sid, account, dir, model, effort, intent, mode, key, path, text, notice,
+among session, block, sid, account, dir, model, effort, intent, mode, key, path, text, prompts,
 outcome, reason, hold, view, action, call, id, ref, source, scope, question, recommendation,
 if_unanswered, took, explained, note, goal, http, try, via, branch, jobs, why, due, held_by.`}}
 }

@@ -11,7 +11,6 @@ import (
 	"unicode"
 
 	"github.com/qiushiyan/drive/internal/batch"
-	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/skill"
 	"github.com/qiushiyan/drive/internal/snippet"
 	"github.com/qiushiyan/drive/internal/turn"
@@ -32,7 +31,6 @@ func (s Step) empty() bool { return s.Line == "" && s.File == "" && s.Key == "" 
 type SendOptions struct {
 	Queue bool   // the session is working: let it take this mid-turn
 	Hold  string // a resource this step's turn uses that only one session may use at once
-	Label string // the label a session outside the batch joins it under
 	// Answer is the owner's answer this step carries out, recorded with its
 	// intent.
 	Answer *AskAnswer
@@ -50,7 +48,6 @@ type Sent struct {
 	Outcome string // arrived, queued, recovered; beside a failure, garbled, other or unknown
 	Typed   string // what went into the input box
 	Path    string // the file sent, for a file step
-	Notice  bool
 	Watched bool
 	From    string // the snippet's file
 	AsFile  string // why a line went as a file: what typing it would have lost
@@ -61,7 +58,6 @@ type Sent struct {
 	// drawn again, when that removed it: cells an earlier drawing left, not
 	// text in the box.
 	Redrew string
-	line   string // the step's own line, when the notice rode it
 }
 
 // The line a file step is typed as: its path as an @-mention, which Claude
@@ -76,8 +72,8 @@ func pointer(path string, queued bool) string {
 	return "@" + path
 }
 
-// stepOf is the step a typed send carried: its text without the notice's
-// @-mention, which a typed step carries last when the notice rides it.
+// stepOf is the step a typed send carried: its text without the mention of
+// the notice an older drive attached to a session's first step.
 func stepOf(e batch.Event) string {
 	if e.Notice && e.Mode == "typed" {
 		if i := strings.LastIndex(e.Text, " @"); i >= 0 {
@@ -119,7 +115,7 @@ func (d *Driver) Send(view string, step Step, opt SendOptions) (sent *Sent, err 
 		return nil, err
 	}
 	dir, gone := d.snippetDir(o, step)
-	p, err := d.plan(dir, o.Session.Config, step, o.Member == nil || !o.Member.Noticed && !o.Member.Resumed, opt.Queue)
+	p, err := d.plan(dir, o.Session.Config, step, opt.Queue)
 	if err != nil {
 		return nil, err
 	}
@@ -249,15 +245,10 @@ func newIntent() string {
 // plan is a step made ready to deliver, checked whole before anything
 // reaches the session: a refusal always means nothing was sent.
 type plan struct {
-	step   Step
-	notice bool   // the notice goes ahead of the step
-	head   string // the notice, at the head of the file a step attaches
+	step Step
 	// cont is the end of a skill's line that did not fit beside the
 	// mention, at the head of the step's own text in the file.
 	cont  string
-	alone bool   // in a turn of its own, ahead of a typed step
-	ride  bool   // or as an @-mention after the typed step, when it fits
-	text  []byte // the notice, when it goes alone
 	typed string // what is typed for the step; a file step's pointer once saved
 	// command is a skill's line from the head of a file step or of a
 	// snippet, typed with the rest attached, so the session's prompt opens
@@ -266,22 +257,21 @@ type plan struct {
 	command   string
 	typedOnly bool
 	asFile    string // why a line goes as a file
-	line      string // the step's own line, when the notice rides it
-	body      string // a file step's text, the notice ahead of it when it rides along
+	body      string // a file step's text
 	path      string
 	key       string
 	from      string
 }
 
-// file is what the step's file holds: the notice, the end of a skill's
-// line that did not fit, said to be that, then the step's text.
+// file is what the step's file holds: the end of a skill's line that did not
+// fit, said to be that, then the step's text.
 func (p *plan) file() string {
 	var parts []string
 	cont := p.cont
 	if cont != "" {
 		cont = "The typed line goes on: " + cont
 	}
-	for _, s := range []string{p.head, cont, p.body} {
+	for _, s := range []string{cont, p.body} {
 		if s = strings.Trim(s, "\n"); s != "" {
 			parts = append(parts, s)
 		}
@@ -300,8 +290,8 @@ func (p *plan) mode() string {
 // on the account whose configuration is config. A queued step keeps a skill
 // the model can start in its file, since a mention typed mid-turn attaches
 // nothing.
-func (d *Driver) plan(dir, config string, step Step, notice, queue bool) (*plan, error) {
-	p := &plan{step: step, notice: notice}
+func (d *Driver) plan(dir, config string, step Step, queue bool) (*plan, error) {
+	p := &plan{step: step}
 	switch {
 	case step.Line != "":
 		line := strings.TrimSpace(step.Line)
@@ -352,20 +342,6 @@ func (d *Driver) plan(dir, config string, step Step, notice, queue bool) (*plan,
 				// A plugin's skill is not looked for, so only a plain name is said to be missing.
 				p.asFile = fmt.Sprintf("its first line names /%s, a skill this session does not have", name)
 			}
-		}
-	}
-	if notice {
-		text, err := os.ReadFile(d.Cfg.Notice)
-		if err != nil {
-			return nil, &Failed{What: fmt.Sprintf("the notice a session reads before its first step is missing (%s): %v", d.Cfg.Notice, err),
-				Next: "restore it, or set notice in ~/.config/drive/config.toml"}
-		}
-		if p.body != "" || p.command != "" {
-			p.head = string(text)
-		} else {
-			name := skill.Command(p.typed)
-			p.alone, p.text = true, text
-			p.ride = name == "" || skill.Found(d.Cfg.Home, config, dir, name)
 		}
 	}
 	return p, nil
@@ -445,7 +421,6 @@ func firstLine(s string) string {
 func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 	d, b, o := a.d, a.b, a.o
 	intent := newIntent()
-	var noticeLine, noticeIntent string
 	var freed []string
 	err := b.Locked(func(evs []batch.Event) error {
 		members := batch.Members(evs)
@@ -479,36 +454,7 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 			add = append(add, batch.Event{At: d.now(), Kind: batch.KindFree, Session: o.Label, Hold: h.Name, Intent: h.Intent,
 				Reason: fmt.Sprintf("the step that took it had ended, and %s's next went without --hold %s", o.Label, h.Name)})
 		}
-		if batch.Find(members, o.Label) == nil {
-			label := o.Label
-			if opt.Label != "" {
-				if other := batch.Find(members, opt.Label); other != nil && !other.Closed {
-					return &Refused{Reason: fmt.Sprintf("the label %s is taken by block %s", opt.Label, rex.Short(other.Block))}
-				}
-				label = opt.Label
-			}
-			o.Label = label
-			add = append(add, batch.Event{At: d.now(), Kind: batch.KindAdopt, Session: label, Block: o.Session.Block,
-				SID: o.Session.ID, Account: o.Session.Account, Dir: o.Session.Dir})
-		}
 		// What the session will read is saved before it is told to read it.
-		if p.alone {
-			path, err := b.SaveSend(o.Label, p.text)
-			if err != nil {
-				return err
-			}
-			if line := p.typed + " " + pointer(path, false); p.ride && !opt.Queue && len(line) <= maxLine {
-				// The notice rides the step's own line, attached to its turn.
-				p.line, p.typed, p.alone = p.typed, line, false
-			} else {
-				// The notice goes in a turn of its own, under an intent of its own:
-				// the step's intent, and any hold it takes, stay pending until the
-				// step itself has an outcome.
-				noticeLine, noticeIntent = pointer(path, opt.Queue), newIntent()
-				add = append(add, batch.Event{At: d.now(), Kind: batch.KindSendIntent, Session: o.Label, Intent: noticeIntent,
-					View: view, Text: noticeLine, Mode: "notice", Notice: true})
-			}
-		}
 		if p.command != "" && (p.file() != "" || len(p.command) > maxLine) {
 			head, cont, ok := fitHead(p.command, maxLine-len(" @")-b.SendPathRoom(o.Label), p.typedOnly)
 			if ok {
@@ -537,7 +483,7 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 			add = append(add, batch.Event{At: d.now(), Kind: batch.KindAnswer, Ref: an.Ask, Source: an.Source, Took: an.Took, Explained: an.Explained, Intent: intent})
 		}
 		add = append(add, batch.Event{At: d.now(), Kind: batch.KindSendIntent, Session: o.Label, Intent: intent,
-			Hold: opt.Hold, View: view, Key: p.key, Text: p.typed, Path: p.path, Mode: p.mode(), Notice: p.notice && !p.alone})
+			Hold: opt.Hold, View: view, Key: p.key, Text: p.typed, Path: p.path, Mode: p.mode()})
 		return b.Append(add...)
 	})
 	if err != nil {
@@ -564,55 +510,10 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 		record(e)
 	}
 
-	if noticeLine != "" {
-		// A typed first step follows the notice once the notice's turn ends.
-		outcome, err := a.deliver(noticeLine)
-		notice := batch.Event{At: d.now(), Kind: batch.KindSend, Session: o.Label, Intent: noticeIntent, View: view,
-			Outcome: outcome, Mode: "notice", Text: noticeLine, Notice: true}
-		if outcome == "" && err != nil {
-			notice.Kind, notice.Reason = batch.KindFailure, err.Error()
-		}
-		_ = b.Append(notice)
-		if err != nil {
-			failed(err)
-			return nil, err
-		}
-		// Still running, the notice's turn takes the step queued behind it.
-		queued := opt
-		queued.Queue = true
-		if err := d.awaitTurn(o, 5*time.Minute, func() string { return d.sendCommand(viewNow(o), p.step, queued) }); err != nil {
-			failed(err)
-			return nil, err
-		}
-		evs, err := b.Events()
-		var after *Observation
-		if err == nil {
-			after, err = d.observe(b, batch.Members(evs), o.Label)
-		}
-		if err == nil {
-			err = d.ready(after, SendOptions{}, p.step)
-		}
-		if err != nil {
-			f := &Failed{What: fmt.Sprintf("%s read the notice; its step was not sent: %s", o.Label, err.Error()),
-				Next: "read it, then send the step: " + d.run("read", o.Label)}
-			var r *Refused
-			switch {
-			case !errors.As(err, &r):
-			case r.account != "":
-				f.What, f.Next = fmt.Sprintf("%s read the notice; its step was not sent: %s", o.Label, r.Reason), r.Next // the relaunch carries the step
-			default:
-				f.What = fmt.Sprintf("%s read the notice; its step was not sent: %s", o.Label, r.Reason)
-				f.Next = fmt.Sprintf("%s; then its step goes, decided on a fresh read: %s", r.Next, d.run("read", o.Label))
-			}
-			failed(f)
-			return nil, f
-		}
-		o, a.o = after, after
-	}
 	outcome, err := a.deliver(p.typed)
-	sent := &Sent{Label: o.Label, Outcome: outcome, Typed: p.typed, Path: p.path, Notice: p.notice, From: p.from, AsFile: p.asFile, Freed: freed, line: p.line}
+	sent := &Sent{Label: o.Label, Outcome: outcome, Typed: p.typed, Path: p.path, From: p.from, AsFile: p.asFile, Freed: freed}
 	if outcome != "" {
-		record(batch.Event{Kind: batch.KindSend, Outcome: outcome, Mode: p.mode(), Text: p.typed, Path: p.path, Key: p.key, Notice: p.notice && !p.alone})
+		record(batch.Event{Kind: batch.KindSend, Outcome: outcome, Mode: p.mode(), Text: p.typed, Path: p.path, Key: p.key, Prompts: a.prompts})
 	}
 	if err != nil {
 		failed(err)

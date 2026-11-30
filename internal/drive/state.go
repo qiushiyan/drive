@@ -109,8 +109,8 @@ func turnState(s *session.Session, f turn.Frontier) State {
 }
 
 // Turn is where the turn a session's newest prompt started stands: the one
-// answer to whether it is over, which a wait waits for, a hold lasts
-// through, and the notice's turn reaches before its step goes.
+// answer to whether it is over, which a wait waits for and a hold lasts
+// through.
 type Turn struct {
 	State   State
 	Over    bool            // it ended: answered, on a prompt, an API error, an interrupt

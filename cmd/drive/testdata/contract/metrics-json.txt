@@ -5,7 +5,7 @@ exit 0
   "batch": "b1",
   "from": "2026-10-23T01:00:00Z",
   "to": "2026-10-23T01:02:07Z",
-  "sessions": 2,
+  "sessions": 3,
   "asks": 2,
   "answered": 1,
   "unanswered": 1,
@@ -31,7 +31,9 @@ exit 0
   "unknown": 0,
   "refusals": {
     "already open": 1,
+    "other": 2,
     "park with nothing to end it": 1,
+    "session outside the batch": 1,
     "stale view": 1
   },
   "failures": [],

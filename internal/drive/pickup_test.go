@@ -64,7 +64,7 @@ const pointer = "/pl-loopy-onboarding infra triage — the closing reads now due
 
 // A brief's session opens in the worktree brief placed, its first prompt
 // the pointer's skill line typed as the owner's would be, and the rest
-// attached: the notice, what the driver added, then the pointer's Brief:,
+// attached: what the driver added, then the pointer's Brief:,
 // Drift: and Pickup gate: lines, the gate last.
 func TestAnOpenFromABriefStartsInItsWorktreeOnItsPointer(t *testing.T) {
 	r := newRig(t, "none")
@@ -88,9 +88,9 @@ func TestAnOpenFromABriefStartsInItsWorktreeOnItsPointer(t *testing.T) {
 	if !strings.HasPrefix(typed, "/pl-loopy-onboarding infra triage — the closing reads now due get verdicts @") {
 		t.Fatalf("the prompt opens with the pointer's skill line: %q", typed)
 	}
-	notice, added, gate := strings.Index(attached, noticeText), strings.Index(attached, "This turn is onboarding only."), strings.Index(attached, "Brief: ")
-	if notice != 0 || added < notice || gate < added || !strings.HasSuffix(attached, "Pickup gate: /h/.claude/skills/handoff/pickup/build.md\n") {
-		t.Fatalf("the notice, what the driver added, then the pointer's lines, the gate last: %q", attached)
+	added, gate := strings.Index(attached, "This turn is onboarding only."), strings.Index(attached, "Brief: ")
+	if added != 0 || gate < added || !strings.HasSuffix(attached, "Pickup gate: /h/.claude/skills/handoff/pickup/build.md\n") {
+		t.Fatalf("what the driver added, then the pointer's lines, the gate last: %q", attached)
 	}
 	if strings.Contains(attached, "shared") {
 		t.Fatalf("a session in its own worktree is not told to make one: %q", attached)

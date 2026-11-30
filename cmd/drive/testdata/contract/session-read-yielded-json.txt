@@ -1,0 +1,24 @@
+$ drive read T1 --json
+exit 0
+--- stdout
+{
+  "session": "T1",
+  "sid": "sid-2",
+  "goal": "Drain the pool in one step.",
+  "state": "done",
+  "account": "acct@example.com",
+  "input": "empty",
+  "text": "One would hold the lock through the drain.",
+  "at": "2026-10-23T01:03:03Z",
+  "view": "T1@00a70a24",
+  "next": "leave it to them; once they say you may go on: drive --batch night adopt T1",
+  "owner_has": "its owner has it since 10-23 02:03: asking it some questions before its consult",
+  "not_by_drive": [
+    {
+      "at": "2026-10-23T01:03:03Z",
+      "text": "why two steps and not one?"
+    }
+  ],
+  "jobs": []
+}
+--- stderr

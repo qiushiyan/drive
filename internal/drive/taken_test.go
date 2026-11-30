@@ -188,6 +188,7 @@ func TestAWakeOnAPromptOrAnErrorCarriesWhatItStoppedOn(t *testing.T) {
 	prog := &taking{prs: prs{}}
 	r.d.Progress = prog
 	c, e, l := adopted(t, r, "T1"), adopted(t, r, "T2"), adopted(t, r, "T3")
+	prog.asked = nil // each adopt read its own
 	for _, s := range []*testkit.Claude{c, e, l} {
 		done(s, "start", "The earlier turn approves the release.")
 	}
@@ -231,7 +232,7 @@ func TestAWakeCarriesTheSessionsGoal(t *testing.T) {
 	}
 	done(c, "start", "Built it.")
 	leftWake(t, r, c, "T1")
-	if text := listened(t, r); !strings.Contains(text, "\n  goal: Build the importer.\n--- T1's reply") {
+	if text := listened(t, r); !strings.Contains(text, ": done at T1@") || !strings.Contains(text, "\n  goal: Build the importer.\n---") {
 		t.Fatal(text)
 	}
 }
@@ -282,6 +283,7 @@ func TestACompactionsWakeCarriesItsOutputAlone(t *testing.T) {
 	prog := &taking{prs: prs{}}
 	r.d.Progress = prog
 	c := adopted(t, r, "T1")
+	prog.asked = nil // the adopt read its own
 	prog.prs[c.SID] = progress.Summary{Stages: stages(ran("build", r.w.Clock.Now()))}
 	done(c, "start", "Built it.")
 	if _, err := r.d.Send(r.view("T1"), drive.Step{Line: "/compact"}, drive.SendOptions{}); err != nil {
@@ -355,6 +357,7 @@ func TestAWakeLeftWhileAListenerReadsIsTakenWithTheRest(t *testing.T) {
 // as a build's is all it ever has.
 func TestEverySurfaceNamesTheSameStage(t *testing.T) {
 	r, prog := pageBatch(t)
+	before := int(prog.reads.Load()) // each adopt read its own
 	evs, _ := r.b.Events()
 	members := batch.Members(evs)
 	now := r.w.Clock.Now()
@@ -445,14 +448,14 @@ func TestEverySurfaceNamesTheSameStage(t *testing.T) {
 	if !strings.Contains(text, "stages and pull requests not read for E: claude-steps: no such session\n") || !strings.Contains(string(body), `"stages_error":"claude-steps: no such session"`) {
 		t.Errorf("status says E's stages were not read:\n%s", text)
 	}
-	if n := prog.reads.Load(); n != 2 {
+	if n := int(prog.reads.Load()) - before; n != 2 {
 		t.Errorf("status and the page each read every session, open and closed, in one call: %d calls", n)
 	}
 	if _, err := r.d.Metrics(); err != nil {
 		t.Fatal(err)
 	}
-	if n := prog.reads.Load(); n != 3 || len(prog.named[2]) != 7 {
-		t.Errorf("so does metrics, which counts every session of the batch: %d calls, the last naming %d", n, len(prog.named[2]))
+	if n := int(prog.reads.Load()) - before; n != 3 || len(prog.named[before+2]) != 7 {
+		t.Errorf("so does metrics, which counts every session of the batch: %d calls, the last naming %d", n, len(prog.named[before+2]))
 	}
 }
 
