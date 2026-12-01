@@ -8,15 +8,24 @@ package batch
 
 import "slices"
 
+// Registration is the Claude Code session on record as a session batch's
+// driver. It is that conversation; the block it registered in is where it ran
+// then, since its tab can be reopened in another, so where it runs now is
+// driverAt's to say (internal/drive/driver.go).
+type Registration struct {
+	SID          string
+	RegisteredIn string
+}
+
 // Driving is the Claude Code session that drives a session batch: its newest
 // registration, which a batch new or a batch use from that session wrote.
-func Driving(evs []Event) (Event, bool) {
+func Driving(evs []Event) (Registration, bool) {
 	for _, ev := range slices.Backward(evs) {
 		if ev.Kind == KindDriver {
-			return ev, true
+			return Registration{SID: ev.SID, RegisteredIn: ev.Block}, true
 		}
 	}
-	return Event{}, false
+	return Registration{}, false
 }
 
 // Untaken is every wake left for the batch's listener since it last took

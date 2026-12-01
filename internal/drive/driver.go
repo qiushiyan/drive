@@ -306,6 +306,18 @@ func (d *Driver) drives(b *batch.Batch, evs []batch.Event) bool {
 	return d.Caller.SID == ""
 }
 
+// driverAt is the block a session batch's driver runs in now: the one it
+// registered in, or where its tab was reopened since; false when its
+// conversation runs nowhere.
+func (d *Driver) driverAt(reg batch.Registration) (block string, runs bool) {
+	if reg.RegisteredIn != "" {
+		if s, err := session.Locate(d.Term, d.Host, reg.RegisteredIn); err == nil && s.ID == reg.SID {
+			return reg.RegisteredIn, true
+		}
+	}
+	return d.runsIn(reg.SID)
+}
+
 // driverBlock names the live session batch whose driver was registered in
 // block, nil when none was. A batch outlives its drive and a tab can be
 // reused, so what runs there now is driverHere's to say.
@@ -319,7 +331,7 @@ func (d *Driver) driverBlock(block string) *batch.Batch {
 			continue
 		}
 		if evs, err := b.Events(); err == nil {
-			if reg, ok := batch.Driving(evs); ok && reg.Block != "" && reg.Block == block {
+			if reg, ok := batch.Driving(evs); ok && reg.RegisteredIn != "" && reg.RegisteredIn == block {
 				return b
 			}
 		}

@@ -11,7 +11,6 @@ import (
 	"github.com/qiushiyan/drive/internal/batch"
 	"github.com/qiushiyan/drive/internal/config"
 	"github.com/qiushiyan/drive/internal/rex"
-	"github.com/qiushiyan/drive/internal/session"
 )
 
 // Started reports a batch that started.
@@ -125,10 +124,12 @@ func (d *Driver) StartBatch(opt BatchOptions) (*Started, error) {
 		// never ends the batch another drives under the same name.
 		if cur, err := d.Store.Current(m.Driver); err == nil && cur.Meta.Wake == batch.WakeSession {
 			if evs, err := cur.Events(); err == nil {
-				if reg, ok := batch.Driving(evs); ok && reg.SID != d.Caller.SID && d.drivesStill(reg) {
+				reg, ok := batch.Driving(evs)
+				// One whose conversation runs nowhere drives nothing.
+				if at, runs := d.driverAt(reg); ok && runs && reg.SID != d.Caller.SID {
 					named := opt
 					named.Driver = "NAME"
-					return nil, &Refused{Reason: fmt.Sprintf("driver %s's batch %s is driven by another Claude Code session (%s, block %s), and a new batch would end it", m.Driver, cur.Meta.Name, reg.SID, rex.Short(reg.Block)),
+					return nil, &Refused{Reason: fmt.Sprintf("driver %s's batch %s is driven by another Claude Code session (%s, block %s), and a new batch would end it", m.Driver, cur.Meta.Name, reg.SID, rex.Short(at)),
 						Next: fmt.Sprintf("if %s's drive is over, end it first (%s), then run this again; to drive beside it, name a driver of your own: %s; if this session takes %s over: %s",
 							cur.Meta.Name, d.runIn(cur.Meta.Name, "batch", "end"), d.batchCommand(named), cur.Meta.Name, d.runIn("", "batch", "use", cur.Meta.Name))}
 				}
@@ -245,20 +246,13 @@ func (d *Driver) UseBatch(name string) (*batch.Batch, error) {
 		if err != nil {
 			return nil, err
 		}
-		if reg, ok := batch.Driving(evs); !ok || reg.SID != d.Caller.SID || reg.Block != d.Caller.Block {
+		if reg, ok := batch.Driving(evs); !ok || reg.SID != d.Caller.SID || reg.RegisteredIn != d.Caller.Block {
 			if err := b.Append(d.register()); err != nil {
 				return nil, err
 			}
 		}
 	}
 	return b, nil
-}
-
-// drivesStill says the Claude Code session a registration names still runs
-// in its block; one that ended, or whose tab runs other work, drives nothing.
-func (d *Driver) drivesStill(reg batch.Event) bool {
-	s, err := session.Locate(d.Term, d.Host, reg.Block)
-	return err == nil && s.ID == reg.SID
 }
 
 // register is the record that the Claude Code session this command runs in

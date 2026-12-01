@@ -619,6 +619,68 @@ func TestSendAsOfAMemberNamesNoAdopt(t *testing.T) {
 	}
 }
 
+// A driver whose tab was reopened in another block is still its batch's: the
+// doorbell rings it there, the page knows it works, and no other Claude Code
+// session's batch replaces its own. One whose conversation runs nowhere is
+// rung nowhere and keeps no one out (the live driver's tab had moved, 2026-11-30).
+func TestADriverReopenedElsewhereStillDrives(t *testing.T) {
+	waiting := func(t *testing.T) (*rig, *testkit.Claude, *drive.Driver) {
+		r, drv := sessionRig(t)
+		// The rig's own batch ends first: a conversation that drove two started
+		// at one instant would act in either.
+		if _, err := r.d.EndBatch(); err != nil {
+			t.Fatal(err)
+		}
+		st, err := r.d.StartBatch(drive.BatchOptions{Name: "b2", Wake: batch.WakeSession, Driver: "claude"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.b = st.Batch
+		c := adopted(t, r, "S1")
+		done(c, "go", "went")
+		if _, err := r.d.Notify("drive-b2-"+short(c), "S1", time.Second); err != nil {
+			t.Fatal(err)
+		}
+		r.w.Clock.Sleep(5 * time.Minute)
+		o := r.w.Add("other")
+		other := *r.d
+		other.Caller = drive.Caller{SID: o.SID, Block: o.Block, Config: o.Config}
+		return r, drv, &other
+	}
+	start := drive.BatchOptions{Name: "b3", Wake: batch.WakeSession, Driver: "claude"}
+	t.Run("reopened by hand", func(t *testing.T) {
+		r, drv, other := waiting(t)
+		n := moved(r, drv, "driver")
+		if _, err := other.StartBatch(start); !isRefused(err) || !strings.Contains(err.Error(), "block "+short(n)) {
+			t.Fatalf("its batch is replaced by no other session's, and the refusal says where it runs: %v", err)
+		}
+		n.Busy("a long wake turn")
+		if ov, err := r.d.Overview(true); err != nil || ov.Unheard != "" {
+			t.Fatalf("mid-turn, it starts its listener as that turn ends: %q %v", ov.Unheard, err)
+		}
+		n.Done("handled")
+		rang, err := r.d.Doorbell(r.b)
+		if typed, _ := n.Seen(); err != nil || rang == "" || len(typed) != 1 || typed[0] != rang {
+			t.Fatalf("it is rung where it runs: %q %v %q", rang, err, typed)
+		}
+		if told := r.events(batch.KindTold); len(told) != 1 || told[0].Block != n.Block {
+			t.Fatalf("and the ring is on record there: %+v", told)
+		}
+	})
+	t.Run("running nowhere", func(t *testing.T) {
+		r, drv, other := waiting(t)
+		if err := r.w.Close(drv.Block); err != nil {
+			t.Fatal(err)
+		}
+		if rang, err := r.d.Doorbell(r.b); rang != "" || err != nil {
+			t.Fatalf("no one is rung: %q %v", rang, err)
+		}
+		if _, err := other.StartBatch(start); err != nil {
+			t.Fatalf("a driver that ended keeps no one out: %v", err)
+		}
+	})
+}
+
 // A command is let at a session in one place, which says what for and refuses
 // one its owner has; a command of its own that takes the session's lock, or
 // types past an action, would reach a session its owner is talking to.

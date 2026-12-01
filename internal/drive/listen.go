@@ -82,7 +82,11 @@ func (d *Driver) Listen() (*Taken, error) {
 		return nil, &Refused{Reason: fmt.Sprintf("no Claude Code session is on record as batch %s's driver", b.Meta.Name),
 			Next: "make the session that drives it its driver, from that session: " + d.runIn("", "batch", "use", b.Meta.Name)}
 	case d.Caller.SID != reg.SID:
-		return nil, &Refused{Reason: fmt.Sprintf("only batch %s's driver listens for its wakes: Claude Code session %s, in block %s", b.Meta.Name, reg.SID, rex.Short(reg.Block)),
+		where := "which runs nowhere"
+		if at, runs := d.driverAt(reg); runs {
+			where = "in block " + rex.Short(at)
+		}
+		return nil, &Refused{Reason: fmt.Sprintf("only batch %s's driver listens for its wakes: Claude Code session %s, %s", b.Meta.Name, reg.SID, where),
 			Next: "listen from that session; or, if this session drives the batch from now on, make it the driver: " + d.runIn("", "batch", "use", b.Meta.Name)}
 	}
 	if d.Watches == nil {
@@ -455,7 +459,7 @@ func (d *Driver) Doorbell(b *batch.Batch) (string, error) {
 		return "", nil
 	}
 	reg, ok := batch.Driving(evs)
-	if !ok || reg.Block == "" {
+	if !ok {
 		return "", nil
 	}
 	for _, e := range slices.Backward(evs) {
@@ -470,13 +474,17 @@ func (d *Driver) Doorbell(b *batch.Batch) (string, error) {
 			break // the last ring failed: try again
 		}
 	}
-	release, err := d.Store.Own(reg.Block, b.Meta.Name, "ringing the driver's doorbell")
+	block, runs := d.driverAt(reg)
+	if !runs {
+		return "", nil // the driver is not there to ring
+	}
+	release, err := d.Store.Own(block, b.Meta.Name, "ringing the driver's doorbell")
 	if err != nil {
 		return "", nil // someone acts on the block; the next watchdog run looks again
 	}
-	a := &action{d: d, block: reg.Block, release: release, label: "driver " + rex.Short(reg.Block)}
+	a := &action{d: d, block: block, release: release, label: "driver " + rex.Short(block)}
 	defer a.release()
-	o, err := d.observeBlock(nil, nil, a.label, reg.Block)
+	o, err := d.observeBlock(nil, nil, a.label, block)
 	switch {
 	case err != nil:
 		return "", nil // the driver is not there to ring
@@ -485,11 +493,11 @@ func (d *Driver) Doorbell(b *batch.Batch) (string, error) {
 	case o.Input == turn.InputTyped && strings.HasPrefix(strings.TrimSpace(o.Typed), doorbellHead):
 		// A ring whose Enter was lost left its own line in the box.
 		a.o = o
-		if err := b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: reg.Block}); err != nil {
+		if err := b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block}); err != nil {
 			return "", err
 		}
 		if err := a.press("enter"); err != nil {
-			_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: reg.Block, Reason: clip(firstLine(err.Error()), 200)})
+			_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block, Reason: clip(firstLine(err.Error()), 200)})
 			return "", err
 		}
 		return "pressed Enter on the line a ring left unsent", nil
@@ -499,11 +507,11 @@ func (d *Driver) Doorbell(b *batch.Batch) (string, error) {
 	a.o = o
 	line := d.doorbellLine(b)
 	// On record before the typing, as the driver can answer before it returns.
-	if err := b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: reg.Block}); err != nil {
+	if err := b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block}); err != nil {
 		return "", err
 	}
 	if _, err := a.deliver(line); err != nil {
-		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: reg.Block, Reason: clip(firstLine(err.Error()), 200)})
+		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block, Reason: clip(firstLine(err.Error()), 200)})
 		return "", err
 	}
 	return line, nil
@@ -552,10 +560,14 @@ func joinLines(lines ...string) string { return joinWords("\n", lines...) }
 // its listener when the turn ends: wakes waiting meanwhile are no stall.
 func (d *Driver) driverWorking(evs []batch.Event) bool {
 	reg, ok := batch.Driving(evs)
-	if !ok || reg.Block == "" {
+	if !ok {
 		return false
 	}
-	s, err := session.Locate(d.Term, d.Host, reg.Block)
+	block, runs := d.driverAt(reg)
+	if !runs {
+		return false
+	}
+	s, err := session.Locate(d.Term, d.Host, block)
 	if err != nil || s.ID != reg.SID {
 		return false
 	}

@@ -151,7 +151,7 @@ func TestABatchStartedFromAClaudeCodeSessionInRexIsThatSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	evs, _ := st.Batch.Events()
-	if reg, ok := batch.Driving(evs); !ok || reg.SID != drv.SID || reg.Block != drv.Block {
+	if reg, ok := batch.Driving(evs); !ok || reg.SID != drv.SID || reg.RegisteredIn != drv.Block {
 		t.Fatalf("the session that started it is on record as its driver: %+v", reg)
 	}
 	if !strings.Contains(st.Text(), "next: keep one listener running, in the background: drive --batch b2 listen") {
@@ -595,7 +595,7 @@ func TestBatchUseRegistersADriverThatMovedBlocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	evs, _ := r.b.Events()
-	if reg, _ := batch.Driving(evs); reg.Block != "block:somewhere-else" {
+	if reg, _ := batch.Driving(evs); reg.RegisteredIn != "block:somewhere-else" {
 		t.Fatalf("%+v", reg)
 	}
 }
