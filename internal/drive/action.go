@@ -255,10 +255,15 @@ func (a *action) insert() error {
 	if err != nil || turn.VimInsert(screen) {
 		return nil
 	}
-	if kind, _ := turn.InputBox(screen); kind == turn.InputUnknown || kind == turn.InputPrompt {
+	kind, before := turn.InputBox(screen)
+	if kind == turn.InputUnknown || kind == turn.InputPrompt {
 		return nil
 	}
-	_, before := turn.InputBox(screen)
+	// A dimmed suggestion is not typed text; typing replaces it rather than
+	// appending to it.
+	if kind == turn.InputSuggestion {
+		before = ""
+	}
 	if err := a.typeInto("i"); err != nil {
 		return err
 	}
@@ -266,7 +271,7 @@ func (a *action) insert() error {
 	// A box already in INSERT mode, its status line not saying so, takes the
 	// i as text, and the step would arrive behind it: take it back.
 	if after, err := a.d.Term.Capture(o.Session.Block, true); err == nil {
-		if _, typed := turn.InputBox(after); typed == before+"i" {
+		if afterKind, typed := turn.InputBox(after); afterKind == turn.InputTyped && typed == before+"i" {
 			return a.press("backspace")
 		}
 	}

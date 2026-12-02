@@ -108,6 +108,37 @@ func TestAStepNeverArrivesBehindTheITypedToLeaveNormalMode(t *testing.T) {
 	}
 }
 
+// On 2026-12-01 and 12-02 three strategic-review openings arrived as
+// "i/strategic-review …": a freshly opened vim-mode box showed a dimmed
+// suggestion with no INSERT status line, typing i replaced the suggestion
+// instead of appending to it, and the take-back check compared against the
+// suggestion's text. Both INSERT (with mode hidden) and NORMAL deliver the
+// step whole.
+func TestAStepNeverArrivesBehindTheITypedOverASuggestion(t *testing.T) {
+	for _, normal := range []bool{false, true} {
+		name := "insert_hidden"
+		if normal {
+			name = "normal"
+		}
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, "none")
+			c := adopted(t, r, "T1")
+			c.VimMode()
+			var got string
+			c.Edit(func(c *testkit.Claude) {
+				c.HideMode = !normal
+				c.Normal = normal
+				c.Suggestion = `Try "refactor main.go"`
+				c.Reply = func(c *testkit.Claude, prompt string) { got = prompt; c.Done("ok") }
+			})
+			sent, err := r.d.Send(r.view("T1"), drive.Step{Line: "/strategic-review 12941"}, drive.SendOptions{})
+			if err != nil || sent.Outcome != "arrived" || got != "/strategic-review 12941" {
+				t.Fatalf("the step arrives as written: %q %+v %v", got, sent, err)
+			}
+		})
+	}
+}
+
 // A session whose worktree its closeout removed stands in a directory that
 // is no checkout any more, and a project's key resolved to nothing there
 // (2026-11-13: "no snippet merge-when-ready for …/.worktrees/.trash/…/1").
