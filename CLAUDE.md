@@ -3,7 +3,7 @@
 `drive` is the mechanics a driver uses to run Claude Code sessions in Rex for their owner: read where a session stands, send its next step, answer its prompts, be woken when its turn ends. The driver is a chat bot woken by webhook, or a Claude Code session in Rex woken through `drive listen`. What to send, and when, is the driver's judgment, taught by the drive-session skill in the dotfiles repository (`~/dotfiles/claude/.claude/skills/drive-session/`: `SKILL.md`, the driver files `BOT.md` and `SESSION.md`, `REPORTING.md`, `PLANLAB.md`).
 
 - One maintainer's tool: commit on `main`, push at milestones, and keep changes proportional to demonstrated failures or requested features. Dependencies: the standard library, clikit and Kong, plus `BurntSushi/toml` for the configuration.
-- Ship: `make check` (vet, `go fix -diff`, `go test -race`, gofmt), then `make install`. Live batches run `~/.local/bin/drive` and keep the old build until then, so install once a change is checked; the mini keeps its own until `twin sync drive`. One test: `go test -race -run TestADeniedPrompt ./internal/drive`.
+- Ship: `make check` (vet, `go fix -diff`, `go test -race`, gofmt), then `make install`. Live batches run `~/.local/bin/drive` and keep the old build until then, so install once a change is checked; Mini 2 keeps its own until `twin sync drive`. One test: `go test -race -run TestADeniedPrompt ./internal/drive`.
 - The command line runs on clikit: how help renders and how argv errors read are clikit's (`~/dev/clikit`). Help, results and errors an agent reads follow `~/dotfiles/claude/.claude/skills/prompt-engineering/SKILL.md`; library questions go to `~/.agents/skills/find-docs/SKILL.md`.
 
 ## How it fits together
@@ -12,7 +12,7 @@
 
 - **Acting on one session** (where a turn stands, views, the lock, who has a session, delivery and its failures, what a driver reads and the command line, the fake world): `docs/sessions.md`
 - **The batch record** (drivers and their batches, intents and settling, holds, the owner's records and each session's goal, what closed sessions leave, metrics, the owner's page, wakes and their pacing, a Rex restart, the machine sampler): `docs/batches.md`
-- **Trying a change with a real bot** (drive and the skill end to end, a dogfood batch on the mini): `~/dotfiles/claude/.claude/skills/drive-session/DOGFOOD.md`
+- **Trying a change with a real bot** (drive and the skill end to end, a dogfood batch on Mini 2): `~/dotfiles/claude/.claude/skills/drive-session/DOGFOOD.md`
 
 ## Rules that keep it correct
 
