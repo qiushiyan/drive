@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/qiushiyan/drive/internal/batch"
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/session"
 	"github.com/qiushiyan/drive/internal/turn"
@@ -199,7 +201,7 @@ func (a *action) redraw() {
 		if err != nil {
 			continue
 		}
-		switch kind, typed := turn.InputBox(screen); kind {
+		switch kind, typed := turn.InputBoxFor(screen, o.Session.Spec().PromptGlyph); kind {
 		case turn.InputEmpty, turn.InputSuggestion:
 			a.redrew, o.Input, o.Typed = o.Typed, kind, typed
 			return
@@ -248,6 +250,14 @@ func (a *action) typeInto(text string) error {
 // and ctrl+u deletes only part of a line (seen live, 2.1.312).
 func (a *action) insert() error {
 	o := a.o
+	glyph := o.Session.Spec().PromptGlyph
+	if o.Session.HarnessName() == harness.Agy {
+		screen, err := a.d.Term.Capture(o.Session.Block, true)
+		if err != nil || !strings.Contains(screen, "-- NORMAL --") {
+			return nil
+		}
+		return a.typeInto("i")
+	}
 	if !session.Vim(o.Session.Config) {
 		return nil
 	}
@@ -255,7 +265,7 @@ func (a *action) insert() error {
 	if err != nil || turn.VimInsert(screen) {
 		return nil
 	}
-	kind, before := turn.InputBox(screen)
+	kind, before := turn.InputBoxFor(screen, glyph)
 	if kind == turn.InputUnknown || kind == turn.InputPrompt {
 		return nil
 	}
@@ -271,7 +281,7 @@ func (a *action) insert() error {
 	// A box already in INSERT mode, its status line not saying so, takes the
 	// i as text, and the step would arrive behind it: take it back.
 	if after, err := a.d.Term.Capture(o.Session.Block, true); err == nil {
-		if afterKind, typed := turn.InputBox(after); afterKind == turn.InputTyped && typed == before+"i" {
+		if afterKind, typed := turn.InputBoxFor(after, glyph); afterKind == turn.InputTyped && typed == before+"i" {
 			return a.press("backspace")
 		}
 	}
@@ -298,7 +308,7 @@ func (a *action) clearBox(again string) (kind turn.InputKind, typed string, err 
 		}
 		d.sleep(d.poll() / 4)
 		if screen, err := d.Term.Capture(block, true); err == nil {
-			kind, typed = turn.InputBox(screen)
+			kind, typed = turn.InputBoxFor(screen, a.o.Session.Spec().PromptGlyph)
 		}
 	}
 	return kind, typed, nil

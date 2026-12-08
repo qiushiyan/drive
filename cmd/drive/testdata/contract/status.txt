@@ -2,8 +2,10 @@ $ drive status --quick
 exit 0
 --- stdout
 batch b1 · wakes: none · Rex session - · times Europe/London (BST, UTC+01:00)
-SESSION  WIN  BLOCK   STATE    FOR  INPUT  STAGE  PR  LAST SENT              WAKE                                  VIEW
-T1       1    a00001  done     2m   empty             snippet land-pr 02:00  none (adopted 02:00, acted on since)  T1@fefb9f5c
-T2       2    a00002  working  <1m  empty                                    none (adopted 02:02, acted on since)  T2@46abfde4
+T1@fefb9f5c  [win 1 · a00001 · done 2m]
+  sent:  snippet land-pr 02:00
+  wake:  none (adopted 02:00, acted on since)
+T2@46abfde4  [win 2 · a00002 · working <1m]
+  wake:  none (adopted 02:02, acted on since)
 no goal recorded for T2; the owner's page shows each session's goal: drive --batch b1 record goal T2 '…'
 --- stderr

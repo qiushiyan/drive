@@ -74,7 +74,7 @@ func (d *Driver) Respond(view, response string) (res *Responded, err error) {
 			}
 			return nil, r
 		}
-		keys = []string{"ctrl+c"} // once: a second press quits Claude Code
+		keys = o.Session.Spec().InterruptKeys // Claude: ctrl+c once (a second quits); Agy: escape twice
 	case "clear":
 		if before.onPrompt() {
 			// A prompt draws its options behind the box's ❯, which reads as typed text.

@@ -44,19 +44,19 @@ func writeJSON(w io.Writer, v any) error {
 func sessionOf(view string) string { return strings.SplitN(view, "@", 2)[0] }
 
 type StatusCmd struct {
-	JSON  bool `help:"Print one JSON document instead of the table."`
+	JSON  bool `help:"Print one JSON document instead of the text blocks."`
 	Quick bool `help:"Skip reading each session's stages, and its pull request and merge state, which costs a gh call per session."`
 }
 
 func (c *StatusCmd) Help() string {
 	return `
-Each session in the batch is read live, from Claude Code's own registry,
-its transcript and Rex, then the batch's holds, open asks, grants and
-unfinished actions are listed under the table. Other Claude sessions
-running in Rex are listed too, each with its window, block, tab, directory
-and account, so one the owner named any of those ways can be adopted by its
-block; one another driver's batch drives says so, and only that driver acts
-on it.`
+Each session in the batch is read live, from its CLI's registry or process,
+its transcript and Rex, printed as one compact block leading with its view
+(label@hash), then the batch's holds, open asks, grants and unfinished
+actions are listed underneath. Other coding-agent sessions running in Rex
+are listed too, each with its window, block, tab, directory and account or
+CLI, so one the owner named any of those ways can be adopted by its block;
+one another driver's batch drives says so, and only that driver acts on it.`
 }
 
 func (c *StatusCmd) HelpSections() []clikit.Section {
@@ -92,8 +92,9 @@ ask still holds something is yours to judge; the line gives the command for each
 		{Title: "JSON", Body: `
 batch       name, driver (left out for a driver of no name), started, wake, webhook,
             rex_session, tz; null with no current batch
-sessions    a row per session in the batch; others, a row per Claude session outside it:
-            label, sid (Claude Code's session id), block, window, name (Rex's label, outside
+sessions    a row per session in the batch; others, a row per session outside it:
+            label, sid (the session or conversation id), harness (left out for claude,
+            "agy" for Antigravity CLI), block, window, name (Rex's label, outside
             the batch), tab (its tab's name, outside the batch), rex_session (the Rex session it
             is in, when not the batch's), dir (where it works), driven_by (outside the batch, the
             live batch of another driver's that drives it: its label there, the batch and the
@@ -161,7 +162,7 @@ that resumes it, or the adopt where its conversation runs in another block.`
 
 func (c *ReadCmd) HelpSections() []clikit.Section {
 	return []clikit.Section{{Title: "JSON", Body: `
-session, sid, goal (what it sets out to do, as recorded; left out when none is), state, account,
+session, sid, harness (left out for claude, "agy" for Antigravity CLI), goal (what it sets out to do, as recorded; left out when none is), state, account,
 input, input_text (a typed or suggested line), text (what was read), at (when it was written),
 not_by_drive (what it was told since the last step drive sent it, not by drive: at, text; left out
 when nothing), owner_has (since when and why, for a session its owner has), view (left out for a
@@ -386,8 +387,9 @@ func (c *YieldCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 type OpenCmd struct {
 	Label   string `arg:"" help:"The label the new session gets in the batch and on its Rex block: a name for its work, such as search-repairs."`
 	Step    `embed:""`
+	CLI     string  `placeholder:"CLI" help:"Run on this coding-agent CLI: claude (default) or neon (Antigravity CLI)."`
 	Dir     string  `type:"existingdir" placeholder:"DIR" help:"The directory the session starts in (default: the current one)."`
-	Resume  string  `placeholder:"ID" help:"Resume this Claude Code session id instead of starting fresh, such as a session relaunched on another account. When it is this label's own conversation, what the command leaves unsaid is as it was: the directory it last stood in, its model and its effort."`
+	Resume  string  `placeholder:"ID" help:"Resume this session id instead of starting fresh, such as a session relaunched on another account. When it is this label's own conversation, what the command leaves unsaid is as it was: the directory it last stood in, its CLI, its model and its effort."`
 	Account string  `placeholder:"NAME" help:"Run it on this Claude account instead of the launcher's choice."`
 	Model   string  `placeholder:"MODEL" help:"Run it on this model, such as fable for a fresh judge."`
 	Effort  *string `enum:"low,medium,high,xhigh,max" placeholder:"LEVEL" help:"Run it at this effort level, for this session only; without it the owner's settings decide."`
@@ -424,7 +426,7 @@ drive open sonnet-failover --dir ~/dev/planlab/main --brief model-failover-sonne
 func (c *OpenCmd) Validate() error { return c.atMostOne() }
 
 func (c *OpenCmd) Run(ctx *kong.Context, d *drive.Driver) error {
-	opt := drive.OpenOptions{Dir: cmp.Or(c.Dir, "."), AnyDir: c.Dir == "", Resume: c.Resume, Account: c.Account, Model: c.Model, Hold: c.Hold, Goal: c.Goal, From: c.From, Brief: c.Brief}
+	opt := drive.OpenOptions{CLI: c.CLI, Dir: cmp.Or(c.Dir, "."), AnyDir: c.Dir == "", Resume: c.Resume, Account: c.Account, Model: c.Model, Hold: c.Hold, Goal: c.Goal, From: c.From, Brief: c.Brief}
 	if c.Effort != nil {
 		opt.Effort = *c.Effort
 	}

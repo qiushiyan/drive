@@ -15,6 +15,7 @@ import (
 	"github.com/qiushiyan/drive/internal/batch"
 	"github.com/qiushiyan/drive/internal/config"
 	"github.com/qiushiyan/drive/internal/drive"
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/progress"
 	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/session"
@@ -114,12 +115,19 @@ func machine(cfg config.Config) *drive.Driver {
 	}
 }
 
-// callerFrom is the Claude Code session a command runs in, as its
-// environment names it: a session batch's driver is known by it.
+// callerFrom is the coding-agent session (Claude Code or Antigravity CLI) a
+// command runs in, as its environment names it: a session batch's driver is
+// known by it.
 func callerFrom(getenv func(string) string, home string) drive.Caller {
-	c := drive.Caller{SID: getenv("CLAUDE_CODE_SESSION_ID"), Block: getenv("REX_BLOCK"), Config: getenv("CLAUDE_CONFIG_DIR")}
+	sid, block, cfgDir, kind := harness.Caller(getenv)
+	c := drive.Caller{SID: sid, Block: block, Config: cfgDir, Harness: kind}
 	if c.SID != "" && c.Config == "" {
-		c.Config = filepath.Join(home, ".claude")
+		switch kind {
+		case harness.Agy:
+			c.Config = filepath.Join(home, ".gemini", "antigravity-cli")
+		default:
+			c.Config = filepath.Join(home, ".claude")
+		}
 	}
 	return c
 }

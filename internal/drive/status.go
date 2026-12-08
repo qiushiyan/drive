@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/qiushiyan/drive/internal/batch"
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/progress"
 	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/session"
@@ -30,7 +31,8 @@ const (
 // Reading is one session read for a decision.
 type Reading struct {
 	Label   string
-	SID     string // the Claude Code session id, which claude-steps takes
+	SID     string // the session/conversation id
+	Harness string // "" / "claude", or "agy"
 	Goal    string // what it sets out to do, as recorded for the owner
 	State   State
 	Account string
@@ -70,7 +72,7 @@ func (d *Driver) Read(ref string, mode ReadMode, n int) (*Reading, error) {
 		return nil, err
 	}
 	d.noteLimit(o.in, o) // a driver that reads a limit and relaunches leaves no watch to find it
-	r := &Reading{Label: o.Label, SID: o.Session.ID, State: o.State(), Account: o.Session.Account, Input: o.Input, Typed: o.Typed, View: o.View, now: d.now(), zone: o.zone()}
+	r := &Reading{Label: o.Label, SID: o.Session.ID, Harness: o.Session.HarnessName(), State: o.State(), Account: o.Session.Account, Input: o.Input, Typed: o.Typed, View: o.View, now: d.now(), zone: o.zone()}
 	if m := o.Member; m != nil {
 		r.Goal, r.Foreign = m.Goal, d.foreignOf(o)
 		if !m.Stand.Acts() {
@@ -133,7 +135,7 @@ func (d *Driver) readEnded(b *batch.Batch, m *batch.Member, goneBy error, mode R
 	if err != nil {
 		return nil, fmt.Errorf("reading %s's transcript: %w", m.Label, err)
 	}
-	r := &Reading{Label: m.Label, SID: m.SID, Goal: m.Goal, State: state, Account: m.Account, zone: b.Zone()}
+	r := &Reading{Label: m.Label, SID: m.SID, Harness: m.Harness, Goal: m.Goal, State: state, Account: m.Account, zone: b.Zone()}
 	if state == Gone && !m.Stand.Acts() {
 		r.Held = ownerHas(m, b.Zone())
 	}
@@ -197,6 +199,7 @@ func (d *Driver) readText(r *Reading, f turn.Frontier, mode ReadMode, n int, zon
 type Row struct {
 	Label    string
 	SID      string
+	Harness  string // "" / "claude", or "agy"
 	Block    string
 	Window   string
 	State    State
@@ -662,7 +665,7 @@ func (d *Driver) rowAt(b *batch.Batch, members []*batch.Member, label, block str
 		}
 		return r
 	}
-	r.Block, r.SID, r.State, r.Since, r.Account = o.Session.Block, o.Session.ID, o.State(), o.Session.Since(), o.Session.Account
+	r.Block, r.SID, r.Harness, r.State, r.Since, r.Account = o.Session.Block, o.Session.ID, o.Session.HarnessName(), o.State(), o.Session.Since(), o.Session.Account
 	r.Dir = o.Session.Dir
 	r.For = d.now().Sub(r.Since)
 	r.Input, r.Typed, r.View = o.Input, o.Typed, o.View
@@ -676,15 +679,19 @@ func (d *Driver) rowAt(b *batch.Batch, members []*batch.Member, label, block str
 }
 
 // readSummaries gives each row read live its stages and pull requests, all in
-// one call.
+// one call. Harnesses that claude-steps cannot read (such as agy) are skipped.
 func (d *Driver) readSummaries(rows []Row) {
 	var sids []string
 	for _, r := range rows {
-		sids = append(sids, r.SID)
+		if harness.Lookup(r.Harness).SupportsStages {
+			sids = append(sids, r.SID)
+		}
 	}
 	read := d.summaries(sids)
 	for i := range rows {
-		rows[i].Summary = read[rows[i].SID]
+		if harness.Lookup(rows[i].Harness).SupportsStages {
+			rows[i].Summary = read[rows[i].SID]
+		}
 	}
 }
 

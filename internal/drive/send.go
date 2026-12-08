@@ -111,6 +111,10 @@ func (d *Driver) Send(view string, step Step, opt SendOptions) (sent *Sent, err 
 			sent.Redrew = a.redrew
 		}
 	}()
+	if opt.Queue && !o.Session.Spec().SupportsQueue {
+		return nil, &Refused{Reason: fmt.Sprintf("%s runs on %s, which does not record queued steps while working", o.Label, o.Session.HarnessName()),
+			Next: d.whenTurnEnds(o) + ", and send it then"}
+	}
 	if err := d.ready(o, opt, step); err != nil {
 		return nil, err
 	}
@@ -510,7 +514,13 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 		record(e)
 	}
 
+	hadSID := o.Session.ID != ""
 	outcome, err := a.deliver(p.typed)
+	if !hadSID && o.Session.ID != "" {
+		// Fresh agy session acquired its conversation id on first prompt.
+		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindOpen, Session: o.Label, Block: o.Session.Block,
+			SID: o.Session.ID, Account: o.Session.Account, Dir: o.Session.Dir, Harness: harnessField(o.Session.HarnessName())})
+	}
 	sent := &Sent{Label: o.Label, Outcome: outcome, Typed: p.typed, Path: p.path, From: p.from, AsFile: p.asFile, Freed: freed}
 	if outcome != "" {
 		record(batch.Event{Kind: batch.KindSend, Outcome: outcome, Mode: p.mode(), Text: p.typed, Path: p.path, Key: p.key, Prompts: a.prompts})

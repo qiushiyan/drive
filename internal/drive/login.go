@@ -93,7 +93,7 @@ func (d *Driver) reopen(b *batch.Batch, m *batch.Member, f *turn.Frontier) strin
 		why, next := d.openAgain(b, m)
 		return why + "; " + next
 	}
-	opt := OpenOptions{Dir: d.workedIn(m, f), Resume: m.SID, Account: m.Account, Model: m.Model, Effort: m.Effort}
+	opt := OpenOptions{CLI: m.Harness, Dir: d.workedIn(m, f), Resume: m.SID, Account: m.Account, Model: m.Model, Effort: m.Effort}
 	until, out := d.unable(b)[m.Account]
 	stuck := false
 	if out {
@@ -124,10 +124,11 @@ func (d *Driver) reopen(b *batch.Batch, m *batch.Member, f *turn.Frontier) strin
 // its hold and the conversation it was to resume. An older drive's record
 // kept the step only in part, and says so.
 func (d *Driver) openAgain(b *batch.Batch, m *batch.Member) (why, next string) {
-	opt := OpenOptions{Dir: m.Dir, Resume: m.Ref, Model: m.Model, Effort: m.Effort}
+	opt := OpenOptions{CLI: m.Harness, Dir: m.Dir, Resume: m.Ref, Model: m.Model, Effort: m.Effort}
 	var step Step
 	whole, kept := true, ""
 	if e := m.Opening; e != nil {
+		opt.CLI = cmp.Or(e.Harness, opt.CLI)
 		opt.Dir, opt.Resume, opt.Model = cmp.Or(e.Dir, opt.Dir), cmp.Or(e.Ref, opt.Resume), cmp.Or(e.Model, opt.Model)
 		opt.Account, opt.Hold, opt.Effort = e.Account, e.Hold, cmp.Or(e.Effort, opt.Effort)
 		opt.From, opt.Brief = e.From, e.Brief

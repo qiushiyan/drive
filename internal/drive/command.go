@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/session"
 	"github.com/qiushiyan/drive/internal/shell"
 )
@@ -86,7 +87,13 @@ func (d *Driver) sendCommand(view string, step Step, opt SendOptions) string {
 // openCommand is the drive open that opens label with opt and step.
 func (d *Driver) openCommand(label string, opt OpenOptions, step Step) string {
 	words := []any{"open", label}
-	for _, f := range [][2]string{{"--dir", opt.Dir}, {"--resume", opt.Resume}, {"--account", opt.Account}, {"--model", opt.Model}, {"--effort", opt.Effort}, {"--hold", opt.Hold}} {
+	cli := ""
+	if opt.CLI == harness.Agy {
+		cli = "neon"
+	} else if opt.CLI != "" && opt.CLI != harness.Claude {
+		cli = opt.CLI
+	}
+	for _, f := range [][2]string{{"--cli", cli}, {"--dir", opt.Dir}, {"--resume", opt.Resume}, {"--account", opt.Account}, {"--model", opt.Model}, {"--effort", opt.Effort}, {"--hold", opt.Hold}} {
 		if f[1] != "" {
 			words = append(words, f[0], f[1])
 		}

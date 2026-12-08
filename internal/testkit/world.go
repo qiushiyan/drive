@@ -29,6 +29,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/session"
 )
@@ -90,6 +91,7 @@ type Claude struct {
 	w       *World
 	Block   string
 	Label   string
+	Harness string // "" / "claude", or "agy"
 	PID     int
 	SID     string
 	Config  string
@@ -259,6 +261,33 @@ func (w *World) add(label, cwd, account string) *Claude {
 	return c
 }
 
+// AddAgy puts a running Antigravity CLI (neon) session in a new block.
+// Like real agy, it starts idle with no conversation id until its first prompt.
+func (w *World) AddAgy(label string) *Claude {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.addAgy(label, filepath.Join(w.Root, "work"))
+}
+
+func (w *World) addAgy(label, cwd string) *Claude {
+	w.seq++
+	w.nextPID++
+	id := fmt.Sprintf("block:00000000-0000-0000-0000-%012x", 0xa00000+w.seq)
+	cfg := filepath.Join(w.Root, "agy")
+	c := &Claude{w: w, Block: id, Label: label, Harness: harness.Agy, PID: w.nextPID,
+		Config: cfg, Cwd: cwd, Rex: "work",
+		State: "idle", Updated: w.now(), Running: true,
+		ProcStart: w.now().UTC().Format("Mon Jan _2 15:04:05 2006")}
+	_ = os.MkdirAll(cwd, 0o755)
+	_ = os.MkdirAll(cfg, 0o755)
+	if w.OnOpen != nil {
+		w.OnOpen(c)
+	}
+	w.blocks[id] = c
+	w.order = append(w.order, id)
+	return c
+}
+
 // Session finds the fake session in a block.
 func (w *World) Session(block string) *Claude {
 	w.mu.Lock()
@@ -268,6 +297,12 @@ func (w *World) Session(block string) *Claude {
 
 // Transcript is the session's transcript path.
 func (c *Claude) Transcript() string {
+	if c.Harness == harness.Agy {
+		if c.SID == "" {
+			return ""
+		}
+		return filepath.Join(c.Config, "brain", c.SID, ".system_generated", "logs", "transcript_full.jsonl")
+	}
 	return filepath.Join(c.Config, "projects", "proj", c.SID+".jsonl")
 }
 
@@ -292,15 +327,26 @@ func (c *Claude) Relocate(dir string) {
 	c.Cwd = dir
 }
 
-// Write appends rows to the transcript as Claude Code would.
+// Write appends rows to the transcript as the CLI would.
 func (c *Claude) Write(rows ...map[string]any) {
-	f, err := os.OpenFile(c.Transcript(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	path := c.Transcript()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		c.w.T.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		c.w.T.Fatal(err)
 	}
 	defer f.Close()
 	for _, r := range rows {
-		if _, ok := r["timestamp"]; !ok {
+		if c.Harness == harness.Agy {
+			if _, ok := r["created_at"]; !ok {
+				r["created_at"] = c.w.now().UTC().Format("2006-01-02T15:04:05Z")
+			}
+			if _, ok := r["step_index"]; !ok {
+				r["step_index"] = int(c.w.entries.Add(1)) - 1
+			}
+		} else if _, ok := r["timestamp"]; !ok {
 			r["timestamp"] = c.w.now().Format(time.RFC3339Nano)
 		}
 		b, _ := json.Marshal(r)
@@ -317,8 +363,17 @@ func (w *World) uuid() string { return fmt.Sprintf("u-%06d", w.entries.Add(1)) }
 // only one typed at the line's start. Behind spaces it is words.
 func command(text string) bool { return strings.HasPrefix(text, "/") }
 
-// Prompt records a typed prompt; a slash command as Claude Code marks it up.
+// Prompt records a typed prompt; a slash command as Claude Code marks it up,
+// or USER_INPUT wrapped in <USER_REQUEST> for agy.
 func (c *Claude) Prompt(text string) {
+	if c.Harness == harness.Agy {
+		if c.SID == "" {
+			c.SID = "agy-" + c.w.uuid()
+		}
+		c.Write(map[string]any{"type": "USER_INPUT", "status": "DONE",
+			"content": "<USER_REQUEST>\n" + text + "\n</USER_REQUEST>"})
+		return
+	}
 	content := text
 	if command(text) {
 		name, args, _ := strings.Cut(text, " ")
@@ -330,6 +385,10 @@ func (c *Claude) Prompt(text string) {
 
 // Say records an assistant reply.
 func (c *Claude) Say(text string) {
+	if c.Harness == harness.Agy {
+		c.Write(map[string]any{"type": "PLANNER_RESPONSE", "status": "DONE", "content": text})
+		return
+	}
 	c.Write(map[string]any{"type": "assistant", "uuid": c.w.uuid(), "message": map[string]any{"role": "assistant",
 		"content": []map[string]any{{"type": "text", "text": text}}}})
 }
@@ -673,7 +732,11 @@ func (w *World) Status(block string) (*rex.Status, error) {
 	if !c.Running {
 		return nil, nil
 	}
-	return &rex.Status{State: c.State, Kind: c.Kind, Msg: c.Msg, UpdatedAt: c.Updated, PID: c.PID}, nil
+	app := "claude"
+	if c.Harness == harness.Agy {
+		app = "antigravity"
+	}
+	return &rex.Status{App: app, State: c.State, Kind: c.Kind, Msg: c.Msg, UpdatedAt: c.Updated, PID: c.PID}, nil
 }
 
 func (w *World) Blocks(session string) ([]rex.Block, error) {
@@ -726,6 +789,14 @@ func (w *World) Capture(block string, vt bool) (string, error) {
 		// A prompt draws its options where the input box was, the chosen
 		// one behind the ❯ the box uses, as seen live.
 		return "Do you want to proceed?\r\n❯ 1. Yes\r\n  2. No, and tell Claude what to do differently (esc)\r\n", nil
+	}
+	if c.Harness == harness.Agy {
+		switch {
+		case c.Input != "":
+			return "───\r\n\x1b[0m\x1b[38;5;12m>\x1b[1C\x1b[0m" + c.Input + "\r\n───\r\n-- INSERT --\r\n", nil
+		default:
+			return "───\r\n\x1b[0m\x1b[38;5;12m>\x1b[1C\x1b[0m\r\n───\r\n-- INSERT --\r\n", nil
+		}
 	}
 	status := ""
 	if c.Vim && !c.Normal && !c.HideMode {
@@ -891,6 +962,11 @@ func (w *World) Key(block string, keys ...string) error {
 		// the transcript records it and Rex keeps what it last heard. The
 		// session itself is idle at once.
 		case "escape":
+			if c.Harness == harness.Agy && c.State == "working" {
+				c.set("idle", "", "")
+				c.activity("idle", "")
+				continue
+			}
 			if c.limitMenu {
 				c.limitMenu = false
 				c.activity("idle", "")
@@ -983,14 +1059,27 @@ func (w *World) New(o rex.Open) (string, error) {
 }
 
 func (w *World) open(o rex.Open) string {
-	account := "acct@example.com"
-	for f := range strings.FieldsSeq(strings.Join(o.Command, " ")) {
-		if after, ok := strings.CutPrefix(f, "x-"); ok {
-			account = strings.TrimSuffix(after, ";")
+	line := strings.Join(o.Command, " ")
+	isAgy := false
+	for f := range strings.FieldsSeq(line) {
+		tok := strings.TrimSuffix(f, ";")
+		if tok == "neon" || tok == "agy" {
+			isAgy = true
+			break
 		}
 	}
-	c := w.add(o.Label, o.Dir, account)
-	line := strings.Join(o.Command, " ")
+	var c *Claude
+	if isAgy {
+		c = w.addAgy(o.Label, o.Dir)
+	} else {
+		account := "acct@example.com"
+		for f := range strings.FieldsSeq(line) {
+			if after, ok := strings.CutPrefix(f, "x-"); ok {
+				account = strings.TrimSuffix(after, ";")
+			}
+		}
+		c = w.add(o.Label, o.Dir, account)
+	}
 	c.Model, c.Effort = launchFlag(line, "--model"), launchFlag(line, "--effort")
 	if o.Session != "" {
 		c.Rex = o.Session
@@ -999,15 +1088,17 @@ func (w *World) open(o rex.Open) string {
 		c.Running = false
 		return c.Block
 	}
-	if cmd := strings.Join(o.Command, " "); strings.Contains(cmd, "--resume ") {
-		id := strings.Fields(strings.SplitN(cmd, "--resume ", 2)[1])[0]
+	if strings.Contains(line, "--resume ") {
+		id := strings.Fields(strings.SplitN(line, "--resume ", 2)[1])[0]
 		c.SID = strings.Trim(strings.TrimSuffix(id, ";"), "'")
-		_ = os.WriteFile(filepath.Join(c.Config, "sessions", fmt.Sprint(c.PID)+".json"),
-			[]byte(fmt.Sprintf(`{"sessionId":%q}`, c.SID)), 0o644)
-		if w.cut[c.SID] {
-			delete(w.cut, c.SID)
-			c.Write(map[string]any{"type": "assistant", "uuid": w.uuid(), "message": map[string]any{"role": "assistant",
-				"model": "<synthetic>", "stop_reason": "stop_sequence", "content": []map[string]any{{"type": "text", "text": "No response requested."}}}})
+		if !isAgy {
+			_ = os.WriteFile(filepath.Join(c.Config, "sessions", fmt.Sprint(c.PID)+".json"),
+				[]byte(fmt.Sprintf(`{"sessionId":%q}`, c.SID)), 0o644)
+			if w.cut[c.SID] {
+				delete(w.cut, c.SID)
+				c.Write(map[string]any{"type": "assistant", "uuid": w.uuid(), "message": map[string]any{"role": "assistant",
+					"model": "<synthetic>", "stop_reason": "stop_sequence", "content": []map[string]any{{"type": "text", "text": "No response requested."}}}})
+			}
 		}
 	}
 	return c.Block
@@ -1124,6 +1215,17 @@ func (w *World) Transcript(id string) string {
 		}
 	}
 	return ""
+}
+
+func (w *World) AgyConversation(pid int) (id, appData string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, c := range w.blocks {
+		if c.PID == pid && c.Harness == harness.Agy {
+			return c.SID, c.Config
+		}
+	}
+	return "", ""
 }
 
 func (w *World) Shells(pid int) []session.Shell {

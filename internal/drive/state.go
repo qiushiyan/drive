@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/session"
 	"github.com/qiushiyan/drive/internal/turn"
 )
@@ -67,6 +68,38 @@ func (s State) promptKind() string { return strings.TrimPrefix(string(s), "block
 // Claude Code that keeps no such record.
 func turnState(s *session.Session, f turn.Frontier) State {
 	st := s.Status
+	if s.HarnessName() == harness.Agy {
+		e := liveError(s, f)
+		switch st.State {
+		case "working":
+			return Working
+		case "blocked":
+			if st.Kind != "" {
+				return State("blocked:" + st.Kind)
+			}
+			return BlockedPermission
+		case "done":
+			if e != nil {
+				return Errored
+			}
+			return Done
+		case "idle":
+			switch {
+			case e != nil:
+				return Errored
+			case f.Newest() == nil:
+				return Idle
+			case f.Answered():
+				return Done
+			default:
+				return Interrupted
+			}
+		}
+		if e != nil {
+			return Errored
+		}
+		return State(st.State)
+	}
 	switch s.Activity {
 	case "busy":
 		return Working

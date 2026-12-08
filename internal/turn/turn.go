@@ -21,6 +21,7 @@ import (
 type Prompt struct {
 	ID     string
 	First  string // the id its first row had, when Claude Code wrote it twice, as it does a /compact; "" otherwise
+	Seq    int    // 1-based sequence order in the transcript (0 when unset)
 	At     time.Time
 	Text   string
 	Known  bool // false for a line Claude Code queued without its text: a slash command typed while busy, most often
@@ -30,6 +31,7 @@ type Prompt struct {
 // Entry is one assistant entry.
 type Entry struct {
 	ID   string
+	Seq  int // 1-based sequence order in the transcript (0 when unset)
 	At   time.Time
 	Text string
 	turn int // which turn wrote it, by the rows that start one
@@ -104,12 +106,19 @@ func (f Frontier) Newest() *Prompt {
 // a local command's output when that came after it, as /compact answers.
 // Local says it is such an output.
 func (f Frontier) Answer() (e *Entry, local bool) {
-	if f.Last != nil && (f.Reply == nil || f.Last.At.After(f.Reply.At)) {
+	if f.Last != nil && (f.Reply == nil || afterEntry(f.Last, f.Reply)) {
 		if out, ok := localOutput(f.Last.Text); ok {
-			return &Entry{ID: f.Last.ID, At: f.Last.At, Text: out, turn: f.Last.turn}, true
+			return &Entry{ID: f.Last.ID, Seq: f.Last.Seq, At: f.Last.At, Text: out, turn: f.Last.turn}, true
 		}
 	}
 	return f.Reply, false
+}
+
+func afterEntry(a, b *Entry) bool {
+	if a.Seq > 0 && b.Seq > 0 {
+		return a.Seq > b.Seq
+	}
+	return a.At.After(b.At)
 }
 
 // TurnAnswer is the answer the newest turn itself wrote, nil when the newest
@@ -134,10 +143,27 @@ func localOutput(text string) (string, bool) {
 }
 
 // Answered says whether the newest prompt's turn is over: an answer came
-// after it, or it was interrupted.
+// after it, or it was interrupted. Sequence order wins over clock time when
+// recorded, since harnesses with 1-second timestamps write a prompt and its
+// first step in the same second.
 func (f Frontier) Answered() bool {
 	p := f.Newest()
-	return p == nil || (!p.Queued && (f.Interrupted || f.Last != nil && !f.Last.At.Before(p.At)))
+	if p == nil {
+		return true
+	}
+	if p.Queued {
+		return false
+	}
+	if f.Interrupted {
+		return true
+	}
+	if f.Last == nil {
+		return false
+	}
+	if f.Last.Seq > 0 && p.Seq > 0 {
+		return f.Last.Seq > p.Seq
+	}
+	return !f.Last.At.Before(p.At)
 }
 
 var (
@@ -269,6 +295,7 @@ func Read(r io.Reader) (Frontier, error) {
 	var order []string
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	seq := 0
 	for sc.Scan() {
 		line := sc.Bytes()
 		if len(bytes.TrimSpace(line)) == 0 {
@@ -276,6 +303,14 @@ func Read(r io.Reader) (Frontier, error) {
 		}
 		var e row
 		if json.Unmarshal(line, &e) != nil {
+			continue
+		}
+		seq++
+		if isAgyType(e.Type) {
+			var ar agyRow
+			if json.Unmarshal(line, &ar) == nil {
+				f.applyAgy(ar, seq)
+			}
 			continue
 		}
 		if e.Relocated != "" {
@@ -300,7 +335,7 @@ func Read(r io.Reader) (Frontier, error) {
 					order = append(order, b.ID)
 				}
 			}
-			entry := &Entry{ID: e.UUID, At: e.at(), Text: strings.Join(texts, "\n"), turn: f.turns}
+			entry := &Entry{ID: e.UUID, Seq: seq, At: e.at(), Text: strings.Join(texts, "\n"), turn: f.turns}
 			if e.Message != nil && e.Message.Model == "<synthetic>" && entry.Text == "No response requested." {
 				// Claude Code writes this on resuming a session whose turn its
 				// process ended mid-way, as a Rex restart ends it: the turn was
@@ -342,12 +377,12 @@ func Read(r io.Reader) (Frontier, error) {
 			}
 			if strings.HasPrefix(strings.TrimLeft(text, " \t\n"), "<local-command-stdout>") {
 				// A local command such as /compact answers with its output, not an assistant entry.
-				f.Last = &Entry{ID: e.UUID, At: e.at(), Text: text, turn: f.turns}
+				f.Last = &Entry{ID: e.UUID, Seq: seq, At: e.at(), Text: text, turn: f.turns}
 				continue
 			}
 			if e.human() && !e.IsMeta && !e.IsCompactSummary && typed(text) {
 				f.turns++
-				f.take(Prompt{ID: e.UUID, At: e.at(), Text: AsTyped(text), Known: true}, &q)
+				f.take(Prompt{ID: e.UUID, Seq: seq, At: e.at(), Text: AsTyped(text), Known: true}, &q)
 			} else if !e.human() && text != "" || strings.HasPrefix(text, "<task-notification>") {
 				// A task notification, which an older Claude Code records
 				// without its origin, or another session's message.
@@ -374,10 +409,10 @@ func Read(r io.Reader) (Frontier, error) {
 						continue
 					}
 					f.turns++
-					f.take(Prompt{ID: e.UUID, At: e.at(), Text: AsTyped(text), Known: true}, &q)
+					f.take(Prompt{ID: e.UUID, Seq: seq, At: e.at(), Text: AsTyped(text), Known: true}, &q)
 				case e.CommandRun != nil && e.CommandRun.Command == "cd":
 				default:
-					f.Last = &Entry{ID: e.UUID, At: e.at(), Text: text, turn: f.turns}
+					f.Last = &Entry{ID: e.UUID, Seq: seq, At: e.at(), Text: text, turn: f.turns}
 				}
 			case "scheduled_task_fire":
 				q.started() // a /loop or scheduled prompt starts a turn
@@ -412,7 +447,7 @@ func Read(r io.Reader) (Frontier, error) {
 			var text string
 			_ = json.Unmarshal(a.Prompt, &text)
 			if (a.Origin == nil || a.Origin.Kind == "" || a.Origin.Kind == "human") && typed(text) {
-				f.take(Prompt{ID: e.UUID, At: e.at(), Text: text, Known: true}, &q)
+				f.take(Prompt{ID: e.UUID, Seq: seq, At: e.at(), Text: text, Known: true}, &q)
 			} else {
 				q.started() // a task notification or another session's message
 			}

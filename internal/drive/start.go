@@ -258,7 +258,7 @@ func (d *Driver) UseBatch(name string) (*batch.Batch, error) {
 // register is the record that the Claude Code session this command runs in
 // drives a session batch.
 func (d *Driver) register() batch.Event {
-	return batch.Event{At: d.now(), Kind: batch.KindDriver, SID: d.Caller.SID, Block: d.Caller.Block, Account: d.Caller.Config}
+	return batch.Event{At: d.now(), Kind: batch.KindDriver, SID: d.Caller.SID, Block: d.Caller.Block, Account: d.Caller.Config, Harness: harnessField(d.Caller.Harness)}
 }
 
 // Ended reports a batch that ended.

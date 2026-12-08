@@ -37,21 +37,22 @@ func (a *action) deliver(line string) (string, error) {
 		return batch.SendGarbled, &Failed{What: fmt.Sprintf("%s received the line without its start (%q), and that turn is not one drive can take back", o.Label, clip(got.Text, 120)),
 			Next: fmt.Sprintf("read what it made of it (%s) before sending the step again", d.run("read", o.Label))}
 	}
-	_ = a.press("ctrl+c")
+	_ = a.press(o.Session.Spec().InterruptKeys...)
 	d.sleep(d.poll())
+	glyph := o.Session.Spec().PromptGlyph
 	for range 5 {
 		screen, err := d.Term.Capture(block, true)
 		if err != nil {
 			break
 		}
-		if k, _ := turn.InputBox(screen); k != turn.InputTyped {
+		if k, _ := turn.InputBoxFor(screen, glyph); k != turn.InputTyped {
 			break
 		}
 		_ = a.press("end", "ctrl+u") // ctrl+u deletes what stands before the cursor
 	}
-	retype := pad + line
-	if skill.Command(line) != "" {
-		retype = line
+	retype := line
+	if o.Session.Spec().PadOnRetry && skill.Command(line) == "" {
+		retype = pad + line
 	}
 	outcome, got, err = a.typeAndConfirm(retype)
 	if err != nil {
@@ -122,7 +123,7 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 		case "":
 			continue
 		case batch.SendArrived:
-			return batch.SendArrived, nil, d.checkAnswer(o, p.At)
+			return batch.SendArrived, nil, d.checkAnswer(o, p.At, p.Seq)
 		case batch.SendQueued:
 			return batch.SendQueued, nil, nil
 		case batch.SendGarbled:
@@ -136,7 +137,7 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 	}
 	what := fmt.Sprintf("nothing new reached %s's transcript within %s; the send is recorded as unknown", o.Label, limit)
 	if screen, err := d.Term.Capture(block, true); err == nil {
-		if k, typed := turn.InputBox(screen); k == turn.InputTyped {
+		if k, typed := turn.InputBoxFor(screen, o.Session.Spec().PromptGlyph); k == turn.InputTyped {
 			what += fmt.Sprintf("; its input box holds %q, so Enter may not have reached it", clip(typed, 80))
 		}
 	}
@@ -190,7 +191,7 @@ func viewNow(o *Observation) string {
 
 // checkAnswer watches the first seconds of the turn a prompt started for an
 // API failure, which ends the turn at once: an expired login, most often.
-func (d *Driver) checkAnswer(o *Observation, at time.Time) error {
+func (d *Driver) checkAnswer(o *Observation, at time.Time, seq int) error {
 	for end := d.now().Add(15 * time.Second); d.now().Before(end); d.sleep(d.poll()) {
 		f, err := o.Session.Frontier()
 		if err != nil {
@@ -206,7 +207,7 @@ func (d *Driver) checkAnswer(o *Observation, at time.Time) error {
 			}
 			return failed
 		}
-		if f.Last != nil && !f.Last.At.Before(at) {
+		if f.Last != nil && ((seq > 0 && f.Last.Seq > seq) || (seq == 0 && !f.Last.At.Before(at))) {
 			return nil
 		}
 		if st, err := d.Term.Status(o.Session.Block); err == nil && st != nil && st.Kind == "auth" {

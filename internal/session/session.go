@@ -15,28 +15,40 @@ import (
 	"time"
 
 	"github.com/qiushiyan/drive/internal/filecache"
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/turn"
 )
 
-// Session is one Claude Code session in a block.
+// Session is one coding-agent session in a Rex block (Claude Code or Agy/Neon).
 type Session struct {
 	Block   string // full block id
+	Harness string // harness.Claude ("" defaults to claude) or harness.Agy
 	PID     int
-	ID      string // the session id; "" until Claude Code registers it
-	Account string // the account directory's name; "primary" for ~/.claude
-	Config  string // the config directory the session runs under
+	ID      string // the session/conversation id; "" until registered (or first prompt on agy)
+	Account string // Claude account directory's name; "primary" for ~/.claude; "" for agy
+	Config  string // the config/app-data directory the session runs under
 	Dir     string // working directory
 	Status  rex.Status
 	// Activity is what Claude Code itself says the session is doing, from
 	// its registry: idle, busy, waiting or shell; "" from a version that
-	// does not say. It changes the moment the session does, where Rex hears
-	// only what a hook reports.
+	// does not say or from harnesses without a separate registry file.
 	Activity   string
 	WaitingFor string    // with waiting: "permission prompt", …
 	ActivityAt time.Time // when Activity last changed
 	Started    time.Time // when the process started
 }
+
+// HarnessName returns the canonical harness identifier (defaulting to claude).
+func (s *Session) HarnessName() string {
+	if s == nil || s.Harness == "" {
+		return harness.Claude
+	}
+	return s.Harness
+}
+
+// Spec returns the harness metadata for this session.
+func (s *Session) Spec() harness.Spec { return harness.Lookup(s.HarnessName()) }
 
 // ErrNoClaude is a block with no Claude Code session in it.
 var ErrNoClaude = errors.New("no Claude Code session")
@@ -77,9 +89,15 @@ type Shell struct {
 	Command string    `json:"command"` // what it runs
 }
 
-// Locate finds the session in a block. A record whose process has gone, or
-// whose pid now belongs to another process, is no session: Claude Code that
-// crashed never told Rex it ended.
+// AgyHost is an optional Host capability for locating an Antigravity CLI
+// process's open conversation id and app-data directory.
+type AgyHost interface {
+	AgyConversation(pid int) (id, appData string)
+}
+
+// Locate finds the coding-agent session in a block (Claude Code or Agy/Neon).
+// A record whose process has gone, or whose pid now belongs to another
+// process, is no session: an agent that crashed never told Rex it ended.
 func Locate(t rex.Terminal, h Host, block string) (*Session, error) {
 	st, err := t.Status(block)
 	if err != nil {
@@ -88,11 +106,23 @@ func Locate(t rex.Terminal, h Host, block string) (*Session, error) {
 	if st == nil {
 		return nil, ErrNoClaude
 	}
+	spec, ok := harness.ByApp(st.App)
+	if !ok {
+		return nil, ErrNoClaude
+	}
 	started := h.Started(st.PID)
 	if started == "" {
 		return nil, ErrNoClaude
 	}
-	s := &Session{Block: block, PID: st.PID, Status: *st}
+	s := &Session{Block: block, Harness: spec.Name, PID: st.PID, Status: *st}
+	s.Started, _ = time.ParseInLocation(lstart, started, time.UTC)
+	s.Dir = h.Cwd(st.PID)
+	if spec.Name == harness.Agy {
+		if ah, ok := h.(AgyHost); ok {
+			s.ID, s.Config = ah.AgyConversation(st.PID)
+		}
+		return s, nil
+	}
 	if reg, err := h.Registry(st.PID); err == nil {
 		if !sameStart(reg.ProcStart, started) {
 			return nil, ErrNoClaude // the pid is another process's now
@@ -100,9 +130,7 @@ func Locate(t rex.Terminal, h Host, block string) (*Session, error) {
 		s.ID, s.Config = reg.ID, reg.Config
 		s.Activity, s.WaitingFor, s.ActivityAt = reg.Status, reg.WaitingFor, reg.StatusAt
 	}
-	s.Started, _ = time.ParseInLocation(lstart, started, time.UTC)
 	s.Account = accountOf(s.Config)
-	s.Dir = h.Cwd(st.PID)
 	return s, nil
 }
 
@@ -155,6 +183,15 @@ func accountOf(config string) string {
 // creates the file.
 func (s *Session) Transcript() string {
 	if s.ID == "" || s.Config == "" {
+		return ""
+	}
+	if s.HarnessName() == harness.Agy {
+		for _, name := range []string{"transcript_full.jsonl", "transcript.jsonl"} {
+			p := filepath.Join(s.Config, "brain", s.ID, ".system_generated", "logs", name)
+			if _, err := os.Stat(p); err == nil {
+				return p
+			}
+		}
 		return ""
 	}
 	found, _ := filepath.Glob(filepath.Join(s.Config, "projects", "*", s.ID+".jsonl"))
@@ -233,9 +270,8 @@ func (Machine) Started(pid int) string {
 	return Lstart(string(out))
 }
 
-// Transcript implements Host. Every account's projects directory is one
-// directory (~/.claude-accounts/*/projects links to ~/.claude/projects), but
-// each is looked in, in case one is not linked.
+// Transcript implements Host. Checks Claude Code's projects directories first,
+// then Antigravity CLI's brain directory.
 func (m Machine) Transcript(id string) string {
 	for _, pattern := range []string{
 		filepath.Join(m.Home, ".claude", "projects", "*", id+".jsonl"),
@@ -245,7 +281,41 @@ func (m Machine) Transcript(id string) string {
 			return found[0]
 		}
 	}
+	appData := filepath.Join(m.Home, ".gemini", "antigravity-cli")
+	for _, name := range []string{"transcript_full.jsonl", "transcript.jsonl"} {
+		p := filepath.Join(appData, "brain", id, ".system_generated", "logs", name)
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
 	return ""
+}
+
+// AgyConversation implements AgyHost by inspecting the process's open files
+// for an Antigravity conversation database or brain directory.
+func (m Machine) AgyConversation(pid int) (id, appData string) {
+	appData = filepath.Join(m.Home, ".gemini", "antigravity-cli")
+	out, err := exec.Command("lsof", "-a", "-p", strconv.Itoa(pid), "-Fn").Output()
+	if err != nil {
+		return "", appData
+	}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if !strings.HasPrefix(line, "n") {
+			continue
+		}
+		p := line[1:]
+		if _, rest, ok := strings.Cut(p, "/conversations/"); ok {
+			if base, _, ok := strings.Cut(rest, ".db"); ok && base != "" && !strings.Contains(base, "/") {
+				return base, appData
+			}
+		}
+		if _, rest, ok := strings.Cut(p, "/brain/"); ok && rest != "" {
+			if cid, _, _ := strings.Cut(rest, "/"); len(cid) >= 32 {
+				id = cid
+			}
+		}
+	}
+	return id, appData
 }
 
 // Cwd implements Host.

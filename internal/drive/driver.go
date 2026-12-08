@@ -55,13 +55,14 @@ type Driver struct {
 	boundFor string
 }
 
-// Caller is a Claude Code session a command runs in, as its environment
-// names it: the session, the Rex block it runs in, and its account's
-// configuration directory.
+// Caller is a coding-agent session (Claude Code or Antigravity CLI) a
+// command runs in, as its environment names it: the session, the Rex block
+// it runs in, its configuration/app-data directory, and its harness.
 type Caller struct {
-	SID    string
-	Block  string
-	Config string
+	SID     string
+	Block   string
+	Config  string
+	Harness string
 }
 
 // Refused is an action drive would not take in the state the session is in.
@@ -571,7 +572,7 @@ func (d *Driver) observeBlock(b *batch.Batch, members []*batch.Member, label, bl
 	o.Frontier.Error = liveError(s, o.Frontier)
 	o.View = turn.ViewOf(o.Label, s.ID, o.Frontier)
 	if screen, err := d.Term.Capture(block, true); err == nil {
-		o.Input, o.Typed = turn.InputBox(screen)
+		o.Input, o.Typed = turn.InputBoxFor(screen, o.Session.Spec().PromptGlyph)
 	}
 	if o.State().onPrompt() && o.Input == turn.InputTyped {
 		o.Input, o.Typed = turn.InputPrompt, "" // a prompt draws its options behind the box's ❯

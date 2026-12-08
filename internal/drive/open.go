@@ -4,11 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/qiushiyan/drive/internal/batch"
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/session"
 	"github.com/qiushiyan/drive/internal/shell"
@@ -17,6 +17,7 @@ import (
 
 // OpenOptions shape a new session.
 type OpenOptions struct {
+	CLI     string // coding-agent CLI: "" / "claude" (default) or "neon" / "agy"
 	Dir     string
 	Resume  string // a session id to resume instead of starting fresh
 	Account string // run on this account (x-<account>); "" lets the launcher choose
@@ -38,15 +39,25 @@ type OpenOptions struct {
 type Opened struct {
 	Label   string
 	Block   string
+	Harness string // "" / "claude", or "agy"
 	Account string
-	Session string  // its session id
+	Session string  // its session id ("" on fresh idle agy until first prompt)
 	Sent    *Sent   // the first step, when one was given
 	Placed  *Pickup // the brief brief placed for it, when it picked one up
 	Parked  string  // why, for a parked label whose own conversation was resumed with no step
 	// AsWas says what a resume of the label's own conversation took from its
 	// record, the command having left it unsaid: where it last stood, its
-	// model, its effort.
+	// CLI, its model, its effort.
 	AsWas string
+}
+
+// harnessField returns the harness value to persist on batch events: "" for
+// default Claude (omitted in JSONL), canonical name otherwise.
+func harnessField(cli string) string {
+	if cli == "" || cli == harness.Claude {
+		return ""
+	}
+	return cli
 }
 
 // Open starts a session in a new block under label and sends it its first
@@ -63,6 +74,15 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 		return nil, &Refused{Reason: fmt.Sprintf("label %q: use a short name for its work, without spaces, '@' or '/', such as search-repairs", label)}
 	}
 	opt, asWas := d.asItWas(b, label, opt)
+	cli, err := harness.Normalize(opt.CLI)
+	if err != nil {
+		return nil, &Refused{Reason: err.Error()}
+	}
+	opt.CLI = cli
+	if opt.Account != "" && !harness.Lookup(opt.CLI).SupportsAccounts {
+		return nil, &Refused{Reason: fmt.Sprintf("--account does not apply to %s (accounts are for Claude Code only)", opt.CLI),
+			Next: "leave out --account"}
+	}
 	// An open from a note or a brief composes its first step once the brief
 	// is placed; what the driver gave goes in it after the opening line.
 	var n *note
@@ -217,24 +237,28 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindFailure, Session: label, Intent: intent, Reason: f.What})
 		return nil, f
 	}
-	// On record at once: a driver that ends while Claude Code starts leaves the block known.
-	if err := b.Append(batch.Event{At: d.now(), Kind: batch.KindOpen, Session: label, Intent: intent, Block: block, Dir: dir, Model: opt.Model, Effort: opt.Effort, Ref: opt.Resume, Outcome: "starting"}); err != nil {
+	// On record at once: a driver that ends while the CLI starts leaves the block known.
+	if err := b.Append(batch.Event{At: d.now(), Kind: batch.KindOpen, Session: label, Intent: intent, Block: block, Dir: dir, Model: opt.Model, Effort: opt.Effort, Harness: harnessField(opt.CLI), Ref: opt.Resume, Outcome: "starting"}); err != nil {
 		return nil, d.unrecorded(label, block, err)
 	}
-	s, err := d.awaitSession(block, 90*time.Second)
+	s, err := d.awaitSession(block, opt.CLI, 90*time.Second)
 	if err != nil {
 		screen, _ := d.Term.Capture(block, false)
-		f := &Failed{What: fmt.Sprintf("Claude Code did not start in block %s within 90 s; its screen ends:\n%s", rex.Short(block), tail(strings.TrimSpace(screen), 600)),
-			// drive closes only a block with Claude Code in it; this one has none.
+		who := "Claude Code"
+		if opt.CLI == harness.Agy {
+			who = "Antigravity CLI (neon)"
+		}
+		f := &Failed{What: fmt.Sprintf("%s did not start in block %s within 90 s; its screen ends:\n%s", who, rex.Short(block), tail(strings.TrimSpace(screen), 600)),
+			// drive closes only a block with a coding-agent session in it; this one has none.
 			Next: fmt.Sprintf("close the block once you have read why (rex block close %s), then open it again: %s", block, whole)}
 		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindFailure, Session: label, Block: block, Reason: f.What})
 		return nil, f
 	}
 	if err := b.Append(batch.Event{At: d.now(), Kind: batch.KindOpen, Session: label, Block: block,
-		SID: s.ID, Account: s.Account, Dir: s.Dir, Model: opt.Model, Effort: opt.Effort, Ref: opt.Resume}); err != nil {
+		SID: s.ID, Account: s.Account, Dir: s.Dir, Model: opt.Model, Effort: opt.Effort, Harness: harnessField(s.HarnessName()), Ref: opt.Resume}); err != nil {
 		return nil, d.unrecorded(label, block, err)
 	}
-	out = &Opened{Label: label, Block: block, Account: s.Account, Session: s.ID, Placed: placed, AsWas: asWas}
+	out = &Opened{Label: label, Block: block, Harness: s.HarnessName(), Account: s.Account, Session: s.ID, Placed: placed, AsWas: asWas}
 	if evs, err := b.Events(); err == nil && step.empty() {
 		if m := batch.Find(batch.Members(evs), label); m != nil {
 			if m.Stand.Custody == batch.Parked {
@@ -264,6 +288,12 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 		return out, err
 	}
 	out.Sent, err = a.send(p, SendOptions{Hold: opt.Hold}, a.o.View.String())
+	if s.ID == "" && a.o.Session.ID != "" {
+		// On agy, the conversation id is allocated when the first prompt lands.
+		out.Session = a.o.Session.ID
+		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindOpen, Session: label, Block: block,
+			SID: a.o.Session.ID, Account: a.o.Session.Account, Dir: a.o.Session.Dir, Model: opt.Model, Effort: opt.Effort, Harness: harnessField(a.o.Session.HarnessName()), Ref: opt.Resume})
+	}
 	return out, err
 }
 
@@ -292,6 +322,10 @@ func (d *Driver) asItWas(b *batch.Batch, label string, opt OpenOptions) (OpenOpt
 		opt.Dir, opt.AnyDir = dir, false
 		took = append(took, "in "+dir+", where it last stood")
 	}
+	if opt.CLI == "" && m.Harness != "" && m.Harness != harness.Claude {
+		opt.CLI = m.Harness
+		took = append(took, "on "+m.Harness)
+	}
 	if opt.Model == "" && m.Model != "" {
 		opt.Model = m.Model
 		took = append(took, "on "+m.Model+", the model it was opened on")
@@ -311,7 +345,7 @@ func (d *Driver) asItWas(b *batch.Batch, label string, opt OpenOptions) (OpenOpt
 // not.
 func openIntent(at time.Time, label, intent string, step Step, opt OpenOptions, goal string) batch.Event {
 	e := batch.Event{At: at, Kind: batch.KindOpenIntent, Session: label, Intent: intent, Dir: opt.Dir, Account: opt.Account,
-		Model: opt.Model, Effort: opt.Effort, Ref: opt.Resume, Hold: opt.Hold, Goal: goal, Mode: "none", From: opt.From, Brief: opt.Brief}
+		Model: opt.Model, Effort: opt.Effort, Harness: harnessField(opt.CLI), Ref: opt.Resume, Hold: opt.Hold, Goal: goal, Mode: "none", From: opt.From, Brief: opt.Brief}
 	switch {
 	case step.Key != "":
 		e.Mode, e.Key, e.Text = "snippet", step.Key, step.Text
@@ -456,39 +490,24 @@ func (d *Driver) launch(opt OpenOptions) []string {
 
 // launchLine is the owner's launcher with what this open asks of it.
 func (d *Driver) launchLine(opt OpenOptions) string {
-	var env []string
-	for k, v := range d.Cfg.LaunchEnv {
-		env = append(env, k+"="+shell.Quote(v))
-	}
-	sort.Strings(env)
-	launcher := d.Cfg.Launcher
-	switch {
-	case opt.Account == "primary":
-		launcher += "-" + d.Cfg.PrimaryName // the shell names the primary's launcher; Open refuses it unknown
-	case opt.Account != "":
-		launcher += "-" + opt.Account
-	}
-	cmd := strings.TrimSpace(strings.Join(env, " ") + " " + launcher)
-	if opt.Model != "" {
-		cmd += " --model " + shell.Quote(opt.Model)
-	}
-	if opt.Effort != "" {
-		cmd += " --effort " + shell.Quote(opt.Effort)
-	}
-	if opt.Resume != "" {
-		cmd += " --resume " + shell.Quote(opt.Resume)
-	}
-	return cmd
+	return harness.LaunchLine(d.Cfg, harness.LaunchOptions{
+		Harness: opt.CLI,
+		Account: opt.Account,
+		Model:   opt.Model,
+		Effort:  opt.Effort,
+		Resume:  opt.Resume,
+	})
 }
 
-// awaitSession waits for Claude Code to start in a block and register its
-// session. It reads Rex's own record, not turnState: the question is whether
-// Rex has heard the session's first hook, which is what every later read of
-// the block's status rests on.
-func (d *Driver) awaitSession(block string, limit time.Duration) (*session.Session, error) {
+// awaitSession waits for the coding-agent CLI to start in a block and report
+// its status in Rex. Claude Code registers its session id before its first
+// prompt; Agy/Neon reports idle in Rex and allocates its conversation id on
+// its first prompt (PromptBeforeID).
+func (d *Driver) awaitSession(block, cli string, limit time.Duration) (*session.Session, error) {
+	spec := harness.Lookup(cli)
 	for end := d.now().Add(limit); d.now().Before(end); d.sleep(d.poll()) {
 		s, err := session.Locate(d.Term, d.Host, block)
-		if err == nil && s.ID != "" && s.Status.State != "" && s.Status.State != "working" {
+		if err == nil && (s.ID != "" || spec.PromptBeforeID) && s.Status.State != "" && s.Status.State != "working" {
 			return s, nil
 		}
 	}

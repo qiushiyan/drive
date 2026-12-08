@@ -164,8 +164,9 @@ type Event struct {
 	SID     string    `json:"sid,omitempty"`
 	Account string    `json:"account,omitempty"`
 	Dir     string    `json:"dir,omitempty"`
-	Model   string    `json:"model,omitempty"`  // on an open: the model it was asked to run on
-	Effort  string    `json:"effort,omitempty"` // on an open: the effort level it was asked to run at
+	Model   string    `json:"model,omitempty"`   // on an open: the model it was asked to run on
+	Effort  string    `json:"effort,omitempty"`  // on an open: the effort level it was asked to run at
+	Harness string    `json:"harness,omitempty"` // on an open/adopt: "claude" (default when empty) or "agy"
 
 	Intent string `json:"intent,omitempty"` // joins a send-intent or open-intent to its outcome
 	Mode   string `json:"mode,omitempty"`   // typed or file
@@ -233,9 +234,10 @@ type Member struct {
 	// Model and Effort are the model and the effort level its latest open
 	// asked for, which drive's relaunch and reopen ask for again; "" leaves
 	// it to the owner's launcher and settings.
-	Model  string
-	Effort string
-	Joined time.Time
+	Model   string
+	Effort  string
+	Harness string // "claude" ("" defaults to claude) or "agy"
+	Joined  time.Time
 	// Starting says its block is on record and no open has yet said Claude
 	// Code started in it: the launch is under way, or its driver ended, or it
 	// failed. Opening is then the request it was opened with, as recorded,
@@ -345,13 +347,14 @@ func Members(evs []Event) []*Member {
 				goals[e.Session] = g
 				delete(opening, e.Intent)
 			}
-			started := e.Kind == KindAdopt || e.SID != ""
-			if old, ok := by[e.Session]; ok && !old.Closed && old.Block == e.Block && started && (old.Starting || old.SID == e.SID) {
-				// Claude Code started in the block its open recorded: the same
-				// member, now open. Said twice, as by the driver that opened it
-				// and one that found it running, it is said once.
+			started := e.Kind == KindAdopt || e.SID != "" || (e.Outcome != "starting" && e.Harness != "")
+			if old, ok := by[e.Session]; ok && !old.Closed && old.Block == e.Block && started && (old.Starting || old.SID == "" || old.SID == e.SID) {
+				// Agent started in the block its open recorded (or acquired its
+				// conversation id on first prompt): the same member, now open.
+				// Said twice, as by the driver that opened it and one that found
+				// it running, it is said once.
 				old.SID, old.Account, old.Dir = cmp.Or(e.SID, old.SID), cmp.Or(e.Account, old.Account), cmp.Or(e.Dir, old.Dir)
-				old.Model, old.Effort = cmp.Or(e.Model, old.Model), cmp.Or(e.Effort, old.Effort)
+				old.Model, old.Effort, old.Harness = cmp.Or(e.Model, old.Model), cmp.Or(e.Effort, old.Effort), cmp.Or(e.Harness, old.Harness)
 				old.Starting, old.Opening = false, nil
 				if e.Kind == KindAdopt {
 					old.Stand, old.Shown = Stand{}, e.At // its driver's again, from its owner
@@ -360,7 +363,7 @@ func Members(evs []Event) []*Member {
 				}
 				continue
 			}
-			m = &Member{Label: e.Session, Block: e.Block, SID: e.SID, Account: e.Account, Dir: e.Dir, Model: e.Model, Effort: e.Effort, Joined: e.At, Shown: e.At, born: i + 1,
+			m = &Member{Label: e.Session, Block: e.Block, SID: e.SID, Account: e.Account, Dir: e.Dir, Model: e.Model, Effort: e.Effort, Harness: e.Harness, Joined: e.At, Shown: e.At, born: i + 1,
 				Starting: !started, Ref: e.Ref}
 			if m.Starting && e.Intent != "" {
 				m.Opening = asked[e.Intent]
@@ -376,7 +379,7 @@ func Members(evs []Event) []*Member {
 					// is the new block's, and its driver bringing it back ends
 					// its owner having it.
 					m.SID = cmp.Or(m.SID, old.SID)
-					m.Account, m.Dir, m.Model, m.Effort = cmp.Or(m.Account, old.Account), cmp.Or(m.Dir, old.Dir), cmp.Or(m.Model, old.Model), cmp.Or(m.Effort, old.Effort)
+					m.Account, m.Dir, m.Model, m.Effort, m.Harness = cmp.Or(m.Account, old.Account), cmp.Or(m.Dir, old.Dir), cmp.Or(m.Model, old.Model), cmp.Or(m.Effort, old.Effort), cmp.Or(m.Harness, old.Harness)
 					m.LastAction, m.LastSend = old.LastAction, old.LastSend
 					if old.Stand.Custody != Yielded {
 						m.Stand = old.Stand

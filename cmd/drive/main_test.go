@@ -95,16 +95,21 @@ func fakeAs(w *testkit.World, caller drive.Caller) clikit.App {
 	return a
 }
 
-// A command run inside a Claude Code session in Rex knows that session from
-// its environment, and one run anywhere else knows none.
+// A command run inside a Claude Code or Antigravity CLI session in Rex knows
+// that session from its environment, and one run anywhere else knows none.
 func TestTheCallerIsTheClaudeCodeSessionTheEnvironmentNames(t *testing.T) {
 	env := map[string]string{"CLAUDE_CODE_SESSION_ID": "s-1", "REX_BLOCK": "block:b-1"}
 	got := callerFrom(func(k string) string { return env[k] }, "/home/q")
-	if got != (drive.Caller{SID: "s-1", Block: "block:b-1", Config: "/home/q/.claude"}) {
+	if got != (drive.Caller{SID: "s-1", Block: "block:b-1", Config: "/home/q/.claude", Harness: "claude"}) {
 		t.Fatalf("the primary account's directory when none is named: %+v", got)
 	}
+	agyEnv := map[string]string{"ANTIGRAVITY_CONVERSATION_ID": "c-9", "REX_BLOCK": "block:b-9"}
+	got = callerFrom(func(k string) string { return agyEnv[k] }, "/home/q")
+	if got != (drive.Caller{SID: "c-9", Block: "block:b-9", Config: "/home/q/.gemini/antigravity-cli", Harness: "agy"}) {
+		t.Fatalf("antigravity caller from env: %+v", got)
+	}
 	if got := callerFrom(func(string) string { return "" }, "/home/q"); got != (drive.Caller{}) {
-		t.Fatalf("a shell outside Claude Code names no session: %+v", got)
+		t.Fatalf("a shell outside any coding-agent CLI names no session: %+v", got)
 	}
 }
 

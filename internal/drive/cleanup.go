@@ -222,36 +222,54 @@ func (d *Driver) branchesInUse() map[string]string {
 }
 
 // leftoverLines lists what closed sessions of this driver's batches left, from
-// the record alone: what stays and why, then how many sessions nothing has
-// judged yet. It costs reading logs, so status can afford it.
+// the record alone: the current batch's branches individually, earlier
+// batches' branches collapsed into one count line, then how many sessions
+// nothing has judged yet. It costs reading logs, so status can afford it.
 func (d *Driver) leftoverLines(b *batch.Batch) []string {
 	var lines []string
-	unchecked := 0
+	priorBranches, priorBatches, unchecked := 0, 0, 0
 	for _, o := range d.drivenBatches(b) {
 		evs, err := o.Events()
 		if err != nil {
 			continue
 		}
 		done := batch.Cleanups(evs)
+		prior := 0
 		for _, c := range done {
-			where := c.Session
 			if o.Meta.Name != b.Meta.Name {
-				where += " (batch " + o.Meta.Name + ")"
+				if c.Outcome == "unmerged" || c.Outcome == "left" || c.Outcome == "unread" {
+					prior++
+				}
+				continue
 			}
 			switch c.Outcome {
 			case "unmerged":
-				lines = append(lines, fmt.Sprintf("left by %s: branch %s stays: it is not merged, and gwt remove refuses an unmerged branch", where, c.Branch))
+				lines = append(lines, fmt.Sprintf("left by %s: branch %s stays: it is not merged, and gwt remove refuses an unmerged branch", c.Session, c.Branch))
 			case "left":
-				lines = append(lines, fmt.Sprintf("left by %s: branch %s stays: %s", where, c.Branch, c.Reason))
+				lines = append(lines, fmt.Sprintf("left by %s: branch %s stays: %s", c.Session, c.Branch, c.Reason))
 			case "unread":
-				lines = append(lines, fmt.Sprintf("what %s left could not be checked: %s; to check it again: %s", where, c.Reason, d.runIn(b.Meta.Name, "cleanup")))
+				lines = append(lines, fmt.Sprintf("what %s left could not be checked: %s; to check it again: %s", c.Session, c.Reason, d.runIn(b.Meta.Name, "cleanup")))
 			}
+		}
+		if prior > 0 {
+			priorBranches += prior
+			priorBatches++
 		}
 		for _, m := range batch.Members(evs) {
 			if m.Closed && !slices.ContainsFunc(done, func(c batch.Cleanup) bool { return c.Session == m.Label }) {
 				unchecked++
 			}
 		}
+	}
+	if priorBranches > 0 {
+		br, bt := "branch", "earlier batch"
+		if priorBranches != 1 {
+			br = "branches"
+		}
+		if priorBatches != 1 {
+			bt = "earlier batches"
+		}
+		lines = append(lines, fmt.Sprintf("%d %s left by %d %s; run %s", priorBranches, br, priorBatches, bt, d.runIn(b.Meta.Name, "cleanup")))
 	}
 	if unchecked > 0 {
 		lines = append(lines, fmt.Sprintf("%d closed sessions not yet checked for merged branches and worktrees; removes what merged, and says plainly what stays: %s", unchecked, d.runIn(b.Meta.Name, "cleanup")))

@@ -29,6 +29,10 @@ type Config struct {
 	// least-loaded account, "x-<account>" on that one. It runs in a login
 	// zsh, so it may be a shell function.
 	Launcher string `toml:"launcher"`
+	// AgyLauncher starts an Antigravity CLI (Neon) session in a new block.
+	// It runs in a login zsh so the owner's `neon`/`agy` wrapper injects
+	// folder trust and any repository overlays.
+	AgyLauncher string `toml:"agy_launcher"`
 	// PrimaryName is the name the launcher knows the primary account
 	// (~/.claude) by: Launcher-<name> starts a session there. It defaults to
 	// $CLAUDE_PRIMARY_NAME, then $HEADROOM_PRIMARY_NAME, as the owner's shell
@@ -80,6 +84,7 @@ func Load() (Config, error) {
 		ConfigDir:    envOr("DRIVE_CONFIG_DIR", filepath.Join(home, ".config/drive")),
 		StateDir:     envOr("DRIVE_STATE_DIR", filepath.Join(home, ".local/state/drive")),
 		Launcher:     "x",
+		AgyLauncher:  "neon",
 		PrimaryName:  envOr("CLAUDE_PRIMARY_NAME", os.Getenv("HEADROOM_PRIMARY_NAME")),
 		LaunchEnv:    map[string]string{"PLANLAB_AGENT_NUDGES": "off"},
 		Brief:        filepath.Join(home, ".agents/skills/drive-session/BOT.md"),

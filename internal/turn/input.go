@@ -17,31 +17,46 @@ const (
 )
 
 var sgr = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+var csi = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
 var leadingSGR = regexp.MustCompile(`^(?:\x1b\[[0-9;]*m)*`)
 
-// VimInsert says whether a screen's status line shows Claude Code's vim
-// editor mode in INSERT mode. NORMAL mode shows nothing there.
+// VimInsert says whether a screen's status line shows vim editor mode in
+// INSERT mode. NORMAL mode shows nothing there.
 func VimInsert(vt string) bool {
 	return strings.Contains(sgr.ReplaceAllString(vt, ""), "-- INSERT --")
 }
 
-// InputBox reads the input box from a screen captured with its terminal
-// sequences (`rex capture --format vt`): the last line holding the ❯ prompt.
-// Claude Code draws its suggestion dim (SGR 2) and typed text plain.
+// InputBox reads Claude Code's input box from a VT screen capture.
 func InputBox(vt string) (InputKind, string) {
+	return InputBoxFor(vt, "❯")
+}
+
+// InputBoxFor reads a harness's input box from a VT screen capture, keyed by
+// its prompt glyph ("❯" for Claude Code, ">" for Antigravity CLI).
+func InputBoxFor(vt, glyph string) (InputKind, string) {
+	if glyph == "" {
+		glyph = "❯"
+	}
 	line := ""
 	found := false
 	for row := range strings.SplitSeq(vt, "\n") {
-		if strings.Contains(row, "❯") {
+		if glyph == ">" {
+			plain := strings.TrimLeft(csi.ReplaceAllString(row, ""), " \t")
+			if strings.HasPrefix(plain, ">") && (len(plain) == 1 || plain[1] == ' ' || plain[1] == '\r' || strings.Contains(row, "\x1b[1C")) {
+				line, found = row, true
+			}
+			continue
+		}
+		if strings.Contains(row, glyph) {
 			line, found = row, true
 		}
 	}
 	if !found {
 		return InputUnknown, ""
 	}
-	after := strings.SplitN(line, "❯", 2)[1]
-	after = strings.TrimRight(strings.TrimLeft(after, "  "), "\r")
-	plain := strings.TrimSpace(sgr.ReplaceAllString(after, ""))
+	after := strings.SplitN(line, glyph, 2)[1]
+	after = strings.TrimRight(strings.TrimLeft(after, "\u00a0 "), "\r")
+	plain := strings.TrimSpace(csi.ReplaceAllString(after, ""))
 	if plain == "" || strings.Trim(plain, "─") == "" {
 		return InputEmpty, ""
 	}

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qiushiyan/drive/internal/batch"
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/progress"
 	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/session"
@@ -48,10 +49,11 @@ type Taken struct {
 // Woken is one thing a wake was about: a session whose turn is over, or a
 // line that says it all, as a timer's note does.
 type Woken struct {
-	Line   string
-	Ending *Ending // nil when Line says it all; its reply is whole
-	SID    string
-	Goal   string // what the session sets out to do, as recorded
+	Line    string
+	Ending  *Ending // nil when Line says it all; its reply is whole
+	SID     string
+	Harness string // "" / "claude", or "agy"
+	Goal    string // what the session sets out to do, as recorded
 	// Summary is what claude-steps shows of the session, beside the reply
 	// that tells its own story; nil when nothing reads it here.
 	Summary *progress.SummaryRead
@@ -171,7 +173,7 @@ func (d *Driver) taken(b *batch.Batch, wakes []batch.Event) *Taken {
 		case !seen[w.Session]:
 			seen[w.Session] = true
 			woken := d.sessionNow(b, members, w.Session)
-			if woken.stands() {
+			if woken.stands() && harness.Lookup(woken.Harness).SupportsStages {
 				sids = append(sids, woken.SID)
 			}
 			t.Woken = append(t.Woken, woken)
@@ -216,7 +218,7 @@ func (d *Driver) sessionNow(b *batch.Batch, members []*batch.Member, label strin
 	if e.State == Interrupted {
 		e.Next = "" // where it stopped is in what it wrote, and why is the driver's to judge
 	}
-	w := Woken{Ending: e, SID: o.Session.ID}
+	w := Woken{Ending: e, SID: o.Session.ID, Harness: o.Session.HarnessName()}
 	if o.Member != nil {
 		w.Goal = o.Member.Goal
 	}
@@ -407,6 +409,9 @@ func (w Woken) text(zone *time.Location, now time.Time) string {
 // transcript is what label's transcript shows beside what it says, "" when
 // it was not asked.
 func (w Woken) transcript(label string, zone *time.Location, now time.Time) string {
+	if w.Harness != "" && !harness.Lookup(w.Harness).SupportsStages && w.stands() {
+		return fmt.Sprintf("  %s runs on %s (no claude-steps stage reading)\n", label, w.Harness)
+	}
 	switch s := w.Summary; {
 	case s == nil:
 		return ""

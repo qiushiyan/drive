@@ -2,7 +2,9 @@ $ drive status
 exit 0
 --- stdout
 batch night · driver claude · wakes: session · Rex session work · times Europe/London (BST, UTC+01:00)
-SESSION  WIN  BLOCK   STATE  FOR  INPUT  STAGE                                  PR  LAST SENT    WAKE   VIEW
-T1       2    a00002  done   3m   empty  review: pasted strategic-review-brief      go on 02:00  armed  T1@fde4aea7
+T1@fde4aea7  [win 2 · a00002 · done 3m]
+  stage: review: pasted strategic-review-brief
+  sent:  go on 02:00
+  wake:  armed
 no listener runs, and 2 wakes have waited for the driver since 02:00: start one, in the background: drive --batch night listen
 --- stderr

@@ -43,14 +43,16 @@ var ErrNoBlock = errors.New("no such Rex block")
 // the session, rather than by its label, which a new session can take.
 func IsSessionID(ref string) bool { return strings.HasPrefix(ref, "session:") }
 
-// Status is what Claude Code last published for a block through its hooks:
-// idle, working, done, blocked (Kind permission, question or auth) or error.
+// Status is what a coding agent last published for a block through Rex's
+// program_status: idle, working, done, blocked (Kind permission, question or
+// auth) or error.
 type Status struct {
+	App       string // "claude" or "antigravity"; empty treated as "claude"
 	State     string
 	Kind      string
 	Msg       string
 	UpdatedAt time.Time
-	PID       int // the Claude Code process
+	PID       int // the agent process
 }
 
 // Block is one terminal block.
@@ -231,12 +233,14 @@ func (c CLI) Status(block string) (*Status, error) {
 	}
 	var st struct {
 		Records []struct {
-			ID        string `json:"id"`
-			State     string `json:"state"`
-			Kind      string `json:"kind"`
-			Msg       string `json:"msg"`
-			UpdatedAt string `json:"updated_at"`
-			Owner     struct {
+			ID           string `json:"id"`
+			App          string `json:"app"`
+			EffectiveApp string `json:"effective_app"`
+			State        string `json:"state"`
+			Kind         string `json:"kind"`
+			Msg          string `json:"msg"`
+			UpdatedAt    string `json:"updated_at"`
+			Owner        struct {
 				PID int `json:"pid"`
 			} `json:"owner"`
 		} `json:"records"`
@@ -245,10 +249,17 @@ func (c CLI) Status(block string) (*Status, error) {
 		return nil, fmt.Errorf("rex program_status for %s: %w", block, err)
 	}
 	for _, r := range st.Records {
-		if r.ID == "claude" {
-			at, _ := time.Parse(time.RFC3339Nano, r.UpdatedAt)
-			return &Status{State: r.State, Kind: r.Kind, Msg: r.Msg, UpdatedAt: at, PID: r.Owner.PID}, nil
+		app := ""
+		switch {
+		case r.ID == "claude" || r.App == "claude" || r.EffectiveApp == "claude":
+			app = "claude"
+		case r.App == "antigravity" || r.EffectiveApp == "antigravity" || r.ID == "antigravity":
+			app = "antigravity"
+		default:
+			continue
 		}
+		at, _ := time.Parse(time.RFC3339Nano, r.UpdatedAt)
+		return &Status{App: app, State: r.State, Kind: r.Kind, Msg: r.Msg, UpdatedAt: at, PID: r.Owner.PID}, nil
 	}
 	return nil, nil
 }

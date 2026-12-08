@@ -115,7 +115,7 @@ func (d *Driver) Adopt(ref string, opt AdoptOptions) (out *Adopted, err error) {
 	out = &Adopted{Block: block, Account: s.Account, Dir: s.Dir, zone: b.Zone(), now: d.now()}
 	err = b.Locked(func(evs []batch.Event) error {
 		members := batch.Members(evs)
-		e := batch.Event{At: d.now(), Kind: batch.KindAdopt, Block: block, SID: s.ID, Account: s.Account, Dir: s.Dir}
+		e := batch.Event{At: d.now(), Kind: batch.KindAdopt, Block: block, SID: s.ID, Account: s.Account, Dir: s.Dir, Harness: harnessField(s.HarnessName())}
 		m := conversation(members, s.ID)
 		if refused := d.adoptable(b, members, m, s, opt, again); refused != nil {
 			return refused
@@ -165,8 +165,10 @@ func (d *Driver) Adopt(ref string, opt AdoptOptions) (out *Adopted, err error) {
 		if e := out.woken.Ending; e != nil {
 			e.Foreign = nil // what it was told stands above, whole
 		}
-		if read, ok := d.summaries([]string{s.ID})[s.ID]; ok {
-			out.woken.Summary = &read
+		if s.Spec().SupportsStages {
+			if read, ok := d.summaries([]string{s.ID})[s.ID]; ok {
+				out.woken.Summary = &read
+			}
 		}
 	}
 	return out, nil

@@ -42,6 +42,7 @@ type batchDoc struct {
 type rowDoc struct {
 	Label         string          `json:"label"`
 	SID           string          `json:"sid"`
+	Harness       string          `json:"harness,omitempty"`
 	Block         string          `json:"block"`
 	Window        string          `json:"window"`
 	Name          string          `json:"name,omitempty"`
@@ -122,7 +123,7 @@ func (st *Status) JSON() any {
 	rows := func(rs []Row) []rowDoc {
 		out := []rowDoc{}
 		for _, r := range rs {
-			d := rowDoc{Label: r.Label, SID: r.SID, Block: rex.Short(r.Block), Window: r.Window, Name: r.Name, Tab: r.Tab, RexSession: r.Rex, Dir: r.Dir, DrivenBy: r.DrivenBy, Goal: r.Goal, State: string(r.State),
+			d := rowDoc{Label: r.Label, SID: r.SID, Harness: harnessField(r.Harness), Block: rex.Short(r.Block), Window: r.Window, Name: r.Name, Tab: r.Tab, RexSession: r.Rex, Dir: r.Dir, DrivenBy: r.DrivenBy, Goal: r.Goal, State: string(r.State),
 				ForSeconds: int(r.For.Seconds()), Account: r.Account, Input: string(r.Input), LastSent: r.LastSent,
 				Watch: r.Watch, UnhandledWake: r.Unhandled, WakeDue: r.Due, View: viewOrEmpty(r.View), Error: r.Error, Next: r.Next, Jobs: jobs(r.Jobs)}
 			if r.Input == "typed" || r.Input == "suggestion" {
@@ -175,6 +176,7 @@ func (st *Status) JSON() any {
 type readDoc struct {
 	Session   string          `json:"session"`
 	SID       string          `json:"sid"`
+	Harness   string          `json:"harness,omitempty"`
 	Goal      string          `json:"goal,omitempty"`
 	State     string          `json:"state"`
 	Account   string          `json:"account"`
@@ -197,7 +199,7 @@ type promptDoc struct {
 
 // JSON is what read --json prints.
 func (r *Reading) JSON() any {
-	d := readDoc{Session: r.Label, SID: r.SID, Goal: r.Goal, State: string(r.State), Account: r.Account, Input: string(r.Input), Text: r.Body,
+	d := readDoc{Session: r.Label, SID: r.SID, Harness: harnessField(r.Harness), Goal: r.Goal, State: string(r.State), Account: r.Account, Input: string(r.Input), Text: r.Body,
 		View: viewOrEmpty(r.View), Next: r.Next, DrivenBy: r.DrivenBy, OwnerHas: r.Held, Jobs: jobs(r.Jobs)}
 	for _, p := range r.Foreign {
 		d.Foreign = append(d.Foreign, promptDoc{At: p.At, Text: promptText(p)})

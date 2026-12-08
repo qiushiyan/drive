@@ -1,6 +1,14 @@
 # Acting on a session
 
-`drive` is the mechanics of driving Claude Code sessions in Rex for a driver standing in for their owner: a chat bot woken by webhook, or a Claude Code session. It reads where a session stands, sends its next step, answers its prompts and says when its turn ends. What to send, and when, stays the driver's judgment, which the drive-session skill in the dotfiles repository teaches; drive's side of that division is the `next:` each message ends with, the command to run on the session as it stands. This doc is how one action on one session works; `docs/batches.md` is the record those actions keep and the wakes that bring the driver back.
+`drive` is the mechanics of driving coding-agent sessions (Claude Code and Antigravity CLI / Neon) in Rex for a driver standing in for their owner: a chat bot woken by webhook, or a Claude Code or Antigravity CLI session. It reads where a session stands, sends its next step, answers its prompts and says when its turn ends. What to send, and when, stays the driver's judgment, which the drive-session skill in the dotfiles repository teaches; drive's side of that division is the `next:` each message ends with, the command to run on the session as it stands. This doc is how one action on one session works; `docs/batches.md` is the record those actions keep and the wakes that bring the driver back.
+
+## Multi-harness seam (`internal/harness`)
+
+Each coding-agent CLI is described by a `harness.Spec` (`claude` or `agy`, accepted on `drive open --cli` as `claude`/`x` or `neon`/`agy`/`antigravity`). The seam sits at `session.Locate`, `internal/turn`, and `internal/harness`:
+
+- **Identity and launch:** Claude Code drivers identify by `$CLAUDE_CODE_SESSION_ID`; Antigravity CLI drivers by `$ANTIGRAVITY_CONVERSATION_ID` (`harness.Caller`). Sessions launch through login zsh (`x` or `neon`), never bypassing shell wrappers (`agy.zsh` folder trust and Planlab `--add-dir`).
+- **Location and transcripts:** Claude Code registers `<config>/sessions/<pid>.json`; Antigravity CLI reports `app: "antigravity"` to Rex and holds its conversation DB open (`AgyHost.AgyConversation` via `lsof`), allocating its conversation id on the first prompt (`PromptBeforeID`) and writing `brain/<id>/.system_generated/logs/transcript_full.jsonl` with 1-second timestamps. `Frontier` orders prompts and replies by sequence (`Seq`) whenever recorded so same-second rows never misorder.
+- **Explicit capability boundaries:** `agy` does not record mid-turn queued steps (`--queue` is refused), has no multi-account failover (`--account` is refused), uses `>` in its VT box and `escape, escape` to interrupt, and is not read by `claude-steps` (`drive listen` prints `runs on agy (no claude-steps stage reading)` instead of silently omitting stages).
 
 ## Where a turn stands
 
@@ -77,7 +85,7 @@ Every message drive prints is read by an agent, so drive's half of the division 
 
 The exit status says what happened: 0 done, 1 refused with nothing done, 2 a command line drive could not use, 3 tried and did not end as asked, 4 a rejected login, whose `next:` is the relaunch. One runner in `cmd/drive/main.go` maps `*Refused` and a login `*Failed` for every command, so no command can let a refusal exit as a failure. Checks the grammar's tags cannot state run in each command's `Validate`, before the configuration loads, so help and usage errors work whatever state it is in.
 
-The grammar runs on clikit (`~/dev/clikit`): help is rendered from each command's declaration, and how an argv error reads and which errors are usage errors are clikit's, so a change there is a clikit release and a `go.mod` bump, reviewed through the help pages `TestHelp` pins (`make golden`). What a driver reads is a contract with the drive-session skill: `TestContracts` pins every command line the skill teaches, and each refusal and failure, byte for byte (`cmd/drive/testdata/contract`), and `--json` prints one document per command (`internal/drive/json.go`), each key named on that command's help page.
+The grammar runs on clikit (`~/dev/clikit`): help is rendered from each command's declaration, and how an argv error reads and which errors are usage errors are clikit's, so a change there is a clikit release and a `go.mod` bump, reviewed through the help pages `TestHelp` pins (`make golden`). `drive status` prints each batch session as a compact block leading with its `label@view` and omitting empty fields (with earlier-batch leftovers collapsed to one count line), keeping narrow terminals and agent context free of horizontal table padding. What a driver reads is a contract with the drive-session skill: `TestContracts` pins every command line the skill teaches, and each refusal and failure, byte for byte (`cmd/drive/testdata/contract`), and `--json` prints one document per command (`internal/drive/json.go`), each key named on that command's help page.
 
 ## Testing
 

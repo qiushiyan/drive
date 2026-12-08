@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/qiushiyan/drive/internal/batch"
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/session"
 	"github.com/qiushiyan/drive/internal/turn"
@@ -105,7 +106,15 @@ func (y *Yielded) Text() string {
 // Text is what an open prints: the block it opened, then its first step.
 func (o *Opened) Text() string {
 	var s strings.Builder
-	s.WriteString(fmt.Sprintf("opened %s in block %s on account %s (session %s)\n", o.Label, rex.Short(o.Block), o.Account, o.Session))
+	if o.Harness == harness.Agy {
+		if o.Session != "" {
+			s.WriteString(fmt.Sprintf("opened %s in block %s on agy (session %s)\n", o.Label, rex.Short(o.Block), o.Session))
+		} else {
+			s.WriteString(fmt.Sprintf("opened %s in block %s on agy\n", o.Label, rex.Short(o.Block)))
+		}
+	} else {
+		s.WriteString(fmt.Sprintf("opened %s in block %s on account %s (session %s)\n", o.Label, rex.Short(o.Block), o.Account, o.Session))
+	}
 	if o.AsWas != "" {
 		s.WriteString(fmt.Sprintf("it is %s's own conversation, so it opened as it was: %s\n", o.Label, o.AsWas))
 	}
@@ -270,7 +279,11 @@ func unsentText(typed string) string {
 func (r *Reading) Text() string {
 	var b strings.Builder
 	b.WriteString(r.Body + "\n\n")
-	fmt.Fprintf(&b, "%s is %s on account %s (session %s)", r.Label, r.State, orDash(r.Account), orDash(r.SID))
+	if r.Harness == harness.Agy {
+		fmt.Fprintf(&b, "%s is %s on agy (session %s)", r.Label, r.State, orDash(r.SID))
+	} else {
+		fmt.Fprintf(&b, "%s is %s on account %s (session %s)", r.Label, r.State, orDash(r.Account), orDash(r.SID))
+	}
 	switch r.Input {
 	case "typed":
 		fmt.Fprintf(&b, "; its %s", unsentText(r.Typed))
@@ -323,21 +336,9 @@ func (st *Status) Text(now time.Time) string {
 			orDash(st.Batch.RexSession), st.Zone, now.In(st.Zone).Format("MST, UTC-07:00"))
 	}
 	if len(st.Rows) > 0 {
-		w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "SESSION\tWIN\tBLOCK\tSTATE\tFOR\tINPUT\tSTAGE\tPR\tLAST SENT\tWAKE\tVIEW")
 		for _, r := range st.Rows {
-			if r.Error != "" {
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t\t\t\t\t%s\t%s\t%s\n", r.Label, orDash(r.Window), rex.Short(r.Block), r.State, r.LastSent, r.Watch, r.Error)
-				continue
-			}
-			sent := r.LastSent
-			if !r.SentAt.IsZero() {
-				sent += " " + clock(r.SentAt, st.Zone, now)
-			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.Label, orDash(r.Window), rex.Short(r.Block), r.State,
-				ago(r.For), r.Input, r.stage(), prText(r), sent, r.Watch, r.View)
+			writeStatusBlock(&b, r, st.Zone, now)
 		}
-		w.Flush()
 	} else if st.Batch != nil && st.Closed > 0 {
 		fmt.Fprintf(&b, "no open sessions in this batch (%d closed)\n", st.Closed)
 	} else if st.Batch != nil {
@@ -377,7 +378,11 @@ func (st *Status) Text(now time.Time) string {
 			if r.DrivenBy != "" {
 				driven = "\tanother driver's: " + r.DrivenBy
 			}
-			fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\t%s\t%s%s\n", orDash(r.Window), r.Label, r.State, ago(r.For), tab, orDash(tilde(r.Dir)), orDash(r.Account), driven)
+			who := orDash(r.Account)
+			if r.Harness == harness.Agy {
+				who = harness.Agy
+			}
+			fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\t%s\t%s%s\n", orDash(r.Window), r.Label, r.State, ago(r.For), tab, orDash(tilde(r.Dir)), who, driven)
 		}
 		w.Flush()
 	}
@@ -419,6 +424,60 @@ func (st *Status) Text(now time.Time) string {
 		}
 	}
 	return b.String()
+}
+
+// writeStatusBlock renders one batch session as a compact block leading with
+// its view (or label when unread/gone) and omitting empty fields, so status
+// fits narrow screens and agent context without horizontal table padding.
+func writeStatusBlock(b *strings.Builder, r Row, zone *time.Location, now time.Time) {
+	head := r.Label
+	if r.Error == "" && r.View.Session != "" {
+		head = r.View.String()
+	}
+	var meta []string
+	if r.Window != "" {
+		meta = append(meta, "win "+r.Window)
+	}
+	if short := rex.Short(r.Block); short != "" {
+		meta = append(meta, short)
+	}
+	if r.Harness != "" && r.Harness != harness.Claude {
+		meta = append(meta, r.Harness)
+	}
+	if r.Error != "" {
+		meta = append(meta, string(r.State))
+	} else {
+		meta = append(meta, string(r.State)+" "+ago(r.For))
+		if r.Input != "" && r.Input != turn.InputEmpty {
+			meta = append(meta, "input: "+string(r.Input))
+		}
+	}
+	fmt.Fprintf(b, "%s  [%s]\n", head, strings.Join(meta, " · "))
+	if r.Error != "" {
+		if r.LastSent != "" {
+			fmt.Fprintf(b, "  sent:  %s\n", r.LastSent)
+		}
+		if r.Watch != "" {
+			fmt.Fprintf(b, "  wake:  %s\n", r.Watch)
+		}
+		fmt.Fprintf(b, "  error: %s\n", r.Error)
+		return
+	}
+	if stage := r.stage(); stage != "" {
+		fmt.Fprintf(b, "  stage: %s\n", stage)
+	}
+	if pr := prText(r); pr != "" {
+		fmt.Fprintf(b, "  pr:    %s\n", pr)
+	}
+	if sent := r.LastSent; sent != "" {
+		if !r.SentAt.IsZero() {
+			sent += " " + clock(r.SentAt, zone, now)
+		}
+		fmt.Fprintf(b, "  sent:  %s\n", sent)
+	}
+	if r.Watch != "" {
+		fmt.Fprintf(b, "  wake:  %s\n", r.Watch)
+	}
 }
 
 // clock is a time as drive prints it: the hour alone today, with the date

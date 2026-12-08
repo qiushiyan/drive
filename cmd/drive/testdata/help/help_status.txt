@@ -2,16 +2,16 @@ Usage: drive status [flags]
 
 Print every session in the batch, live: its state, stage, pull request, wake and view.
 
-Each session in the batch is read live, from Claude Code's own registry,
-its transcript and Rex, then the batch's holds, open asks, grants and
-unfinished actions are listed under the table. Other Claude sessions
-running in Rex are listed too, each with its window, block, tab, directory
-and account, so one the owner named any of those ways can be adopted by its
-block; one another driver's batch drives says so, and only that driver acts
-on it.
+Each session in the batch is read live, from its CLI's registry or process,
+its transcript and Rex, printed as one compact block leading with its view
+(label@hash), then the batch's holds, open asks, grants and unfinished
+actions are listed underneath. Other coding-agent sessions running in Rex
+are listed too, each with its window, block, tab, directory and account or
+CLI, so one the owner named any of those ways can be adopted by its block;
+one another driver's batch drives says so, and only that driver acts on it.
 
 Flags:
-      --json           Print one JSON document instead of the table.
+      --json           Print one JSON document instead of the text blocks.
       --quick          Skip reading each session's stages, and its pull request and merge state,
                        which costs a gh call per session.
 
@@ -55,8 +55,9 @@ Columns:
 JSON:
   batch       name, driver (left out for a driver of no name), started, wake, webhook,
               rex_session, tz; null with no current batch
-  sessions    a row per session in the batch; others, a row per Claude session outside it:
-              label, sid (Claude Code's session id), block, window, name (Rex's label, outside
+  sessions    a row per session in the batch; others, a row per session outside it:
+              label, sid (the session or conversation id), harness (left out for claude,
+              "agy" for Antigravity CLI), block, window, name (Rex's label, outside
               the batch), tab (its tab's name, outside the batch), rex_session (the Rex session it
               is in, when not the batch's), dir (where it works), driven_by (outside the batch, the
               live batch of another driver's that drives it: its label there, the batch and the
