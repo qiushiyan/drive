@@ -66,7 +66,7 @@ func Normalize(name string) (string, error) {
 	case Agy, "neon", "antigravity":
 		return Agy, nil
 	default:
-		return "", fmt.Errorf("unknown harness %q (use claude or neon)", name)
+		return "", fmt.Errorf("unknown --cli %q (use claude or neon)", name)
 	}
 }
 

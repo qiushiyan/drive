@@ -1391,7 +1391,7 @@ func TestCleanupCoversThisDriversBatchesOnly(t *testing.T) {
 		t.Fatalf("%q", w.removed)
 	}
 	st, _ := r.d.Status(true)
-	if joined := strings.Join(st.Leftovers, "\n"); !strings.Contains(joined, "1 branch left by 1 earlier batch") || strings.Contains(joined, "theirs") {
+	if joined := strings.Join(st.Leftovers, "\n"); !strings.Contains(joined, "left by 1 earlier batch: 1 branch still unmerged or kept") || strings.Contains(joined, "cleanup") || strings.Contains(joined, "theirs") {
 		t.Fatalf("%q", st.Leftovers)
 	}
 }

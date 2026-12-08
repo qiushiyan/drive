@@ -16,9 +16,9 @@ func TestOpenAgyAndCapabilities(t *testing.T) {
 	r := newRig(t, "none")
 	work := filepath.Join(r.w.Root, "work")
 
-	// --account is refused on agy/neon.
-	if _, err := r.d.Open("n-bad", drive.Step{Line: "hi"}, drive.OpenOptions{CLI: "neon", Dir: work, Account: "work"}); !isRefused(err) || !strings.Contains(err.Error(), "--account") {
-		t.Fatalf("expected --account refusal on neon, got %v", err)
+	// --account is refused on agy/neon, with a runnable next command without --account.
+	if _, err := r.d.Open("n-bad", drive.Step{Line: "hi"}, drive.OpenOptions{CLI: "neon", Dir: work, Account: "work"}); !isRefused(err) || !strings.Contains(err.Error(), "--account") || !strings.Contains(err.Error(), "open n-bad --cli neon") || strings.Contains(err.Error(), "--account work") {
+		t.Fatalf("expected --account refusal with runnable next on neon, got %v", err)
 	}
 
 	// Open an agy session without a first step: PromptBeforeID allows idle ready with empty SID.
@@ -56,14 +56,22 @@ func TestOpenAgyAndCapabilities(t *testing.T) {
 		t.Fatalf("compact status missing view/agy badge:\n%s", text)
 	}
 
-	// Working agy session refuses --queue and interrupts with escape x2.
+	// Done agy session with --queue refuses with a send-without-queue next (not a wait).
+	if _, err := r.d.Send(rd.View.String(), drive.Step{Line: "next"}, drive.SendOptions{Queue: true}); !isRefused(err) || !strings.Contains(err.Error(), "send it without --queue") {
+		t.Fatalf("expected send-without-queue refusal on done agy, got %v", err)
+	}
+
+	// Working agy session refuses normal send WITHOUT suggesting --queue, refuses --queue, and interrupts with escape x2.
 	c := r.w.Session(opened.Block)
 	c.Reply = func(*testkit.Claude, string) {} // stay working
 	if _, err := r.d.Send(rd.View.String(), drive.Step{Line: "long task"}, drive.SendOptions{}); err != nil {
 		t.Fatalf("send working agy: %v", err)
 	}
 	rd, _ = r.d.Read("n1", drive.ReadLast, 1)
-	if _, err := r.d.Send(rd.View.String(), drive.Step{Line: "mid-turn"}, drive.SendOptions{Queue: true}); !isRefused(err) || !strings.Contains(err.Error(), "does not record queued steps") {
+	if _, err := r.d.Send(rd.View.String(), drive.Step{Line: "mid-turn"}, drive.SendOptions{}); !isRefused(err) || strings.Contains(err.Error(), "--queue") {
+		t.Fatalf("working agy send refusal must not suggest --queue, got %v", err)
+	}
+	if _, err := r.d.Send(rd.View.String(), drive.Step{Line: "mid-turn"}, drive.SendOptions{Queue: true}); !isRefused(err) || !strings.Contains(err.Error(), "does not take mid-turn queued steps") {
 		t.Fatalf("expected --queue refusal on agy, got %v", err)
 	}
 	if _, err := r.d.Respond(rd.View.String(), "interrupt"); err != nil {

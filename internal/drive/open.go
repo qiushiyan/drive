@@ -80,8 +80,10 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 	}
 	opt.CLI = cli
 	if opt.Account != "" && !harness.Lookup(opt.CLI).SupportsAccounts {
+		without := opt
+		without.Account = ""
 		return nil, &Refused{Reason: fmt.Sprintf("--account does not apply to %s (accounts are for Claude Code only)", opt.CLI),
-			Next: "leave out --account"}
+			Next: "open it without --account: " + d.openCommand(label, without, step)}
 	}
 	// An open from a note or a brief composes its first step once the brief
 	// is placed; what the driver gave goes in it after the opening line.

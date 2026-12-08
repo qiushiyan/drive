@@ -111,9 +111,15 @@ func (d *Driver) Send(view string, step Step, opt SendOptions) (sent *Sent, err 
 			sent.Redrew = a.redrew
 		}
 	}()
-	if opt.Queue && !o.Session.Spec().SupportsQueue {
-		return nil, &Refused{Reason: fmt.Sprintf("%s runs on %s, which does not record queued steps while working", o.Label, o.Session.HarnessName()),
-			Next: d.whenTurnEnds(o) + ", and send it then"}
+	if opt.Queue && !o.Session.Spec().SupportsQueue && !o.State().onPrompt() {
+		reason := fmt.Sprintf("%s runs on %s, which does not take mid-turn queued steps", o.Label, o.Session.HarnessName())
+		next := d.whenTurnEnds(o) + ", and send it then"
+		if o.State() != Working {
+			without := opt
+			without.Queue = false
+			next = fmt.Sprintf("%s is %s; send it without --queue: %s", o.Label, o.State(), d.sendCommand(o.View.String(), step, without))
+		}
+		return nil, &Refused{Reason: reason, Next: next}
 	}
 	if err := d.ready(o, opt, step); err != nil {
 		return nil, err
@@ -198,6 +204,10 @@ func (d *Driver) ready(o *Observation, opt SendOptions, step Step) error {
 		return &Refused{Reason: fmt.Sprintf("%s waits on a %s prompt%s", o.Label, state.promptKind(), call),
 			Next: "answer it first; " + d.answerNext(o.Label, view, state)}
 	case state == Working && !opt.Queue:
+		if !o.Session.Spec().SupportsQueue {
+			return &Refused{Reason: fmt.Sprintf("%s is working (for %s)", o.Label, since(d.now(), o.Session.Since())),
+				Next: fmt.Sprintf("%s, and its step is decided then (%s does not take mid-turn queued steps)", d.whenTurnEnds(o), o.Session.HarnessName())}
+		}
 		queued := opt
 		queued.Queue = true
 		return &Refused{Reason: fmt.Sprintf("%s is working (for %s)", o.Label, since(d.now(), o.Session.Since())),

@@ -227,7 +227,7 @@ func (d *Driver) branchesInUse() map[string]string {
 // nothing has judged yet. It costs reading logs, so status can afford it.
 func (d *Driver) leftoverLines(b *batch.Batch) []string {
 	var lines []string
-	priorBranches, priorBatches, unchecked := 0, 0, 0
+	priorBranches, priorBatches, priorUnread, unchecked := 0, 0, 0, 0
 	for _, o := range d.drivenBatches(b) {
 		evs, err := o.Events()
 		if err != nil {
@@ -237,8 +237,11 @@ func (d *Driver) leftoverLines(b *batch.Batch) []string {
 		prior := 0
 		for _, c := range done {
 			if o.Meta.Name != b.Meta.Name {
-				if c.Outcome == "unmerged" || c.Outcome == "left" || c.Outcome == "unread" {
+				switch c.Outcome {
+				case "unmerged", "left":
 					prior++
+				case "unread":
+					priorUnread++
 				}
 				continue
 			}
@@ -269,7 +272,14 @@ func (d *Driver) leftoverLines(b *batch.Batch) []string {
 		if priorBatches != 1 {
 			bt = "earlier batches"
 		}
-		lines = append(lines, fmt.Sprintf("%d %s left by %d %s; run %s", priorBranches, br, priorBatches, bt, d.runIn(b.Meta.Name, "cleanup")))
+		lines = append(lines, fmt.Sprintf("left by %d %s: %d %s still unmerged or kept", priorBatches, bt, priorBranches, br))
+	}
+	if priorUnread > 0 {
+		sess := "earlier-batch session"
+		if priorUnread != 1 {
+			sess = "earlier-batch sessions"
+		}
+		lines = append(lines, fmt.Sprintf("what %d %s left could not be checked; to check again: %s", priorUnread, sess, d.runIn(b.Meta.Name, "cleanup")))
 	}
 	if unchecked > 0 {
 		lines = append(lines, fmt.Sprintf("%d closed sessions not yet checked for merged branches and worktrees; removes what merged, and says plainly what stays: %s", unchecked, d.runIn(b.Meta.Name, "cleanup")))
