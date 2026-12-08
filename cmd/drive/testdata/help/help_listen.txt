@@ -1,6 +1,6 @@
 Usage: drive listen [flags]
 
-Block until wakes wait for this Claude Code driver, then print where each woken session stands.
+Block until wakes wait for this terminal driver (Claude Code or Neon), then print where each woken session stands.
 
 A batch a Claude Code session drives (batch new, run from that session in
 Rex) is told of its sessions as a chat driver is: a minute after a turn

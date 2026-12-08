@@ -49,15 +49,15 @@ Commands:
   read <session>                      Print a session's newest reply, where it stands, its view, and
                                       next: where its state decides it.
   wait <session>                      Block until a session's turn ends, then print how it ended.
-  listen                              Block until wakes wait for this Claude Code driver, then print
-                                      where each woken session stands.
+  listen                              Block until wakes wait for this terminal driver (Claude Code
+                                      or Neon), then print where each woken session stands.
   send <view> [<line> ...]            Send a session its next step, decided on a view.
   adopt <session>                     Bring a running session to its driver: one outside the batch,
                                       one its owner had, or one whose tab was reopened by hand.
   yield <session> <why> ...           Hand a session to its owner until you adopt it back: no wake,
                                       and nothing sent to it.
-  open <label> [<line> ...]           Open a new Claude Code session in Rex, in the batch, with an
-                                      optional first step.
+  open <label> [<line> ...]           Open a new coding-agent session (Claude Code or Neon) in Rex,
+                                      in the batch, with an optional first step.
   respond <view> <action>             Answer the prompt a session waits on.
   watch [<session>]                   Arm a session's wake in a batch that wakes its driver; --due
                                       arms every one that needs it.

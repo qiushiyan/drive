@@ -1,6 +1,6 @@
 Usage: drive open <label> [<line> ...] [flags]
 
-Open a new Claude Code session in Rex, in the batch, with an optional first step.
+Open a new coding-agent session (Claude Code or Neon) in Rex, in the batch, with an optional first step.
 
 The session opens in a new Rex block in the batch's Rex session, started
 again if it no longer runs, and joins the batch under LABEL; the step, if
@@ -26,13 +26,15 @@ Flags:
       --file=PATH       Send this file instead: your own request, or anything longer than a line.
       --snippet=KEY     Send the owner's TabType snippet KEY, as it resolves in the session's
                         directory.
-      --cli=CLI         Run on this coding-agent CLI: claude (default) or neon (Antigravity CLI).
+      --cli=CLI         Run on this coding-agent CLI: claude (default) or neon / agy (Antigravity
+                        CLI, shown as agy).
       --dir=DIR         The directory the session starts in (default: the current one).
       --resume=ID       Resume this session id instead of starting fresh, such as a session
                         relaunched on another account. When it is this label's own conversation,
                         what the command leaves unsaid is as it was: the directory it last stood in,
                         its CLI, its model and its effort.
-      --account=NAME    Run it on this Claude account instead of the launcher's choice.
+      --account=NAME    Run it on this Claude account instead of the launcher's choice (refused on
+                        --cli neon).
       --model=MODEL     Run it on this model, such as fable for a fresh judge.
       --effort=LEVEL    Run it at this effort level, for this session only; without it the owner's
                         settings decide (one of: low, medium, high, xhigh, max).

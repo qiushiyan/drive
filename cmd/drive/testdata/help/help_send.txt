@@ -21,9 +21,9 @@ Flags:
       --file=PATH      Send this file instead: your own request, or anything longer than a line.
       --snippet=KEY    Send the owner's TabType snippet KEY, as it resolves in the session's
                        directory.
-      --queue          Send to a working session, which takes the step mid-turn: the view then needs
-                       only that no prompt came since. A session on a prompt takes nothing until it
-                       is answered.
+      --queue          Send to a working Claude Code session, which takes the step mid-turn: the
+                       view then needs only that no prompt came since. Refused on agy/neon sessions
+                       and on any session waiting on a prompt.
       --hold=NAME      Name what this step uses that only one session may use at a time, such as a
                        release or commits into a shared checkout. A second send or open naming it is
                        refused, saying why, while this step's turn runs, waits on a prompt, or runs

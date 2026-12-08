@@ -28,11 +28,11 @@ type CLI struct {
 	Status  StatusCmd  `cmd:"" help:"Print every session in the batch, live: its state, stage, pull request, wake and view."`
 	Read    ReadCmd    `cmd:"" help:"Print a session's newest reply, where it stands, its view, and next: where its state decides it."`
 	Wait    WaitCmd    `cmd:"" help:"Block until a session's turn ends, then print how it ended."`
-	Listen  ListenCmd  `cmd:"" help:"Block until wakes wait for this Claude Code driver, then print where each woken session stands."`
+	Listen  ListenCmd  `cmd:"" help:"Block until wakes wait for this terminal driver (Claude Code or Neon), then print where each woken session stands."`
 	Send    SendCmd    `cmd:"" help:"Send a session its next step, decided on a view."`
 	Adopt   AdoptCmd   `cmd:"" help:"Bring a running session to its driver: one outside the batch, one its owner had, or one whose tab was reopened by hand."`
 	Yield   YieldCmd   `cmd:"" help:"Hand a session to its owner until you adopt it back: no wake, and nothing sent to it."`
-	Open    OpenCmd    `cmd:"" help:"Open a new Claude Code session in Rex, in the batch, with an optional first step."`
+	Open    OpenCmd    `cmd:"" help:"Open a new coding-agent session (Claude Code or Neon) in Rex, in the batch, with an optional first step."`
 	Respond RespondCmd `cmd:"" help:"Answer the prompt a session waits on."`
 	Watch   WatchCmd   `cmd:"" help:"Arm a session's wake in a batch that wakes its driver; --due arms every one that needs it."`
 	Timer   TimerCmd   `cmd:"" help:"Wake the driver after a delay, with a note: a veto window, a check that is due later."`
