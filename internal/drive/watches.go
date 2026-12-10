@@ -32,9 +32,8 @@ type Watches interface {
 }
 
 // Detached runs each watch as a process in a session of its own, under no
-// terminal and no tmux server: a chat driver's shell commands end, tmux
-// servers exit, and a watch has to outlive both. A pidfile per watch names
-// its process.
+// terminal: a chat driver's shell commands end, terminals close, and a watch
+// has to outlive both. A pidfile per watch names its process.
 type Detached struct {
 	Dir string
 }
