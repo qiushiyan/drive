@@ -562,3 +562,28 @@ func TestAWaitOnASessionThatGoesEndsGone(t *testing.T) {
 		t.Fatalf("wait: err=%v ending=%+v", err, e)
 	}
 }
+
+// A Codex step that reaches nothing in its rollout says which Codex wrote
+// the rollout and what was read last there, beside the Codex drive reads:
+// a Codex update that writes what drive does not read looks just so. An
+// adopted Codex is named by its CLI, as it runs on no account drive names.
+func TestACodexSendThatReachesNothingNamesTheCodexThatWroteIt(t *testing.T) {
+	r := newRig(t, "none")
+	opened, err := r.d.Open("c1", drive.Step{Line: "start"}, drive.OpenOptions{CLI: "codex", Dir: filepath.Join(r.w.Root, "work")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.w.Session(opened.Block).Edit(func(c *testkit.Claude) { c.LoseEnter = true })
+	_, err = r.d.Send(r.view("c1"), drive.Step{Line: "go on"}, drive.SendOptions{})
+	if err == nil || !strings.Contains(err.Error(), "written by Codex 0.177.4, and the last row read there was event_msg/task_complete") || !strings.Contains(err.Error(), "drive reads Codex as "+harness.CodexRead) {
+		t.Fatalf("%v", err)
+	}
+
+	c := r.w.AddCodex("owner-tab")
+	c.Prompt("review the plan")
+	c.Done("Two findings.")
+	adopted, err := r.d.Adopt(c.Block[len(c.Block)-6:], drive.AdoptOptions{Label: "review"})
+	if err != nil || !strings.Contains(adopted.Text(), "on codex") || strings.Contains(adopted.Text(), "account -") {
+		t.Fatalf("adopted: err=%v\n%s", err, adopted.Text())
+	}
+}

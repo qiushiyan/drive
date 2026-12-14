@@ -26,6 +26,7 @@ type codexRow struct {
 
 type codexPayload struct {
 	Type    string `json:"type"`
+	Version string `json:"cli_version"`
 	Cwd     string `json:"cwd"`
 	TurnID  string `json:"turn_id"`
 	Reason  string `json:"reason"`
@@ -105,10 +106,14 @@ func (f *Frontier) applyCodex(t *codexTurn, r codexRow, seq int) {
 		return
 	}
 	at, _ := time.Parse(time.RFC3339Nano, r.Timestamp)
+	f.LastRow = strings.TrimSuffix(r.Type+"/"+p.Type, "/")
 	switch r.Type {
 	case "session_meta":
 		if p.Cwd != "" {
 			f.Dir = p.Cwd
+		}
+		if p.Version != "" {
+			f.Version = p.Version
 		}
 		if p.Git != nil && p.Git.Branch != "" && p.Git.Branch != "HEAD" && !slices.Contains(f.Branches, p.Git.Branch) {
 			f.Branches = append(f.Branches, p.Git.Branch)

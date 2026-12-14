@@ -30,6 +30,7 @@ type AdoptOptions struct {
 type Adopted struct {
 	Label   string
 	Block   string
+	Harness string // "" / "claude", "agy" or "codex"
 	Account string
 	Dir     string
 	From    batch.Stand   // how a member stood until then; its custody is Yielded for one its owner had
@@ -127,7 +128,7 @@ func (d *Driver) Adopt(ref string, opt AdoptOptions) (out *Adopted, err error) {
 		return nil, unsent(err, again)
 	}
 	f.Error = liveError(s, f)
-	out = &Adopted{Block: block, Account: s.Account, Dir: s.Dir, zone: b.Zone(), now: d.now()}
+	out = &Adopted{Block: block, Harness: s.HarnessName(), Account: s.Account, Dir: s.Dir, zone: b.Zone(), now: d.now()}
 	err = b.Locked(func(evs []batch.Event) error {
 		members := batch.Members(evs)
 		e := batch.Event{At: d.now(), Kind: batch.KindAdopt, Block: block, SID: s.ID, Account: s.Account, Dir: s.Dir, Harness: harnessField(s.HarnessName())}

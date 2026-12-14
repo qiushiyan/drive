@@ -176,6 +176,14 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 				d.run("read", o.Label), d.run("respond", viewNow(o), "interrupt"))}
 	}
 	what := fmt.Sprintf("nothing new reached %s's transcript within %s; the send is recorded as unknown", o.Label, limit)
+	if o.Session.HarnessName() == harness.Codex {
+		// A Codex that writes what drive does not read looks like this too.
+		if o.Session.ID == "" {
+			what += "; no Codex thread was found for it, so no transcript was read"
+		} else if f, err := o.Session.Frontier(); err == nil {
+			what += fmt.Sprintf("; its rollout was written by Codex %s, and the last row read there was %s (drive reads Codex as %s writes it)", orDash(f.Version), orDash(f.LastRow), harness.CodexRead)
+		}
+	}
 	if screen, err := d.Term.Capture(block, true); err == nil {
 		if k, typed := turn.InputBoxFor(screen, o.Session.Spec().PromptGlyph); k == turn.InputTyped {
 			what += fmt.Sprintf("; its input box holds %q, so Enter may not have reached it", clip(typed, 80))

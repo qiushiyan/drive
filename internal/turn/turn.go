@@ -77,8 +77,12 @@ type Frontier struct {
 	// Dir is the directory the transcript last records the session in: the
 	// newest row's cwd, or the folder a relocated row names, which a /cd or a
 	// resume writes. "" when no row says.
-	Dir   string
-	turns int // started so far
+	Dir string
+	// Version and LastRow are, for a Codex rollout, the Codex version that
+	// wrote it and the last row read there, by type: what to compare
+	// against when a later Codex writes what this reader does not read.
+	Version, LastRow string
+	turns            int // started so far
 }
 
 // Clone is f sharing nothing with f, so a reader may change what it holds.

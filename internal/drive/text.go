@@ -54,6 +54,9 @@ func (s *Sent) Text() string {
 // was told, then where it stands as a listener prints it.
 func (a *Adopted) Text() string {
 	where := fmt.Sprintf("block %s, account %s, %s", rex.Short(a.Block), orDash(a.Account), orDash(a.Dir))
+	if a.Harness != "" && a.Harness != harness.Claude {
+		where = fmt.Sprintf("block %s, on %s, %s", rex.Short(a.Block), a.Harness, orDash(a.Dir))
+	}
 	var first string
 	switch {
 	case a.Joined && a.Was == "":
@@ -632,6 +635,9 @@ func describe(e batch.Event, zone *time.Location) string {
 	case batch.KindYield:
 		return e.Reason
 	case batch.KindOpen, batch.KindAdopt:
+		if e.Harness != "" {
+			return fmt.Sprintf("block %s, on %s, %s", rex.Short(e.Block), e.Harness, e.Dir) // agy and codex run on no account drive names
+		}
 		return fmt.Sprintf("block %s, account %s, %s", rex.Short(e.Block), e.Account, e.Dir)
 	case batch.KindRespond:
 		s := e.Action + " " + clip(e.Call, 100)

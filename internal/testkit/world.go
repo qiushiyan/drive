@@ -498,7 +498,7 @@ func (c *Claude) Say(text string) {
 func (c *Claude) codexTurn() {
 	if c.SID == "" {
 		c.SID = c.w.codexID(c.started)
-		c.Write(map[string]any{"type": "session_meta", "payload": map[string]any{"id": c.SID, "cwd": c.Cwd, "source": "vscode", "thread_source": "user"}})
+		c.Write(map[string]any{"type": "session_meta", "payload": map[string]any{"id": c.SID, "cwd": c.Cwd, "source": "vscode", "thread_source": "user", "cli_version": "0.177.4"}})
 	}
 	c.turnID = c.w.codexID(c.w.now())
 	c.Write(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_started", "turn_id": c.turnID,
