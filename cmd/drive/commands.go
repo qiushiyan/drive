@@ -146,7 +146,7 @@ func (c *StatusCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 }
 
 type ReadCmd struct {
-	Session string `arg:"" help:"The session: a label in the batch, or a block id for one outside it."`
+	Session string `arg:"" help:"The session: a label in the batch, or a block id for one outside it, read in no batch when the command names none."`
 	Prompts *int   `xor:"mode" placeholder:"N" help:"Print the last N prompts it was told instead of its reply: what it is working on and how it got there."`
 	Pending bool   `xor:"mode" help:"Print the tool call its permission prompt waits on."`
 	User    bool   `xor:"mode" help:"Print its newest prompt as it arrived, to see whether a step sent to it landed whole."`

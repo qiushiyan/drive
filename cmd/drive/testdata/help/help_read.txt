@@ -11,7 +11,8 @@ label; a gone one's next: is that close and what brings it back: the open
 that resumes it, or the adopt where its conversation runs in another block.
 
 Arguments:
-  <session>            The session: a label in the batch, or a block id for one outside it.
+  <session>            The session: a label in the batch, or a block id for one outside it, read in
+                       no batch when the command names none.
 
 Flags:
       --prompts=N      Print the last N prompts it was told instead of its reply: what it is working

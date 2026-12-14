@@ -139,3 +139,56 @@ func TestANewBatchStopsOnlyItsOwnDriversWatches(t *testing.T) {
 		t.Fatalf("session-driver still drives its batch: %+v %v", cur, err)
 	}
 }
+
+// A read changes nothing, so a session that drives no batch reads the tabs
+// beside it by their blocks where named drivers drive batches: one outside
+// every batch as it stands, and one a driver has with whose it is. Neither
+// batch records the read, and a label, which only a batch gives meaning,
+// still needs its batch named.
+func TestASessionDrivingNothingReadsBlocksWhereNamedDriversDrive(t *testing.T) {
+	r := newRig(t, "webhook")
+	newDriverBatch(t, r, "2026-10-27", "session-driver")
+	on := adopted(t, r, "ON")
+	loose := r.w.Add("loose")
+	done(loose, "design the tree", "Two questions for you.")
+	logs := func() (n int) {
+		live, err := r.d.Store.Live()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range live {
+			evs, err := b.Events()
+			if err != nil {
+				t.Fatal(err)
+			}
+			n += len(evs)
+		}
+		return n
+	}
+	before := logs()
+	desk := *r.d
+	desk.DriverName = ""
+	desk.Caller = drive.Caller{SID: "a-session-driving-nothing", Block: "block:elsewhere"}
+
+	rd, err := desk.Read(loose.Block[len(loose.Block)-6:], drive.ReadLast, 10)
+	if err != nil || rd.DrivenBy != "" || !strings.Contains(rd.Body, "Two questions for you.") {
+		t.Fatalf("a session outside every batch is read as it stands: %+v %v", rd, err)
+	}
+	desk = *r.d
+	desk.DriverName = ""
+	desk.Caller = drive.Caller{SID: "a-session-driving-nothing", Block: "block:elsewhere"}
+	rd, err = desk.Read(on.Block[len(on.Block)-6:], drive.ReadLast, 10)
+	if err != nil || !strings.Contains(rd.DrivenBy, "2026-10-27, driver session-driver") || rd.Next != "" {
+		t.Fatalf("a driver's session is read with whose it is and nothing to run: %+v %v", rd, err)
+	}
+	desk.Seen()
+	if after := logs(); after != before {
+		t.Fatalf("no batch records a read by a session that drives none: %d events before, %d after", before, after)
+	}
+	desk = *r.d
+	desk.DriverName = ""
+	desk.Caller = drive.Caller{SID: "a-session-driving-nothing", Block: "block:elsewhere"}
+	if _, err := desk.Read("ON", drive.ReadLast, 10); !isRefused(err) || !strings.Contains(err.Error(), "this Claude Code session drives no batch") {
+		t.Fatalf("a label still needs its batch named: %v", err)
+	}
+}

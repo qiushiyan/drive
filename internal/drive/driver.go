@@ -260,7 +260,7 @@ func (d *Driver) nameYourself(named []*batch.Batch, unnamed *batch.Batch) *Refus
 		runs = append(runs, d.runIn(unnamed.Meta.Name, lineWords(d.Line)...))
 	}
 	r := &Refused{Reason: "this command names no driver, and named drivers drive batches here: " + strings.Join(drives, ", "),
-		Next: "run it as the driver you are: " + strings.Join(runs, "; ")}
+		Next: "run it as the driver you are: " + strings.Join(runs, "; "), cause: errUnnamed}
 	if d.Caller.SID != "" && d.Caller.Block != "" {
 		// A Claude Code session is none of the chat drivers, so it reads their
 		// batches by name, which leaves no trace of their hearing.
@@ -273,6 +273,7 @@ func (d *Driver) nameYourself(named []*batch.Batch, unnamed *batch.Batch) *Refus
 		if in := d.driverBlock(d.Caller.Block); in != nil {
 			r.Reason = fmt.Sprintf("this block drives batch %s under another conversation than this one", in.Meta.Name)
 			r.Next = "if this session drives it now: " + d.runIn("", "batch", "use", in.Meta.Name)
+			r.cause = nil // its own batch is what it reads in, once it says so
 		}
 	}
 	return r
@@ -498,6 +499,10 @@ func conversation(members []*batch.Member, sid string) *batch.Member {
 // from there, and nothing said of it holds for the one that runs.
 var errOther = fmt.Errorf("another conversation runs in its block: %w", session.ErrNoSession)
 
+// errUnnamed is what a command that named no driver meets where named
+// drivers drive batches: it cannot tell whose batch it acts in.
+var errUnnamed = errors.New("named drivers drive batches here")
+
 // runsIn is the block a conversation runs in now, in any Rex session.
 func (d *Driver) runsIn(sid string) (block string, runs bool) {
 	if sid == "" {
@@ -622,6 +627,22 @@ func (d *Driver) inBatch() (*batch.Batch, error) {
 		return nil, nil
 	}
 	return b, err
+}
+
+// readMembers is members for a read of ref. A read changes nothing, so a
+// block is read outside any batch even where named drivers drive batches and
+// the command named none, as a session that drives nothing reads the tabs
+// beside it: the read says which batch, if any, drives it. A label still
+// needs its batch named.
+func (d *Driver) readMembers(ref string) (*batch.Batch, []*batch.Member, error) {
+	b, _, members, err := d.members()
+	if err == nil || !errors.Is(err, errUnnamed) || d.BatchName != "" || d.DriverName != "" {
+		return b, members, err
+	}
+	if _, ferr := d.findBlock(ref); ferr != nil {
+		return nil, nil, err
+	}
+	return nil, nil, nil
 }
 
 // members reads the batch's sessions; with no batch there are none.

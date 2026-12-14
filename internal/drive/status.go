@@ -56,7 +56,7 @@ type Reading struct {
 
 // Read reads a session and returns the view to act on.
 func (d *Driver) Read(ref string, mode ReadMode, n int) (*Reading, error) {
-	b, _, members, err := d.members()
+	b, members, err := d.readMembers(ref)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +70,7 @@ func (d *Driver) Read(ref string, mode ReadMode, n int) (*Reading, error) {
 		// Its screen needs no conversation: it is how the driver tells.
 		if label, block, terr := d.target(members, ref); terr == nil {
 			if screen, cerr := d.Term.Capture(block, false); cerr == nil {
-				return &Reading{Label: label, Harness: harness.Codex, State: Unread, Body: lastLines(strings.TrimRight(screen, "\r\n "), 40), now: d.now(), zone: b.Zone(),
+				return &Reading{Label: label, Harness: harness.Codex, State: Unread, Body: lastLines(strings.TrimRight(screen, "\r\n "), 40), now: d.now(), zone: zoneOf(b),
 					Next: fmt.Sprintf("decide from its screen, the one thing drive can read of it, as %v; to drive it, ask the owner which conversation it is", unknown)}, nil
 			}
 		}
