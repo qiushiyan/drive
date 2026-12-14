@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 
 	"github.com/qiushiyan/drive/internal/batch"
+	"github.com/qiushiyan/drive/internal/gitenv"
 	"github.com/qiushiyan/drive/internal/progress"
 	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/session"
@@ -200,25 +202,74 @@ func (d *Driver) cleanSession(o *batch.Batch, m *batch.Member, inUse map[string]
 	return out, true
 }
 
-// branchesInUse names the branch each Claude session running in Rex is on,
-// whichever driver drives it or none, to who runs it: no cleanup takes a
-// merged branch from under a session still standing in it.
+// branchesInUse names the branches each coding-agent session running in Rex
+// stands in, whichever driver drives it or none, to who runs it: the one
+// checked out where it runs, and the newest its transcript names, as one
+// that works in a worktree through its shell names only that. No cleanup
+// takes a merged branch from under a session still standing in it, and a
+// Codex tab whose conversation cannot be told still stands where it runs.
 func (d *Driver) branchesInUse() map[string]string {
 	out := map[string]string{}
 	blocks, err := d.Term.Blocks("")
 	if err != nil {
 		return out
 	}
+	bound := d.boundBlocks()
 	for _, bl := range blocks {
-		s, err := session.Locate(d.Term, d.Host, bl.ID)
-		if err != nil || s.ID == "" {
+		who := cmp.Or(bl.Label, rex.Short(bl.ID))
+		s, err := session.Locate(d.Term, d.Host, bl.ID, bound[bl.ID])
+		if _, untold := errors.AsType[*session.CodexUnknown](err); err != nil && !untold {
+			continue
+		}
+		if st, err := d.Term.Status(bl.ID); err == nil && st != nil {
+			if branch := checkedOut(d.Host.Cwd(st.PID)); branch != "" {
+				out[branch] = who
+			}
+		}
+		if s == nil || s.ID == "" {
 			continue
 		}
 		if on := d.branchesOf(s.ID); len(on) > 0 {
-			out[on[len(on)-1]] = cmp.Or(bl.Label, rex.Short(bl.ID))
+			out[on[len(on)-1]] = who
 		}
 	}
 	return out
+}
+
+// boundBlocks are the conversations the live batches bound their open
+// sessions' blocks to, by block.
+func (d *Driver) boundBlocks() map[string]string {
+	out := map[string]string{}
+	live, err := d.Store.Live()
+	if err != nil {
+		return out
+	}
+	for _, b := range live {
+		evs, err := b.Events()
+		if err != nil {
+			continue
+		}
+		for _, m := range batch.Members(evs) {
+			if !m.Closed && m.SID != "" {
+				out[m.Block] = m.SID
+			}
+		}
+	}
+	return out
+}
+
+// checkedOut is the branch dir has checked out, "" for none or no checkout.
+func checkedOut(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	git := exec.Command("git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD")
+	git.Env = gitenv.Env()
+	out, err := git.Output()
+	if b := strings.TrimSpace(string(out)); err == nil && b != "HEAD" {
+		return b
+	}
+	return ""
 }
 
 // leftoverLines lists what closed sessions of this driver's batches left, from

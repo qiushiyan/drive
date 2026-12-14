@@ -22,14 +22,16 @@ import (
 type CodexHost interface {
 	// CodexThread is the thread the TUI with pid shows: known, the thread
 	// drive bound it to, while it is one this TUI can show; else the one
-	// its command line resumes, or the one inferred for it. prompted says
-	// the TUI has taken a prompt, without which it has no rollout and so
-	// no thread to find. An error is a TUI whose thread cannot be told.
-	CodexThread(pid int, known string, prompted bool) (id, home string, err error)
+	// its command line resumes, or the one inferred for it. fresh says the
+	// TUI looks never to have taken a prompt, so finding no thread, or one
+	// timing cannot tell, is no thread yet rather than an error. An error is
+	// a TUI whose thread cannot be told.
+	CodexThread(pid int, known string, fresh bool) (id, home string, err error)
 	// CodexThreadOf is the thread the TUI with pid could show whose first
-	// prompt is text, when exactly one is: what drive typed as a session's
-	// first prompt binds it.
-	CodexThreadOf(pid int, text string) string
+	// prompt is text and arrived from since on, when exactly one is: what
+	// drive typed as a session's first prompt binds it. ambiguous says more
+	// than one is, which binds none.
+	CodexThreadOf(pid int, text string, since time.Time) (id string, ambiguous bool)
 }
 
 // CodexUnknown is a Codex TUI whose thread cannot be told, and why.
@@ -78,49 +80,48 @@ type CodexRollout struct {
 // ClaimCodexThreads infers which thread each fresh TUI shows, from when the
 // threads in their directory were created: a TUI's thread is created after
 // it started (ps rounds the start down to the second) and within
-// codexWindow of it. A thread only one TUI could have created is that
-// TUI's, and once it is, it can be no other's; a TUI whose earliest thread
-// another could have created as well is ambiguous, since timing cannot tell
-// which of two TUIs started close together created which. A TUI resumed
-// by name shows the thread it names, which no fresh one takes. Every TUI
-// given should have taken a prompt, as one that has not has no rollout.
+// codexWindow of it. Nothing says whether another TUI has taken a prompt,
+// so its thread may not exist yet, and one that exited leaves its thread
+// behind: a TUI's thread is told only when it is the one thread the TUI
+// could have created, and no other TUI's thread is told as that same one.
+// Any other TUI with a thread it could have created is ambiguous, as two
+// started close together, or one beside a neighbour that left its thread,
+// are. A TUI resumed by name shows the thread it names, which no fresh one
+// takes.
 func ClaimCodexThreads(tuis []CodexTUI, rollouts []CodexRollout) (claims map[int]string, ambiguous map[int]bool) {
 	claims, ambiguous = map[int]string{}, map[int]bool{}
-	taken := map[string]bool{}
-	var pending []CodexTUI
+	resumed := map[string]bool{}
 	for _, t := range tuis {
 		if t.Resumes != "" {
-			claims[t.PID], taken[t.Resumes] = t.Resumes, true
-		} else if !t.Unnamed {
-			pending = append(pending, t)
+			claims[t.PID], resumed[t.Resumes] = t.Resumes, true
 		}
 	}
-	byAge := slices.Clone(rollouts)
-	slices.SortFunc(byAge, func(a, b CodexRollout) int { return a.Created.Compare(b.Created) })
-	could := func(t CodexTUI, r CodexRollout) bool {
-		return !taken[r.ID] && !r.Created.Before(t.Started) && !r.Created.After(t.Started.Add(codexWindow)) && sameDir(r.Cwd, t.Cwd)
-	}
-	for progress := true; progress; {
-		progress = false
-		for i := 0; i < len(pending); i++ {
-			t := pending[i]
-			j := slices.IndexFunc(byAge, func(r CodexRollout) bool { return could(t, r) })
-			if j < 0 {
-				continue
-			}
-			r := byAge[j]
-			if slices.ContainsFunc(pending, func(u CodexTUI) bool { return u.PID != t.PID && could(u, r) }) {
-				continue
-			}
-			claims[t.PID], taken[r.ID] = r.ID, true
-			pending = slices.Delete(pending, i, i+1)
-			progress = true
-			i--
+	by := map[string][]int{} // thread → the fresh TUIs it is the one thread of
+	for _, t := range tuis {
+		if t.Resumes != "" || t.Unnamed {
+			continue
 		}
-	}
-	for _, t := range pending {
-		if slices.ContainsFunc(byAge, func(r CodexRollout) bool { return could(t, r) }) {
+		var mine []string
+		for _, r := range rollouts {
+			if !resumed[r.ID] && !r.Created.Before(t.Started) && !r.Created.After(t.Started.Add(codexWindow)) && sameDir(r.Cwd, t.Cwd) {
+				mine = append(mine, r.ID)
+			}
+		}
+		switch len(mine) {
+		case 0:
+		case 1:
+			by[mine[0]] = append(by[mine[0]], t.PID)
+		default:
 			ambiguous[t.PID] = true
+		}
+	}
+	for id, pids := range by {
+		for _, pid := range pids {
+			if len(pids) == 1 {
+				claims[pid] = id
+			} else {
+				ambiguous[pid] = true
+			}
 		}
 	}
 	return claims, ambiguous
@@ -299,7 +300,7 @@ var codexFound sync.Map
 type codexClaim struct{ started, id string }
 
 // CodexThread implements CodexHost.
-func (m Machine) CodexThread(pid int, known string, prompted bool) (id, home string, err error) {
+func (m Machine) CodexThread(pid int, known string, fresh bool) (id, home string, err error) {
 	home = m.codexHome(pid)
 	me, ok := m.codexTUI(pid)
 	if !ok {
@@ -324,9 +325,6 @@ func (m Machine) CodexThread(pid int, known string, prompted bool) (id, home str
 	if known != "" && m.couldShow(home, me, known) {
 		return known, home, nil
 	}
-	if !prompted {
-		return "", home, nil // no prompt, so no rollout: nothing to find yet
-	}
 	// Only TUIs that could have created the same threads matter: those
 	// started near it in its directory, on any account.
 	group := []CodexTUI{me}
@@ -340,6 +338,9 @@ func (m Machine) CodexThread(pid int, known string, prompted bool) (id, home str
 	}
 	slices.SortFunc(group, func(a, b CodexTUI) int { return a.Started.Compare(b.Started) })
 	claims, ambiguous := ClaimCodexThreads(group, codexRollouts(home, group[0].Started, group[len(group)-1].Started.Add(codexWindow)))
+	if ambiguous[pid] && fresh {
+		return "", home, nil // most likely no prompt yet, so no thread of its own to tell
+	}
 	if ambiguous[pid] {
 		var near []string
 		for _, t := range group {
@@ -368,31 +369,36 @@ func (m Machine) couldShow(home string, me CodexTUI, id string) bool {
 	return ok && sameDir(meta.Cwd, me.Cwd)
 }
 
-// CodexThreadOf implements CodexHost.
-func (m Machine) CodexThreadOf(pid int, text string) string {
+// CodexThreadOf implements CodexHost. A thread whose first prompt came
+// before the line was typed is another session's that was sent the same
+// line, whatever this TUI's own rollout has yet to show.
+func (m Machine) CodexThreadOf(pid int, text string, since time.Time) (string, bool) {
 	me, ok := m.codexTUI(pid)
 	if !ok || me.Resumes != "" || me.Unnamed {
-		return ""
+		return "", false
 	}
 	me.Cwd = m.Cwd(pid)
 	var found []string
 	for _, r := range codexRollouts(m.codexHome(pid), me.Started, time.Now().Add(time.Minute)) {
-		if sameDir(r.Cwd, me.Cwd) && firstPrompt(r.Path) == strings.TrimSpace(text) {
+		if !sameDir(r.Cwd, me.Cwd) {
+			continue
+		}
+		if first, at := firstPrompt(r.Path); first == strings.TrimSpace(text) && !at.Before(since.Add(-2*time.Second)) {
 			found = append(found, r.ID)
 		}
 	}
 	if len(found) != 1 {
-		return ""
+		return "", len(found) > 1
 	}
-	return found[0]
+	return found[0], false
 }
 
 // firstPrompt is the text of a rollout's first prompt, as the reader reads
-// it, "" before one lands.
-func firstPrompt(path string) string {
+// it, and when it arrived; "" before one lands.
+func firstPrompt(path string) (string, time.Time) {
 	f, err := os.Open(path)
 	if err != nil {
-		return ""
+		return "", time.Time{}
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
@@ -403,7 +409,8 @@ func firstPrompt(path string) string {
 			continue
 		}
 		var row struct {
-			Payload struct {
+			Timestamp string `json:"timestamp"`
+			Payload   struct {
 				Type string `json:"type"`
 				Item struct {
 					Type    string          `json:"type"`
@@ -412,10 +419,11 @@ func firstPrompt(path string) string {
 			} `json:"payload"`
 		}
 		if json.Unmarshal(line, &row) == nil && row.Payload.Type == "item_completed" && row.Payload.Item.Type == "UserMessage" {
-			return strings.TrimSpace(turn.CodexText(row.Payload.Item.Content))
+			at, _ := time.Parse(time.RFC3339Nano, row.Timestamp)
+			return strings.TrimSpace(turn.CodexText(row.Payload.Item.Content)), at
 		}
 	}
-	return ""
+	return "", time.Time{}
 }
 
 // codexTUI is the Codex TUI with pid, as its process shows it.

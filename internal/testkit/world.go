@@ -146,8 +146,10 @@ type Claude struct {
 	stale  bool     // the turn ended without a hook firing, so Rex's record is old
 	queue  []string // prompts typed while busy, oldest first; "" for a slash command
 	turnID string   // the Codex turn running or last run
-	// firstPrompt is a Codex thread's first prompt, which binds it.
+	// firstPrompt is a Codex thread's first prompt, which binds it, and
+	// firstAt when it came.
 	firstPrompt string
+	firstAt     time.Time
 	// Untellable makes a Codex TUI's thread one timing cannot tell from
 	// another TUI's, as two started together in one directory are.
 	Untellable bool
@@ -440,7 +442,7 @@ func (c *Claude) Prompt(text string) {
 	if c.Harness == harness.Codex {
 		c.codexTurn()
 		if c.firstPrompt == "" {
-			c.firstPrompt = text
+			c.firstPrompt, c.firstAt = text, c.w.now()
 		}
 		content := []map[string]any{{"type": "text", "text": text, "text_elements": []any{}}}
 		if name, ok := strings.CutPrefix(strings.Fields(text + " ")[0], "$"); ok {
@@ -1448,7 +1450,7 @@ func (w *World) Transcript(id string) string {
 // CodexThread is what the real host finds: the thread drive bound the TUI
 // to while it is the TUI's own, none before a prompt, else the TUI's
 // thread, unless Untellable says timing cannot tell it from a neighbour's.
-func (w *World) CodexThread(pid int, known string, prompted bool) (id, home string, err error) {
+func (w *World) CodexThread(pid int, known string, fresh bool) (id, home string, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, c := range w.blocks {
@@ -1458,7 +1460,7 @@ func (w *World) CodexThread(pid int, known string, prompted bool) (id, home stri
 		switch {
 		case known != "" && known == c.SID:
 			return known, c.Config, nil
-		case !prompted || c.SID == "":
+		case c.SID == "", c.Untellable && fresh:
 			return "", c.Config, nil
 		case c.Untellable:
 			return "", c.Config, &session.CodexUnknown{Why: "another Codex TUI started near it in " + c.Cwd}
@@ -1468,16 +1470,32 @@ func (w *World) CodexThread(pid int, known string, prompted bool) (id, home stri
 	return "", "", nil
 }
 
-// CodexThreadOf is the TUI's thread when its first prompt is text.
-func (w *World) CodexThreadOf(pid int, text string) string {
+// CodexThreadOf is what the real host finds: among the threads of every
+// Codex TUI in the TUI's directory created since it started, the one whose
+// first prompt is text and came from since on.
+func (w *World) CodexThreadOf(pid int, text string, since time.Time) (string, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	var me *Claude
 	for _, c := range w.blocks {
-		if c.PID == pid && c.Harness == harness.Codex && c.SID != "" && c.firstPrompt == strings.TrimSpace(text) {
-			return c.SID
+		if c.PID == pid && c.Harness == harness.Codex {
+			me = c
 		}
 	}
-	return ""
+	if me == nil {
+		return "", false
+	}
+	var found []string
+	for _, c := range w.blocks {
+		if c.Harness == harness.Codex && c.Cwd == me.Cwd && c.SID != "" && !c.started.Before(me.started) &&
+			c.firstPrompt == strings.TrimSpace(text) && !c.firstAt.Before(since.Add(-2*time.Second)) {
+			found = append(found, c.SID)
+		}
+	}
+	if len(found) != 1 {
+		return "", len(found) > 1
+	}
+	return found[0], false
 }
 
 func (w *World) AgyConversation(pid int) (id, appData string) {

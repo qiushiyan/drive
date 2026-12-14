@@ -188,11 +188,18 @@ func (d *Driver) jobs(s *session.Session) []session.Shell {
 	if s.HarnessName() != harness.Codex {
 		return d.Host.Shells(s.Status.PID)
 	}
-	jobs := make([]session.Shell, s.Background)
+	jobs := make([]session.Shell, max(s.Background, 0))
 	for i := range jobs {
 		jobs[i].Command = codexJob
 	}
 	return jobs
+}
+
+// jobsUnread says a session's jobs could not be counted: a Codex TUI whose
+// screen shows no box to find its count by. None counted is then no count
+// of none, so neither a hold nor a close goes by it.
+func jobsUnread(s *session.Session) bool {
+	return s.HarnessName() == harness.Codex && s.Background < 0
 }
 
 // codexJob is what a Codex background terminal is called, its command being

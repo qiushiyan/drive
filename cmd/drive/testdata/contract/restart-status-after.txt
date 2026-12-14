@@ -2,7 +2,7 @@ $ drive --driver session-driver status --quick
 exit 0
 --- stdout
 batch 2026-10-28 · driver session-driver · wakes: webhook · Rex session work · times Europe/London (BST, UTC+01:00)
-S1@4bfdd317  [win 4 · a00004 · interrupted <1m]
+S1@4bfdd522  [win 4 · a00004 · interrupted <1m]
   sent:  build it 02:00
   wake:  ended without a wake (watches.log says why)
 S2@aea700a7  [win 3 · a00003 · done <1m]

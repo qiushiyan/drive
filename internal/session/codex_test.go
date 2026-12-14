@@ -38,16 +38,18 @@ func TestClaimCodexThreads(t *testing.T) {
 		{
 			// ps rounds a start down to the second, so no thread of a TUI's
 			// is older than the start it reads: the newer TUI cannot take
-			// the older one's thread (review r1, F1).
-			name:     "TUIs started a second apart each take their own",
-			tuis:     []CodexTUI{{PID: 11, Started: at(time.Second), Cwd: "/w/a"}, {PID: 10, Started: at(0), Cwd: "/w/a"}},
-			rollouts: []CodexRollout{{ID: "older", Created: at(900 * ms), Cwd: "/w/a"}, {ID: "newer", Created: at(1900 * ms), Cwd: "/w/a"}},
-			want:     map[int]string{10: "older", 11: "newer"},
+			// the older one's thread (review r1, F1). The older could have
+			// created either, as nothing says the newer has taken a prompt,
+			// so it is not told.
+			name:      "of TUIs started a second apart, the newer is told",
+			tuis:      []CodexTUI{{PID: 11, Started: at(time.Second), Cwd: "/w/a"}, {PID: 10, Started: at(0), Cwd: "/w/a"}},
+			rollouts:  []CodexRollout{{ID: "older", Created: at(900 * ms), Cwd: "/w/a"}, {ID: "newer", Created: at(1900 * ms), Cwd: "/w/a"}},
+			want:      map[int]string{11: "newer"},
+			ambiguous: []int{10},
 		},
 		{
 			// Only the newer TUI's thread exists: the older one could have
-			// created it too, so neither is told (the caller leaves out a
-			// TUI that never took a prompt, which has no thread at all).
+			// created it too, so neither is told.
 			name:      "a thread two TUIs could have created is neither's",
 			tuis:      []CodexTUI{{PID: 10, Started: at(0), Cwd: "/w/a"}, {PID: 11, Started: at(3 * time.Second), Cwd: "/w/a"}},
 			rollouts:  []CodexRollout{{ID: "newer", Created: at(3900 * ms), Cwd: "/w/a"}},
@@ -55,10 +57,13 @@ func TestClaimCodexThreads(t *testing.T) {
 			ambiguous: []int{10, 11},
 		},
 		{
-			name:     "once one TUI's own thread is told, the other's is too",
-			tuis:     []CodexTUI{{PID: 10, Started: at(0), Cwd: "/w/a"}, {PID: 11, Started: at(3 * time.Second), Cwd: "/w/a"}},
-			rollouts: []CodexRollout{{ID: "older", Created: at(900 * ms), Cwd: "/w/a"}, {ID: "newer", Created: at(3900 * ms), Cwd: "/w/a"}},
-			want:     map[int]string{10: "older", 11: "newer"},
+			// A neighbour that exited left its thread; which one is this
+			// TUI's, timing cannot say (review r2, R1).
+			name:      "a TUI beside a neighbour's left thread is not told",
+			tuis:      []CodexTUI{{PID: 10, Started: at(0), Cwd: "/w/a"}},
+			rollouts:  []CodexRollout{{ID: "neighbours", Created: at(500 * ms), Cwd: "/w/a"}, {ID: "mine", Created: at(900 * ms), Cwd: "/w/a"}},
+			want:      map[int]string{},
+			ambiguous: []int{10},
 		},
 		{
 			// The spike's two TUIs, started in one second: which created

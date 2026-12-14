@@ -513,7 +513,9 @@ func (d *Driver) runsIn(sid string) (block string, runs bool) {
 		return "", false
 	}
 	for _, bl := range blocks {
-		if s, err := session.Locate(d.Term, d.Host, bl.ID); err == nil && s.ID == sid {
+		// Asked by the conversation, a Codex TUI that can show it says so,
+		// where inferring its thread may not tell.
+		if s, err := session.Locate(d.Term, d.Host, bl.ID, sid); err == nil && s.ID == sid {
 			return bl.ID, true
 		}
 	}

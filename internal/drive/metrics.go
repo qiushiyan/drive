@@ -146,7 +146,7 @@ func (m *Metrics) actions(evs []batch.Event, wakes bool) {
 			case e.Key != "":
 				m.Snippets++
 				m.ByKey[e.Key]++
-			case skill.Command(e.Text) != "" || strings.HasPrefix(e.Text, "$"): // the line typed, a typed-only skill's with its file attached too; Codex's $-mention
+			case skill.Command(e.Text) != "" || skill.Dollar(e.Text) != "": // the line typed, a typed-only skill's with its file attached too; Codex's $-mention
 				m.Commands++
 			default:
 				m.OwnWords++
@@ -249,12 +249,15 @@ func (d *Driver) merges(m *Metrics, b *batch.Batch, evs []batch.Event) {
 	states := d.prStates(refs)
 	for _, mem := range members {
 		m.Sessions++
-		if d.Progress == nil || mem.SID == "" || !harness.Lookup(mem.Harness).SupportsStages {
+		if d.Progress == nil || mem.SID == "" {
 			continue
 		}
+		// claude-steps reads no other CLI's transcript: such a session's
+		// work is judged by its branches alone.
+		stages := harness.Lookup(mem.Harness).SupportsStages
 		s := read[mem.SID]
-		viaPR, unread := false, s.Err != nil
-		if s.Err == nil {
+		viaPR, unread := false, stages && s.Err != nil
+		if stages && s.Err == nil {
 			for _, ref := range s.PRs {
 				key := fmt.Sprintf("%s#%d", ref.Repo, ref.Number)
 				if _, ok := merged[key]; ok {
@@ -274,7 +277,7 @@ func (d *Driver) merges(m *Metrics, b *batch.Batch, evs []batch.Event) {
 			}
 		}
 		if !viaPR {
-			if l, ok := d.landed(mem.Dir, mem.SID, d.branchesOf(mem.SID)); ok && l.merged {
+			if l, ok := d.landed(mem.Dir, mem.SID, d.branchesOf(mem.SID), stages); ok && l.merged {
 				key := l.repo + "@" + l.commit
 				if l.commit == "" {
 					key = l.repo + "@" + l.branch
@@ -311,11 +314,14 @@ type workLanding struct {
 // those its transcript names and those checked out where it committed (a
 // session that worked in a worktree through its shell names only the
 // trunk). ok is false when neither has a verdict.
-func (d *Driver) landed(dir, sid string, branches []string) (workLanding, bool) {
+func (d *Driver) landed(dir, sid string, branches []string, stages bool) (workLanding, bool) {
 	if d.Progress == nil || dir == "" {
 		return workLanding{}, false
 	}
-	commits, _ := d.Progress.Commits(sid)
+	var commits []progress.Commit
+	if stages {
+		commits, _ = d.Progress.Commits(sid)
+	}
 	l, err := d.Progress.Landed(dir, branches, commits)
 	if err != nil {
 		return workLanding{}, false

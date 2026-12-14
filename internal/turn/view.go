@@ -23,14 +23,23 @@ func short(parts ...string) string {
 	return hex.EncodeToString(h[:2])
 }
 
-// ViewOf is the view of a frontier read from session sid.
+// ViewOf is the view of a frontier read from session sid. Its reply part
+// moves with whatever the session last said or did: its newest answer, its
+// newest text where that came later (Codex's commentary mid-turn, which
+// answers nothing), and an interrupt, which some CLIs write as no entry.
 func ViewOf(session, sid string, f Frontier) View {
 	prompt, reply := "none", "none"
 	if p := f.Newest(); p != nil {
 		prompt = p.ID
 	}
-	if f.Last != nil {
+	switch {
+	case f.Reply != nil && (f.Last == nil || afterEntry(f.Reply, f.Last)):
+		reply = f.Reply.ID
+	case f.Last != nil:
 		reply = f.Last.ID
+	}
+	if f.Interrupted {
+		reply += "\x00interrupted"
 	}
 	return View{Session: session, Prompt: short(sid, prompt), Reply: short(sid, reply)}
 }

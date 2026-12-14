@@ -90,10 +90,30 @@ func (d *Driver) wait(ref string, planFor func(o *Observation, t Turn, stable ti
 	}
 	var last string
 	stable := d.now()
-	misses := 0
+	misses, untold := 0, 0
 	read := false // a session was read here: what can no longer be read has gone
 	for {
+		if m := batch.Find(members, ref); b != nil && m != nil && m.SID == "" {
+			// An action binds a conversation that names itself only once
+			// prompted (agy, codex) while this waits: read it as bound.
+			if evs, err := b.Events(); err == nil {
+				members = batch.Members(evs)
+			}
+		}
 		o, err := d.observe(b, members, ref)
+		var unknown *session.CodexUnknown
+		if errors.As(err, &unknown) && batch.Find(members, ref) != nil {
+			// A member whose conversation drive cannot tell is no session
+			// gone; nor is there anything to wait on while it cannot be told,
+			// which a binding recorded meanwhile ends (above).
+			if misses = 0; untold < 2 {
+				untold++
+				d.sleep(d.poll())
+				continue
+			}
+			return nil, err
+		}
+		untold = 0
 		if errors.Is(err, rex.ErrNoServer) {
 			// Rex's server is down, as while it restarts: whether the session
 			// outlived it is known once one runs again, which drive never starts.

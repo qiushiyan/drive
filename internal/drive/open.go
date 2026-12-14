@@ -524,7 +524,10 @@ func (d *Driver) awaitSession(block, cli, resume string, limit time.Duration) (*
 	spec := harness.Lookup(cli)
 	for end := d.now().Add(limit); d.now().Before(end); d.sleep(d.poll()) {
 		s, err := session.Locate(d.Term, d.Host, block, resume)
-		if err != nil || s.HarnessName() != spec.Name || resume != "" && s.ID != "" && s.ID != resume {
+		// A resume comes up on its conversation: Claude Code's registry and
+		// Codex's command line name it at once; agy names it only once its
+		// database is open.
+		if err != nil || s.HarnessName() != spec.Name || resume != "" && s.ID != resume && (s.ID != "" || spec.Name != harness.Agy) {
 			continue
 		}
 		if (s.ID != "" || spec.PromptBeforeID) && s.Status.State != "" && s.Status.State != "working" {

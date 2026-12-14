@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/qiushiyan/drive/internal/batch"
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/progress"
 	"github.com/qiushiyan/drive/internal/rex"
 )
@@ -172,6 +173,9 @@ func (d *Driver) overviewOf(b *batch.Batch, live bool) (*Overview, error) {
 		// A closed session's transcript outlives it, and with it what it did.
 		var sids []string
 		for _, m := range members {
+			if !harness.Lookup(m.Harness).SupportsStages {
+				continue // claude-steps reads no other CLI's transcript
+			}
 			if r := rows[m.Label]; r != nil {
 				sids = append(sids, r.SID)
 			} else if m.Closed {

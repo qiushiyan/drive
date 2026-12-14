@@ -26,6 +26,17 @@ func Command(line string) string {
 	return ""
 }
 
+var mention = regexp.MustCompile(`^\s*\$([A-Za-z][A-Za-z0-9_.:-]*)(?:\s|$)`)
+
+// Dollar is the skill a line starts by Codex's $-mention, such as "rex" for
+// "$rex what does send-key do?"; "" when it starts with none ("$5 a month").
+func Dollar(line string) string {
+	if m := mention.FindStringSubmatch(line); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
 // Where is where a session looks for its skills: the directory it works in
 // and its CLI's configuration directory. Codex looks under a repository's
 // .agents/skills as well as Claude Code's .claude/skills.

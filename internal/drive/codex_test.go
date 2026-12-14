@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qiushiyan/drive/internal/batch"
 	"github.com/qiushiyan/drive/internal/drive"
 	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/testkit"
@@ -486,8 +487,8 @@ func TestACodexSessionIsJudgedWithoutClaudeSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, err := r.d.Metrics()
-	if err != nil || m.Unread != 0 {
-		t.Fatalf("metrics: err=%v unread=%d", err, m.Unread)
+	if err != nil || m.Unread != 0 || len(m.Merged) != 1 || m.Merged[0].Branch != "done-x" {
+		t.Fatalf("metrics judge its work by its branch (review r2, R7): err=%v unread=%d merged=%+v", err, m.Unread, m.Merged)
 	}
 	if _, err := r.d.Cleanup(""); err != nil {
 		t.Fatal(err)
@@ -585,5 +586,224 @@ func TestACodexSendThatReachesNothingNamesTheCodexThatWroteIt(t *testing.T) {
 	adopted, err := r.d.Adopt(c.Block[len(c.Block)-6:], drive.AdoptOptions{Label: "review"})
 	if err != nil || !strings.Contains(adopted.Text(), "on codex") || strings.Contains(adopted.Text(), "account -") {
 		t.Fatalf("adopted: err=%v\n%s", err, adopted.Text())
+	}
+}
+
+// A first prompt binds the thread it opened: one whose first prompt came
+// before drive typed it is another session's that was sent the same line,
+// even when this TUI's own prompt never arrived (review r2, R1).
+func TestACodexFirstPromptBindsOnlyTheThreadItOpened(t *testing.T) {
+	r := newRig(t, "none")
+	work := filepath.Join(r.w.Root, "work")
+	a, err := r.d.Open("a", drive.Step{}, drive.OpenOptions{CLI: "codex", Dir: work})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.d.Open("b", drive.Step{Line: "onboard"}, drive.OpenOptions{CLI: "codex", Dir: work}); err != nil {
+		t.Fatal(err)
+	}
+	r.w.Clock.Sleep(10 * time.Second)
+	r.w.Session(a.Block).Edit(func(c *testkit.Claude) { c.LoseEnter = true })
+	if _, err := r.d.Send(r.view("a"), drive.Step{Line: "onboard"}, drive.SendOptions{}); err == nil {
+		t.Fatal("a send whose Enter was lost was taken as delivered")
+	}
+	for _, e := range r.events("open") {
+		if e.Session == "a" && e.SID != "" {
+			t.Fatalf("a was bound to %s, b's thread", e.SID)
+		}
+	}
+}
+
+// A TUI Rex reads idle soon after it started may have taken a prompt that
+// an interrupt cut short: its thread is still looked for (review r2, R2).
+func TestACodexInterruptedInItsFirstSecondsIsAdopted(t *testing.T) {
+	r := newRig(t, "none")
+	c := r.w.AddCodex("owner-tab")
+	c.Busy("look around")
+	if err := r.w.Key(c.Block, "escape", "escape"); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := r.w.Status(c.Block); st == nil || st.State != "idle" {
+		t.Fatalf("the interrupt left it %+v", st)
+	}
+	if _, err := r.d.Adopt(c.Block[len(c.Block)-6:], drive.AdoptOptions{Label: "early"}); err != nil {
+		t.Fatalf("adopting a codex interrupted in its first seconds: %v", err)
+	}
+}
+
+// Only Codex's screen counts the commands it runs on, so a screen that
+// cannot be read, or that shows no box to find the count by, is no count
+// of none: the session is not closed on it (review r2, R3).
+func TestACodexJobCountUnreadKeepsTheSessionOpen(t *testing.T) {
+	r := newRig(t, "none")
+	opened, err := r.d.Open("c1", drive.Step{Line: "start"}, drive.OpenOptions{CLI: "codex", Dir: filepath.Join(r.w.Root, "work")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := r.w.Session(opened.Block)
+	view := r.view("c1")
+	c.Edit(func(c *testkit.Claude) { c.Terminals = 1 })
+	r.w.CaptureFails = 100
+	if err := r.d.Close(view); err == nil || !c.Running {
+		t.Fatalf("closed on an unread screen: err=%v running=%v", err, c.Running)
+	}
+	r.w.CaptureFails = 0
+	c.Edit(func(c *testkit.Claude) { c.Screen = "Select a model\r\n› 1. gpt-6.3-astra\r\n  2. gpt-6.2-sol" })
+	if err := r.d.Close(view); !isRefused(err) || !strings.Contains(err.Error(), "no box to count the commands it runs on by") || !c.Running {
+		t.Fatalf("closed with no box on screen: err=%v running=%v", err, c.Running)
+	}
+}
+
+// A wait reads the binding an action records while it waits, so a session
+// that becomes untellable by timing afterwards, a neighbour starting beside
+// it, is still read as its own; one that cannot be told at all is no
+// session gone, and the wait says so (review r2, R4).
+func TestAWaitOnACodexReadsTheBindingRecordedMeanwhile(t *testing.T) {
+	r := newRig(t, "none")
+	opened, err := r.d.Open("c1", drive.Step{}, drive.OpenOptions{CLI: "codex", Dir: filepath.Join(r.w.Root, "work")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := r.w.Session(opened.Block)
+	c.Busy("the owner's words")
+	start := r.w.Clock.Now()
+	r.w.Clock.At(start.Add(3*time.Second), func() {
+		if err := r.b.Append(batch.Event{At: r.w.Clock.Now(), Kind: batch.KindOpen, Session: "c1", Block: c.Block, SID: c.SID, Harness: "codex"}); err != nil {
+			t.Error(err)
+		}
+	})
+	r.w.Clock.At(start.Add(6*time.Second), func() { c.Edit(func(c *testkit.Claude) { c.Untellable = true }) })
+	r.w.Clock.At(start.Add(20*time.Second), func() { c.Done("ok") })
+	e, err := r.d.Wait("c1", time.Second, time.Minute)
+	if err != nil || e == nil || e.State != drive.Done {
+		t.Fatalf("wait: err=%v ending=%+v", err, e)
+	}
+
+	other, err := r.d.Open("c2", drive.Step{}, drive.OpenOptions{CLI: "codex", Dir: filepath.Join(r.w.Root, "work")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := r.w.Session(other.Block)
+	o.Busy("the owner's words")
+	o.Edit(func(c *testkit.Claude) { c.Untellable = true })
+	if e, err := r.d.Wait("c2", time.Second, time.Minute); !isRefused(err) || !strings.Contains(err.Error(), "cannot be told") {
+		t.Fatalf("a wait on a member that cannot be told: err=%v ending=%+v", err, e)
+	}
+}
+
+// A conversation already running is found by its own id wherever timing
+// cannot tell which thread a TUI shows: a second process is never started
+// on it (review r2, R5).
+func TestACodexConversationRunningUntoldIsNotResumedTwice(t *testing.T) {
+	r := newRig(t, "none")
+	work := filepath.Join(r.w.Root, "work")
+	opened, err := r.d.Open("c1", drive.Step{Line: "start"}, drive.OpenOptions{CLI: "codex", Dir: work})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.w.Session(opened.Block).Edit(func(c *testkit.Claude) { c.Untellable = true })
+	if _, err := r.d.Open("c9", drive.Step{}, drive.OpenOptions{Resume: opened.Session, Dir: work}); !isRefused(err) || !strings.Contains(err.Error(), "already runs") {
+		t.Fatalf("resuming a conversation that runs: %v", err)
+	}
+}
+
+// An agy turn cut short in a tool step leaves no answer by design, and an
+// interrupt is what ended it: a step goes to it as to any stopped session
+// (review r2, R6).
+func TestAnInterruptedAgyTakesAStep(t *testing.T) {
+	r := newRig(t, "none")
+	a := r.w.AddAgy("tab")
+	a.Prompt("run the tool")
+	a.Set("idle", "", "")
+	view := r.joins(a, "ag")
+	if rd, err := r.d.Read("ag", drive.ReadLast, 1); err != nil || rd.State != drive.Interrupted {
+		t.Fatalf("read: err=%v %+v", err, rd)
+	}
+	if _, err := r.d.Send(view, drive.Step{Line: "go on"}, drive.SendOptions{}); err != nil {
+		t.Fatalf("a step to an interrupted agy: %v", err)
+	}
+}
+
+// A long Codex skill line keeps its $-mention typed, the rest in the file,
+// as Codex starts a skill only from that; a $-mention typed as Codex takes
+// it is checked as resolved like a translated one (review r2, R8).
+func TestALongCodexSkillLineKeepsItsMention(t *testing.T) {
+	r := newRig(t, "none")
+	repo := filepath.Join(r.w.Root, "work")
+	path := filepath.Join(repo, ".agents", "skills", "strategic-review", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("---\nname: strategic-review\n---\nbody\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ghost := filepath.Join(r.d.Cfg.Home, ".claude", "skills", "only-drive-sees", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(ghost), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ghost, []byte("---\nname: only-drive-sees\n---\nbody\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.d.Open("c1", drive.Step{Line: "start"}, drive.OpenOptions{CLI: "codex", Dir: repo}); err != nil {
+		t.Fatal(err)
+	}
+	long := "/strategic-review 9531 " + strings.Repeat("and weigh this too ", 30)
+	sent, err := r.d.Send(r.view("c1"), drive.Step{Line: long}, drive.SendOptions{})
+	if err != nil || !strings.HasPrefix(sent.Typed, "$strategic-review ") || !strings.Contains(sent.Typed, "Read ") {
+		t.Fatalf("a long skill line: err=%v typed=%q", err, sent.Typed)
+	}
+	if _, err := r.d.Send(r.view("c1"), drive.Step{Line: "$only-drive-sees now"}, drive.SendOptions{}); err == nil || !strings.Contains(err.Error(), "Codex found no skill named only-drive-sees") {
+		t.Fatalf("a typed $-mention Codex does not resolve: %v", err)
+	}
+}
+
+// The screen of a Codex whose conversation cannot be told is read outside
+// any batch too, where nothing records a zone (review r2, R9).
+func TestAnUntoldCodexScreenIsReadWithoutABatch(t *testing.T) {
+	r := newRig(t, "none")
+	r.d.Store = batch.Store{Dir: filepath.Join(r.w.Root, "no-batches")}
+	c := r.w.AddCodex("owner-tab")
+	c.Prompt("review the plan")
+	c.Done("Two findings.")
+	c.Edit(func(c *testkit.Claude) { c.Untellable = true })
+	rd, err := r.d.Read(c.Block[len(c.Block)-6:], drive.ReadScreen, 1)
+	if err != nil || rd.State != drive.Unread || !strings.Contains(rd.Text(), "›") {
+		t.Fatalf("its screen without a batch: err=%v %+v", err, rd)
+	}
+}
+
+// Cleanup takes no merged branch from under a session standing in it: a
+// Codex tab whose conversation cannot be told names no branch of its own,
+// so the one checked out where it runs is taken as its (review r2, R5).
+func TestCleanupSparesTheBranchAnUntoldCodexStandsIn(t *testing.T) {
+	r := newRig(t, "webhook")
+	w := &cleanupWorld{prs: prs{}, merged: map[string]bool{"done-x": true}, stepsErr: errors.New("claude-steps: no session found")}
+	r.d.Progress = w
+	work := filepath.Join(r.w.Root, "work")
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q", "-b", "done-x"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x"}} {
+		if out, err := exec.Command("git", append([]string{"-C", work}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	opened, err := r.d.Open("c1", drive.Step{Line: "start"}, drive.OpenOptions{CLI: "codex", Dir: work})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.w.Session(opened.Block).Write(map[string]any{"type": "session_meta", "payload": map[string]any{"git": map[string]any{"branch": "done-x"}}})
+	if err := r.d.Close(r.view("c1")); err != nil {
+		t.Fatal(err)
+	}
+	owner := r.w.AddCodex("owner-tab")
+	owner.Edit(func(c *testkit.Claude) { c.Cwd = work })
+	owner.Prompt("keep going")
+	owner.Edit(func(c *testkit.Claude) { c.Untellable = true })
+	if _, err := r.d.Cleanup(""); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.removed) != 0 {
+		t.Fatalf("removed %q from under a session standing in it", w.removed)
 	}
 }

@@ -298,3 +298,49 @@ func TestDimmedIsTheGraphicsLeftSet(t *testing.T) {
 		}
 	}
 }
+
+// A view moves with whatever a Codex session says or does after it was
+// read: commentary mid-turn, and an interrupt that writes no answer, so a
+// decision made on the earlier read is refused (review r2, R10).
+func TestACodexViewMovesWithCommentaryAndAnInterrupt(t *testing.T) {
+	rows := []map[string]any{
+		taskStarted("turn-0"), userMessage("u-0", "Count."),
+		agentMessage("msg-0", "one", "final_answer"), taskComplete("turn-0", "one"),
+		taskStarted("turn-1"), userMessage("u-1", "Release it."),
+	}
+	working := ViewOf("c1", "sid", readCodex(t, rows...))
+	rows = append(rows, agentMessage("msg-1", "The migration failed; I will stop.", "commentary"))
+	commented := ViewOf("c1", "sid", readCodex(t, rows...))
+	if commented == working {
+		t.Fatal("commentary left the view as it was")
+	}
+	rows = append(rows, map[string]any{"payload_type": "turn_aborted", "turn_id": "turn-1", "reason": "interrupted"})
+	if ViewOf("c1", "sid", readCodex(t, rows...)) == commented {
+		t.Fatal("an interrupt left the view as it was")
+	}
+}
+
+// Codex counts the commands it runs on in its status line, just above its
+// box, in either drawing; the same words in a reply are no count, and a
+// screen with no box says nothing of the count (review r2, R3).
+func TestCodexBackgroundIsReadFromItsStatusLine(t *testing.T) {
+	ruled := "\x1b[0m\x1b[38;2;128;128;128m────────────────\x1b[0m\r\n"
+	box := ruled + "\x1b[0m\x1b[1m›\x1b[0m \x1b[0m\x1b[2mAsk Codex to do anything\x1b[0m\r\n" + ruled +
+		"  main · Context 1% used\r\n  ← for agents · ? for shortcuts\x1b[121CINSERT"
+	cases := []struct {
+		name, screen string
+		n            int
+		ok           bool
+	}{
+		{"idle with one", "• Done.\r\n\r\n  1 background terminal running · /ps to view · /stop to close\r\n\r\n" + box, 1, true},
+		{"working with two", "• Working (6s • esc to interrupt) · 2 background terminals running · /ps to view · /stop to close\r\n\r\n" + box, 2, true},
+		{"a reply quoting the line", "• The footer said: 1 background terminal running · /ps to view · /stop to close\r\n  and then it ended.\r\n  Nothing runs now.\r\n  All done.\r\n\r\n" + box, 0, true},
+		{"none", "• Done.\r\n\r\n" + box, 0, true},
+		{"no box", "Select a model\r\n› 1. gpt-6.3-astra\r\n  2. gpt-6.2-sol\r\n  1 background terminal running · /ps to view · /stop to close\r\n", 0, false},
+	}
+	for _, c := range cases {
+		if n, ok := CodexBackground(c.screen); n != c.n || ok != c.ok {
+			t.Errorf("%s: %d %v, want %d %v", c.name, n, ok, c.n, c.ok)
+		}
+	}
+}

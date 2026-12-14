@@ -276,9 +276,9 @@ var stepSections = []clikit.Section{{Title: "Steps", Body: `
 A step is one of:
   'one short line'        typed as is, a slash command too; an @PATH in it attaches
                           that file, as the owner's would ('/write-spec @/tmp/answers.md'),
-                          except in a step queued mid-turn, where it stays a path. A line
-                          typing would garble (over 500 bytes, a newline or control
-                          character, a leading ! or #) goes as a file instead
+                          except in a step queued mid-turn or to Codex, where it stays a
+                          path. A line typing would garble (over 500 bytes, a newline or
+                          control character, a leading ! or #) goes as a file instead
   --file PATH             typed as @<copy>, which attaches it, drive keeping the copy;
                           queued mid-turn, or to Codex, which attaches no mention, a
                           line asks the session to read the copy
@@ -287,8 +287,9 @@ A step is one of:
 A file or a snippet whose first line starts a skill the session has is typed
 as that line with the rest attached, so its prompt opens with the skill; one
 that runs only when typed is never queued. To Codex, a line opening with a
-skill (/name) is typed as Codex starts one, $name; its own commands, such as
-/compact, stay as they are.
+skill (/name) is typed as Codex starts one, $name, unless Codex has a command
+of that name (/compact, /review, /recap among them), which stays a command:
+type $name to start a skill that shares one's name.
 Text that starts with a dash goes after --, which ends the flags.`}}
 
 type SendCmd struct {

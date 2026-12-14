@@ -100,6 +100,7 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 	if err := a.insert(); err != nil {
 		return "", nil, err
 	}
+	typedAt := d.now()
 	if err := a.typeInto(keystrokes(line)); err != nil {
 		return "", nil, err
 	}
@@ -119,10 +120,11 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 			// A fresh session names its conversation once its first prompt
 			// creates the transcript. A Codex thread is this TUI's when its
 			// first prompt is the line typed here, which no timing can say.
+			ambiguous := false
 			if ch, ok := d.Host.(session.CodexHost); ok && o.Session.HarnessName() == harness.Codex {
-				o.Session.ID = ch.CodexThreadOf(o.Session.PID, want)
+				o.Session.ID, ambiguous = ch.CodexThreadOf(o.Session.PID, want, typedAt)
 			}
-			if o.Session.ID == "" {
+			if o.Session.ID == "" && !ambiguous {
 				if s, err := session.Locate(d.Term, d.Host, block); err == nil {
 					o.Session = s
 				}

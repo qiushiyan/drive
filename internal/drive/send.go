@@ -221,7 +221,9 @@ func (d *Driver) ready(o *Observation, opt SendOptions, step Step) error {
 		queued.Queue = true
 		return &Refused{Reason: fmt.Sprintf("%s is working (for %s)", o.Label, since(d.now(), o.Session.Since())),
 			Next: fmt.Sprintf("%s, and its step is decided then; only a step meant to reach it mid-turn goes now: %s", d.whenTurnEnds(o), d.sendCommand(view, step, queued))}
-	case !opt.Queue && !o.Frontier.Answered():
+	case !opt.Queue && !o.Frontier.Answered() && state != Interrupted:
+		// An interrupt ended it, whatever its transcript left unanswered
+		// (agy writes nothing for a tool turn cut short).
 		p := o.Frontier.Newest()
 		return &Refused{Reason: fmt.Sprintf("%s has a prompt it has not answered yet (%s: %s)", o.Label, p.At.In(o.zone()).Format("15:04"), clip(promptText(*p), 80)),
 			Next: "someone already sent its next step; " + d.whenTurnEnds(o)}
@@ -362,6 +364,8 @@ func (d *Driver) plan(dir, config, cli string, step Step, queue bool) (*plan, er
 	}
 	if name := skill.Command(p.typed); p.codex && name != "" && !harness.CodexCommand(name) && where.Found(name) {
 		p.skill = name
+	} else if name := skill.Dollar(p.typed); p.codex && name != "" && where.Found(name) {
+		p.skill = name // typed as Codex takes it already
 	}
 	if p.body != "" {
 		first := firstLine(p.body)
@@ -499,7 +503,9 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 		}
 		// What the session will read is saved before it is told to read it.
 		if p.command != "" && (p.file() != "" || len(p.command) > maxLine) {
-			head, cont, ok := fitHead(p.command, maxLine-len(" @")-b.SendPathRoom(o.Label), p.typedOnly)
+			// Codex starts a skill only from its typed $-mention, so its
+			// head stays typed however long the line, as a typed-only one's.
+			head, cont, ok := fitHead(p.command, maxLine-len(" "+pointer("", p.codex))-b.SendPathRoom(o.Label), p.typedOnly || p.codex)
 			if ok {
 				p.command, p.cont = head, cont
 			} else {
@@ -523,7 +529,10 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 			p.path, p.typed = path, pointer(path, opt.Queue || p.codex)
 		}
 		if p.skill != "" && skill.Command(p.typed) == p.skill {
-			p.typed, a.skill = dollar(p.typed), p.skill
+			p.typed = dollar(p.typed)
+		}
+		if p.skill != "" && strings.HasPrefix(strings.TrimSpace(p.typed), "$"+p.skill) {
+			a.skill = p.skill // Codex is to resolve it, which its prompt says
 		}
 		if an := opt.Answer; an != nil {
 			add = append(add, batch.Event{At: d.now(), Kind: batch.KindAnswer, Ref: an.Ask, Source: an.Source, Took: an.Took, Explained: an.Explained, Intent: intent})
@@ -559,7 +568,7 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 	outcome, err := a.deliver(p.typed)
 	if berr := a.bind(o); berr != nil && err == nil {
 		err = &Failed{What: fmt.Sprintf("the step reached %s, and the conversation it runs (%s) could not be put on record: %v", o.Label, o.Session.ID, berr),
-			Next: "read it, which puts it on record when it can: " + d.run("read", o.Label)}
+			Next: "read it for its view, " + d.run("read", o.Label) + "; the next send, respond or close on that view puts its conversation on record"}
 	}
 	sent := &Sent{Label: o.Label, Outcome: outcome, Typed: p.typed, Path: p.path, From: p.from, AsFile: p.asFile, Freed: freed}
 	if outcome != "" {

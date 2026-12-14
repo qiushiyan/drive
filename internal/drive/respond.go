@@ -316,6 +316,9 @@ func (d *Driver) closable(o *Observation, view string) error {
 			Next: "leave the block, as the line may be the owner's: ask them about it (" + d.askAbout(o.Label, o.Label+"'s input box holds a line nobody sent; is it yours?", "the line stays unsent") +
 				"), then park it: " + park("an unsent line in its input box") +
 				"; once they say it can go, or if it is a step of yours that never went out, clear it and close: " + d.run("respond", view, "clear") + ", then " + d.run("close", view)}
+	case jobsUnread(o.Session):
+		return &Refused{Reason: fmt.Sprintf("%s's screen shows no box to count the commands it runs on by, so whether one still runs cannot be told", o.Label),
+			Next: "look at what it shows: " + d.run("read", o.Label, "--screen") + "; close it once its box is back"}
 	case len(d.jobs(o.Session)) > 0:
 		job := d.jobs(o.Session)[0]
 		next := "if the job should have ended, have the session stop it, and close it once that turn ends: " + d.stopJob(view, job) +

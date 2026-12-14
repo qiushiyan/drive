@@ -368,7 +368,11 @@ func (st *Status) Text(now time.Time) string {
 			fmt.Fprintf(&b, "%s's %s\n", r.Label, unsentText(r.Typed))
 		}
 		for _, j := range r.Jobs {
-			fmt.Fprintf(&b, "%s runs a background job since %s: %s\n", r.Label, clock(j.Started, st.Zone, now), clip(j.Command, 100))
+			if j.Started.IsZero() {
+				fmt.Fprintf(&b, "%s runs a background job: %s\n", r.Label, clip(j.Command, 100)) // Codex's, which say no start
+			} else {
+				fmt.Fprintf(&b, "%s runs a background job since %s: %s\n", r.Label, clock(j.Started, st.Zone, now), clip(j.Command, 100))
+			}
 		}
 	}
 	if len(st.Others) > 0 {

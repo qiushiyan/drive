@@ -41,7 +41,8 @@ type Session struct {
 	Started    time.Time // when the process started
 	// Background is how many background terminals a Codex TUI says its
 	// thread runs, from its screen: Codex runs commands in its daemon, so
-	// no process of the TUI's is one.
+	// no process of the TUI's is one. -1 when its screen shows no box to
+	// find the count by, which says nothing of how many run.
 	Background int
 }
 
@@ -138,14 +139,22 @@ func Locate(t rex.Terminal, h Host, block string, known ...string) (*Session, er
 			return s, nil
 		}
 		prompted := codexPrompted(*st, s.Started)
-		if s.ID, s.Config, err = ch.CodexThread(st.PID, firstOf(known), prompted); err != nil {
+		if s.ID, s.Config, err = ch.CodexThread(st.PID, firstOf(known), !prompted); err != nil {
 			return nil, err
 		}
 		if s.ID == "" && prompted {
 			return nil, &CodexUnknown{Why: "it has taken a prompt, and no thread created as it started in " + s.Dir + " was found"}
 		}
-		if screen, err := t.Capture(block, false); err == nil {
-			s.Background = turn.CodexBackground(screen)
+		// Only its screen counts the commands it runs on: one unread is no
+		// count of none, which would free a hold its job still needs.
+		screen, err := t.Capture(block, true)
+		if err != nil {
+			return nil, fmt.Errorf("its screen, which counts the commands it runs on, could not be read: %w", err)
+		}
+		if n, ok := turn.CodexBackground(screen); ok {
+			s.Background = n
+		} else {
+			s.Background = -1
 		}
 		return s, nil
 	}
@@ -167,9 +176,10 @@ const lstart = "Mon Jan 2 15:04:05 2006"
 // TUI's start until a prompt makes it work.
 const codexFresh = 30 * time.Second
 
-// codexPrompted says whether a Codex TUI has taken a prompt, as Rex's record
-// of it says: one that never did reads idle since it started, and has no
-// rollout to find.
+// codexPrompted says whether a Codex TUI has surely taken a prompt, as Rex's
+// record of it says: working, done, or idle again well after it started.
+// Idle soon after its start says nothing either way, a turn interrupted in
+// its first seconds reading so too, so its thread is still looked for.
 func codexPrompted(st rex.Status, started time.Time) bool {
 	return st.State != "idle" || st.UpdatedAt.Sub(started) > codexFresh
 }

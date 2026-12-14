@@ -103,16 +103,7 @@ func dimmed(run string) bool {
 // draft whose first line is empty still holds the lines under it.
 func codexBox(vt string) (InputKind, string) {
 	rows := strings.Split(vt, "\n")
-	g, bg := -1, ""
-	for i, row := range rows {
-		before, _, ok := strings.Cut(row, "›")
-		if !ok {
-			continue
-		}
-		if dim, back := graphics(before); !dim && (back != "" || i > 0 && rule(rows[i-1])) {
-			g, bg = i, back
-		}
-	}
+	g, bg := codexGlyph(rows)
 	if g < 0 {
 		return InputUnknown, ""
 	}
@@ -156,6 +147,22 @@ func codexBox(vt string) (InputKind, string) {
 		return kind, strings.Join(lines, "\n")
 	}
 	return kind, first
+}
+
+// codexGlyph is the row of the › that opens Codex's box, and the box's
+// background ("" for a plain box between rules); -1 when no box is drawn.
+func codexGlyph(rows []string) (int, string) {
+	g, bg := -1, ""
+	for i, row := range rows {
+		before, _, ok := strings.Cut(row, "›")
+		if !ok {
+			continue
+		}
+		if dim, back := graphics(before); !dim && (back != "" || i > 0 && rule(rows[i-1])) {
+			g, bg = i, back
+		}
+	}
+	return g, bg
 }
 
 // rule says whether a row is a horizontal rule (────), as frames Codex's
@@ -204,19 +211,34 @@ func colourParams(params []string, i int) int {
 	return 0
 }
 
-var codexTerminals = regexp.MustCompile(`(\d+) background terminals? running`)
+var codexTerminals = regexp.MustCompile(`^(?:•[^·]*·\s*)?(\d+) background terminals? running · /ps to view`)
 
 // CodexBackground is how many background terminals Codex says the TUI's
-// thread runs, as its status line counts them: commands a turn left
-// running, an interrupted one's among them, which Codex runs in its daemon
-// where nothing else ties them to the thread (0.177.4).
-func CodexBackground(screen string) int {
-	m := codexTerminals.FindAllStringSubmatch(csi.ReplaceAllString(screen, ""), -1)
-	if len(m) == 0 {
-		return 0
+// thread runs (0.177.4): commands an interrupt or a finished turn left
+// running in its daemon, which only this status line counts, just above
+// the box ("1 background terminal running · /ps to view · /stop to close",
+// after a working line when a turn runs). The line is read there alone, as
+// a reply may quote it; ok is false when no box is drawn to find it by, as
+// under a dialog, which says nothing of the count.
+func CodexBackground(vt string) (n int, ok bool) {
+	rows := strings.Split(vt, "\n")
+	g, _ := codexGlyph(rows)
+	if g < 0 {
+		return 0, false
 	}
-	n, _ := strconv.Atoi(m[len(m)-1][1])
-	return n
+	seen := 0
+	for i := g - 1; i >= 0 && seen < 3; i-- {
+		plain := strings.TrimSpace(csi.ReplaceAllString(rows[i], ""))
+		if plain == "" || rule(rows[i]) {
+			continue
+		}
+		seen++
+		if m := codexTerminals.FindStringSubmatch(plain); m != nil {
+			n, _ = strconv.Atoi(m[1])
+			return n, true
+		}
+	}
+	return 0, true
 }
 
 // CodexMode is the vim mode Codex's composer footer shows: "NORMAL",

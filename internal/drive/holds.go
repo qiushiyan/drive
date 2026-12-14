@@ -218,6 +218,8 @@ func (d *Driver) holder(evs []batch.Event, members []*batch.Member, name, label 
 			// The send never reached it.
 		case !t.Over:
 			hb.kind = holdWorking
+		case jobsUnread(s):
+			hb.kind = holdUnread
 		case len(t.Jobs) > 0:
 			// A turn that ended while a job it started runs, such as a wait on
 			// checks before a merge, resumes when the job ends.

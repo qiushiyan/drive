@@ -6,6 +6,7 @@ package harness
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -111,11 +112,18 @@ func Lookup(name string) Spec {
 // of Codex was built against.
 const CodexRead = "0.177.4"
 
-// codexCommands are Codex's own slash commands that a skill of the same
-// name must not take over when a step is typed to Codex (0.177.4's /
-// menu): /compact above all, which drive sends.
-var codexCommands = []string{"compact", "new", "clear", "init", "model", "status", "diff", "mention", "resume", "fork",
-	"rename", "archive", "delete", "plan", "goal", "ps", "stop", "logout", "quit", "exit"}
+// codexCommands are Codex's own slash commands, as 0.177.4's / menu lists
+// them, which a skill of the same name must not take over when a step is
+// typed to Codex: /compact above all, which drive sends. A skill that shares
+// a name with one is started by typing its $-mention.
+var codexCommands = []string{
+	"agents", "app", "approve", "archive", "btw", "cd", "clear", "compact", "config", "copy",
+	"daemon", "daybreak", "delete", "diff", "exit", "experimental", "export", "fast", "feedback", "fork",
+	"goal", "hooks", "ide", "import", "init", "keymap", "logout", "mcp", "memories", "mention",
+	"model", "new", "permissions", "pets", "plan", "plugins", "presets", "ps", "pwd", "quit",
+	"raw", "rc", "recap", "rename", "resume", "review", "side", "skills", "status", "statusline",
+	"stop", "subagents", "theme", "title", "tui", "usage", "vim", "voice", "warnings", "worktree",
+}
 
 // CodexCommand says whether /name is Codex's own command.
 func CodexCommand(name string) bool { return slices.Contains(codexCommands, name) }
@@ -125,7 +133,7 @@ func CodexCommand(name string) bool { return slices.Contains(codexCommands, name
 // for a record of a program drive does not read, such as the "claude-code"
 // one Rex keeps beside Claude Code's own hook record.
 func Recognize(id, app, effective string) (string, bool) {
-	for _, name := range []string{Claude, Agy, Codex} {
+	for _, name := range slices.Sorted(maps.Keys(specs)) {
 		if a := specs[name].RexApp; id == a || app == a || effective == a {
 			return a, true
 		}
