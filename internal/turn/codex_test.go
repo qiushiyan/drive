@@ -62,7 +62,7 @@ func TestCodexTurnReadsItsPromptAndAnswer(t *testing.T) {
 	f := readCodex(t,
 		map[string]any{"type": "session_meta", "id": "01a274e6-0000-7000-8000-000000000001", "cwd": "/work/app", "source": "vscode", "thread_source": "user", "git": map[string]any{"branch": "fix/clone"}},
 		taskStarted("turn-1"),
-		map[string]any{"type": "turn_context", "turn_id": "turn-1", "cwd": "/work/app"},
+		map[string]any{"type": "turn_context", "turn_id": "turn-1", "cwd": "/work/app/sub"},
 		map[string]any{"type": "response_item", "role": "user", "content": []map[string]any{{"type": "input_text", "text": "# AGENTS.md instructions"}}},
 		userMessage("u-1", "Review the clone path."),
 		agentMessage("msg-1", "I'll read the copy paths first.", "commentary"),
@@ -82,25 +82,39 @@ func TestCodexTurnReadsItsPromptAndAnswer(t *testing.T) {
 	if a, _ := f.TurnAnswer(); a == nil || a.ID != "msg-2" {
 		t.Fatalf("turn answer = %+v", a)
 	}
-	if f.Dir != "/work/app" || len(f.Branches) != 1 || f.Branches[0] != "fix/clone" {
+	if f.Dir != "/work/app/sub" || len(f.Branches) != 1 || f.Branches[0] != "fix/clone" {
 		t.Fatalf("dir %q branches %v", f.Dir, f.Branches)
 	}
 }
 
-// A turn under way has its prompt and no answer yet, though it said
-// something on the way.
+// A turn under way is unanswered, whatever it says on its way: Codex
+// writes the turn's end, and only that answers it.
 func TestCodexTurnUnderWayIsUnanswered(t *testing.T) {
 	f := readCodex(t,
+		taskStarted("turn-0"), userMessage("u-0", "Count."),
 		agentMessage("msg-0", "one", "final_answer"),
 		taskComplete("turn-0", "one"),
 		taskStarted("turn-1"),
 		userMessage("u-1", "Run the loop."),
+		agentMessage("msg-1", "I'll run the loop and confirm when it finishes.", "commentary"),
 	)
 	if f.Answered() {
-		t.Fatal("a turn with no message since its prompt reads answered")
+		t.Fatal("a turn that has only commented reads answered")
 	}
-	if a, _ := f.TurnAnswer(); a != nil {
-		t.Fatalf("the newest turn's answer = %+v, want none", a)
+	if a, _ := f.TurnAnswer(); a == nil || a.ID != "msg-1" {
+		t.Fatalf("its reply so far = %+v, want the commentary", a)
+	}
+	f = readCodex(t,
+		taskStarted("turn-0"), userMessage("u-0", "Count."),
+		agentMessage("msg-0", "one", "final_answer"), taskComplete("turn-0", "one"),
+		taskStarted("turn-1"), userMessage("u-1", "Commit it."),
+		taskComplete("turn-1", ""),
+	)
+	if !f.Answered() {
+		t.Fatal("a turn that completed silently after an earlier reply reads unanswered")
+	}
+	if a, _ := f.TurnAnswer(); a == nil || a.Text != "" {
+		t.Fatalf("the silent turn's answer = %+v, want an empty one of its own, not the earlier reply", a)
 	}
 }
 
@@ -203,30 +217,56 @@ func TestCodexErrorEndsTheTurn(t *testing.T) {
 	}
 }
 
-// Codex draws its placeholder dim over the composer's background colour,
-// whose own parameters hold a 2 that is no dim; typed text is plain over it.
+// Codex draws its composer (0.177.4) one of two ways: rows in a colour of
+// its own, or plain rows between two rules when the terminal tells it no
+// colours (drive's launches, live). Either way the › is bold on the first
+// line, the placeholder dim, a draft's further lines below; a prompt in the
+// scrollback has a › drawn dim, and a dialog marks its option with a › in
+// no box at all.
 func TestCodexInputBox(t *testing.T) {
-	bg := "\x1b[48;2;231;230;223m"
-	box := func(after string) string {
-		return "› Run the loop.\r\n• Working (6s • esc to interrupt)\r\n" +
-			"\x1b[0m\x1b[1m" + bg + "›\x1b[0m" + bg + " \x1b[0m" + after + "\x1b[0m\r\n" +
-			"\x1b[2C\x1b[0m\x1b[38;2;83;119;59mmain\x1b[0m · Context 1% used\r\n" +
-			"\x1b[2C\x1b[0m\x1b[1m←\x1b[0m for agents · ? for shortcuts\x1b[121C\x1b[0m\x1b[38;5;2mINSERT\x1b[0m · f2 to view"
-	}
-	cases := []struct {
-		name, vt string
-		kind     InputKind
-		text     string
-	}{
-		{"placeholder", box("\x1b[2m" + bg + "Ask Codex to do anything"), InputSuggestion, "Ask Codex to do anything"},
-		{"typed", box(bg + "/strategic-review 9531"), InputTyped, "/strategic-review 9531"},
-		{"empty", box(bg + "      "), InputEmpty, ""},
-	}
-	for _, c := range cases {
-		if kind, text := InputBoxFor(c.vt, "›"); kind != c.kind || text != c.text {
-			t.Errorf("%s: %s %q, want %s %q", c.name, kind, text, c.kind, c.text)
+	tint := "\x1b[48;2;231;230;223m"
+	ruled := "\x1b[0m\x1b[38;2;128;128;128m────────────────\x1b[0m\r\n"
+	footer := "\x1b[2C\x1b[0m\x1b[38;2;83;119;59mmain\x1b[0m · Context 1% used\r\n" +
+		"\x1b[2C\x1b[0m\x1b[1m←\x1b[0m for agents · ? for shortcuts\x1b[121C\x1b[0m\x1b[38;5;2mINSERT\x1b[0m · f2 to view"
+	boxIn := func(bg string) func(first string, below ...string) string {
+		frame := ruled
+		history := "\x1b[0m\x1b[1m\x1b[2m› \x1b[0mRun the loop.\x1b[0m\r\n"
+		if bg != "" {
+			frame = "\x1b[0m" + bg + "        \x1b[0m\r\n"
+			history = "\x1b[0m\x1b[1m\x1b[2m\x1b[48;2;236;235;228m› \x1b[0m\x1b[48;2;236;235;228mRun the loop.\x1b[0m\r\n"
+		}
+		return func(first string, below ...string) string {
+			out := history + "• Working (6s • esc to interrupt)\r\n" + frame + "\x1b[0m\x1b[1m" + bg + "›\x1b[0m" + bg + " \x1b[0m" + first + "\x1b[0m\r\n"
+			for _, l := range below {
+				out += "\x1b[0m" + bg + l + "\x1b[0m\r\n"
+			}
+			return out + frame + footer
 		}
 	}
+	for _, bg := range []string{tint, ""} {
+		box := boxIn(bg)
+		cases := []struct {
+			name, vt string
+			kind     InputKind
+			text     string
+		}{
+			{"placeholder", box("\x1b[2m" + bg + "Ask Codex to do anything"), InputSuggestion, "Ask Codex to do anything"},
+			{"typed", box(bg + "/strategic-review 9531"), InputTyped, "/strategic-review 9531"},
+			{"empty", box(bg + "      "), InputEmpty, ""},
+			// probe 03-typed: a draft whose first line is empty (review r1, F4).
+			{"a draft below an empty first line", box(bg+"      ", "   world      "), InputTyped, "world"},
+			{"a draft of two lines", box(bg+"first", "   second"), InputTyped, "first\nsecond"},
+		}
+		for _, c := range cases {
+			if kind, text := InputBoxFor(c.vt, "›"); kind != c.kind || text != c.text {
+				t.Errorf("%s (tinted %v): %s %q, want %s %q", c.name, bg != "", kind, text, c.kind, c.text)
+			}
+		}
+	}
+	if kind, _ := InputBoxFor("Do you trust the files in this folder?\r\n› 1. Yes, continue\r\n  2. No, quit\r\n", "›"); kind != InputUnknown {
+		t.Errorf("a dialog reads as %s", kind)
+	}
+	box := boxIn(tint)
 	if got := CodexMode(box("")); got != "INSERT" {
 		t.Errorf("mode = %q, want INSERT", got)
 	}

@@ -280,12 +280,15 @@ A step is one of:
                           typing would garble (over 500 bytes, a newline or control
                           character, a leading ! or #) goes as a file instead
   --file PATH             typed as @<copy>, which attaches it, drive keeping the copy;
-                          queued mid-turn, a line asks the session to read the copy
+                          queued mid-turn, or to Codex, which attaches no mention, a
+                          line asks the session to read the copy
   --snippet KEY 'TEXT'    the owner's snippet for the session's directory, with the
                           step's words, TEXT, where the owner would type after it
 A file or a snippet whose first line starts a skill the session has is typed
 as that line with the rest attached, so its prompt opens with the skill; one
-that runs only when typed is never queued.
+that runs only when typed is never queued. To Codex, a line opening with a
+skill (/name) is typed as Codex starts one, $name; its own commands, such as
+/compact, stay as they are.
 Text that starts with a dash goes after --, which ends the flags.`}}
 
 type SendCmd struct {

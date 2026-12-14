@@ -611,3 +611,27 @@ func TestContractSessionDriver(t *testing.T) {
 	t1.Done("Two it is.")
 	c.run("session-log", "log")
 }
+
+// A Codex session as a driver reads it: opened through cx, its read and
+// status, as text and as JSON, naming codex; and an unknown CLI is an
+// argument error that opens nothing (review r1, F20).
+func TestContractCodex(t *testing.T) {
+	c := newContract(t)
+	work := filepath.Join(c.w.Root, "work")
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var opened []*testkit.Claude
+	c.w.OnOpen = func(cl *testkit.Claude) { opened = append(opened, cl) }
+	cli(c.app, "batch", "new", "b9", "--tz", "Europe/London")
+
+	c.run("codex-open-unknown-cli", "open", "review", "--cli", "codexx", "--dir", work, "Review it.")
+	if len(opened) != 0 {
+		t.Fatalf("an unknown CLI opens nothing: %d opened", len(opened))
+	}
+	c.run("codex-open", "open", "review", "--cli", "codex", "--dir", work, "--goal", "Review the clone path.", "Review the clone path.")
+	c.run("codex-read", "read", "review")
+	c.run("codex-read-json", "read", "review", "--json")
+	c.run("codex-status", "status", "--quick")
+	c.run("codex-status-json", "status", "--quick", "--json")
+}

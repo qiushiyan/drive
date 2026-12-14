@@ -65,6 +65,16 @@ func (d *Driver) Read(ref string, mode ReadMode, n int) (*Reading, error) {
 		return d.readEnded(b, m, nil, mode, n)
 	}
 	o, err := d.observe(b, members, ref)
+	var unknown *session.CodexUnknown
+	if err != nil && mode == ReadScreen && errors.As(err, &unknown) {
+		// Its screen needs no conversation: it is how the driver tells.
+		if label, block, terr := d.target(members, ref); terr == nil {
+			if screen, cerr := d.Term.Capture(block, false); cerr == nil {
+				return &Reading{Label: label, Harness: harness.Codex, State: Unread, Body: lastLines(strings.TrimRight(screen, "\r\n "), 40), now: d.now(), zone: b.Zone(),
+					Next: fmt.Sprintf("decide from its screen, the one thing drive can read of it, as %v; to drive it, ask the owner which conversation it is", unknown)}, nil
+			}
+		}
+	}
 	if err != nil {
 		if m != nil && gone(err) {
 			return d.readEnded(b, m, err, mode, n)
@@ -79,7 +89,7 @@ func (d *Driver) Read(ref string, mode ReadMode, n int) (*Reading, error) {
 			r.Held = ownerHas(m, o.zone())
 		}
 	}
-	r.Jobs = d.Host.Shells(o.Session.Status.PID)
+	r.Jobs = d.jobs(o.Session)
 	if o.Member == nil {
 		if e, err := d.drivenElsewhere(b, o.Session.Block, o.Session.ID); err == nil && e != nil {
 			r.DrivenBy = e.String()
@@ -131,7 +141,7 @@ func (d *Driver) readEnded(b *batch.Batch, m *batch.Member, goneBy error, mode R
 		return nil, &Refused{Reason: fmt.Sprintf("%s is %s: it has no screen and no prompt waiting", m.Label, state),
 			Next: "read its transcript as it ended: " + d.run("read", m.Label)}
 	}
-	f, err := turn.ReadFile(path)
+	f, err := session.ReadTranscript(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s's transcript: %w", m.Label, err)
 	}
@@ -269,7 +279,7 @@ type Status struct {
 	Dir    string // the batch's directory
 	Zone   *time.Location
 	Rows   []Row
-	Others []Row // Claude sessions in Rex outside the batch
+	Others []Row // coding-agent sessions in Rex outside the batch
 	Closed int   // sessions of the batch closed since
 	Holds  []string
 	Asks   []*batch.Ask
@@ -669,7 +679,7 @@ func (d *Driver) rowAt(b *batch.Batch, members []*batch.Member, label, block str
 	r.Dir = o.Session.Dir
 	r.For = d.now().Sub(r.Since)
 	r.Input, r.Typed, r.View = o.Input, o.Typed, o.View
-	r.Jobs = d.Host.Shells(o.Session.Status.PID)
+	r.Jobs = d.jobs(o.Session)
 	stable := r.Since
 	if m := o.Member; m != nil && m.Wake.Armed().After(stable) {
 		stable = m.Wake.Armed()

@@ -551,10 +551,18 @@ func (d *Driver) observe(b *batch.Batch, members []*batch.Member, ref string) (*
 func (d *Driver) observeBlock(b *batch.Batch, members []*batch.Member, label, block string) (*Observation, error) {
 	o := &Observation{in: b}
 	o.Label, o.Member = label, batch.Find(members, label)
-	s, err := session.Locate(d.Term, d.Host, block)
+	known := ""
+	if m := o.Member; m != nil && m.Block == block && !m.Closed {
+		known = m.SID
+	}
+	s, err := session.Locate(d.Term, d.Host, block, known)
+	var unknown *session.CodexUnknown
 	switch {
 	case errors.Is(err, rex.ErrNoServer):
 		return nil, serverDown(d.again())
+	case errors.As(err, &unknown):
+		return nil, &Refused{Reason: fmt.Sprintf("%s (block %s) runs Codex, and %v", o.Label, rex.Short(block), err),
+			Next: "look at its screen, which says what it works on: " + d.run("read", o.Label, "--screen") + "; if it is a session you should drive, ask the owner which it is", cause: err}
 	case errors.Is(err, session.ErrNoSession):
 		return nil, &Refused{Reason: fmt.Sprintf("%s (block %s) runs no %s session", o.Label, rex.Short(block), harness.Known),
 			Next: "it may have exited; " + d.run("status") + " lists the sessions that are running", cause: err}
@@ -600,7 +608,7 @@ func (d *Driver) findBlock(ref string) (string, error) {
 		return hits[0], nil
 	case 0:
 		return "", &Refused{Reason: fmt.Sprintf("no session or block named %q", ref),
-			Next: d.run("status") + " lists the batch's sessions by label and the other Claude sessions by block"}
+			Next: d.run("status") + " lists the batch's sessions by label and the other coding-agent sessions by block"}
 	default:
 		return "", &Refused{Reason: fmt.Sprintf("%q names %d blocks", ref, len(hits)), Next: "give more of the block id"}
 	}

@@ -1,0 +1,9 @@
+$ drive read review
+exit 0
+--- stdout
+ok
+
+review is done on codex (session 01a16645-9a80-7000-8000-000000000001); its input box shows only a dimmed suggestion
+goal: Review the clone path.
+view: review@8402c202
+--- stderr

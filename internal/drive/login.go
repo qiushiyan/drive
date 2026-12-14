@@ -30,7 +30,7 @@ func gone(err error) bool {
 // checkout. A directory since removed leaves the one it opened in.
 func (d *Driver) workedIn(m *batch.Member, f *turn.Frontier) string {
 	if f == nil {
-		read, err := turn.ReadFile(d.Host.Transcript(m.SID))
+		read, err := session.ReadTranscript(d.Host.Transcript(m.SID))
 		if err != nil {
 			return m.Dir
 		}
@@ -258,6 +258,10 @@ func lastStep(b *batch.Batch, label string) Step {
 // another account: close it on its view as it stands now, and resume it
 // there with step, as drive open takes it, on the open.
 func (d *Driver) relaunch(o *Observation, step Step) string {
+	if !o.Session.Spec().SupportsAccounts {
+		// drive relaunches only Claude Code on another account.
+		return fmt.Sprintf("tell the owner, who logs %s in again (%s), and park the session until they have", o.Label, o.Session.Spec().Title)
+	}
 	others := d.otherAccounts(o.in, o.Session.Account)
 	if len(others) == 0 {
 		return "every other account's login was rejected in this batch too: tell the owner, and park the session until they log in again"
@@ -291,7 +295,7 @@ func (d *Driver) relaunchOn(o *Observation, step Step, account, first string) st
 	if step.empty() {
 		what = "relaunch it on another account, then send it the step it was to take on the view the open prints"
 	}
-	if jobs := d.Host.Shells(o.Session.Status.PID); len(jobs) > 0 {
+	if jobs := d.jobs(o.Session); len(jobs) > 0 {
 		return fmt.Sprintf("%s once its background job (%s) ends, as close refuses until then: %s", what, clip(jobs[0].Command, 120), cmd)
 	}
 	return what + ": " + cmd
@@ -310,7 +314,7 @@ func (d *Driver) limitNext(o *Observation, step Step) string {
 	}
 	head := fmt.Sprintf("account %s takes no step %s", o.Session.Account, until)
 	view, stop := viewNow(o), ""
-	if s, err := session.Locate(d.Term, d.Host, o.Session.Block); err == nil && turnState(s, o.Frontier).onPrompt() {
+	if s, err := session.Locate(d.Term, d.Host, o.Session.Block, o.Session.ID); err == nil && turnState(s, o.Frontier).onPrompt() {
 		stop = d.run("respond", view, "approve") + " && "
 	}
 	others := d.otherAccounts(o.in, o.Session.Account)

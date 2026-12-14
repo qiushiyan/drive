@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,32 +13,57 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/qiushiyan/drive/internal/turn"
 )
 
 // CodexHost is an optional Host capability for locating the Codex thread a
 // TUI process shows, and the Codex home (CODEX_HOME) it runs under.
 type CodexHost interface {
-	CodexThread(pid int) (id, home string)
+	// CodexThread is the thread the TUI with pid shows: known, the thread
+	// drive bound it to, while it is one this TUI can show; else the one
+	// its command line resumes, or the one inferred for it. prompted says
+	// the TUI has taken a prompt, without which it has no rollout and so
+	// no thread to find. An error is a TUI whose thread cannot be told.
+	CodexThread(pid int, known string, prompted bool) (id, home string, err error)
+	// CodexThreadOf is the thread the TUI with pid could show whose first
+	// prompt is text, when exactly one is: what drive typed as a session's
+	// first prompt binds it.
+	CodexThreadOf(pid int, text string) string
+}
+
+// CodexUnknown is a Codex TUI whose thread cannot be told, and why.
+type CodexUnknown struct{ Why string }
+
+func (e *CodexUnknown) Error() string {
+	return "which Codex conversation it shows cannot be told: " + e.Why
 }
 
 // Codex's TUI is a client of a shared app-server daemon, which runs each
 // thread and writes its rollout, so no file of the TUI's names its thread
-// and Codex's hooks run in the daemon, not the pane. A thread is the TUI's
-// by what both record: a fresh TUI starts its thread within a second or two
-// of starting, in the directory it runs in, and a resumed one names its
-// thread on its command line. The rollout itself appears only once the
-// thread's first prompt lands.
+// and Codex's hooks run in the daemon, not the pane. drive knows a TUI's
+// thread exactly in two ways: a resumed TUI names it on its command line,
+// and a session drive opened is bound to the thread whose first prompt is
+// the line drive typed into it (CodexThreadOf), which the batch records.
+// Only a TUI drive did not start, or not yet prompted, is inferred: its
+// thread was created in its directory from its start on, and the thread id
+// (a UUIDv7) says when. The rollout appears only once the thread's first
+// prompt lands.
 
-// codexWindow is how long after a TUI starts its thread may be created:
-// about a second with the daemon running, longer while one starts.
+// codexWindow is how long after a TUI starts its thread may be created: the
+// cx launcher and Codex's start take about a second with the daemon
+// running, longer while one starts.
 const codexWindow = 10 * time.Second
 
 // CodexTUI is one running Codex TUI as its process shows it.
 type CodexTUI struct {
 	PID     int
-	Started time.Time
+	Started time.Time // to the second, as ps gives it
 	Cwd     string
 	Resumes string // the thread its command line resumes, "" for a fresh one
+	// Unnamed says it resumes a thread its command line does not name: the
+	// picker, --last, or a session name.
+	Unnamed bool
 }
 
 // CodexRollout is one Codex thread's rollout, by its first row. Every
@@ -49,46 +75,55 @@ type CodexRollout struct {
 	Path    string
 }
 
-// ClaimCodexThreads gives each TUI the thread it shows. A resumed TUI has
-// the thread it names. A fresh one, newest first, takes the earliest thread
-// no newer TUI took that was created in its directory from its start on,
-// whichever account either runs on: a thread is never older than its TUI, so a newer TUI's thread
-// is never an older one's, and an older TUI whose first prompt has not
-// landed yet, which has no rollout, takes nobody's. Two started in one
-// second, which ps cannot tell apart, take theirs in process order.
-func ClaimCodexThreads(tuis []CodexTUI, rollouts []CodexRollout) map[int]string {
-	out := map[int]string{}
+// ClaimCodexThreads infers which thread each fresh TUI shows, from when the
+// threads in their directory were created: a TUI's thread is created after
+// it started (ps rounds the start down to the second) and within
+// codexWindow of it. A thread only one TUI could have created is that
+// TUI's, and once it is, it can be no other's; a TUI whose earliest thread
+// another could have created as well is ambiguous, since timing cannot tell
+// which of two TUIs started close together created which. A TUI resumed
+// by name shows the thread it names, which no fresh one takes. Every TUI
+// given should have taken a prompt, as one that has not has no rollout.
+func ClaimCodexThreads(tuis []CodexTUI, rollouts []CodexRollout) (claims map[int]string, ambiguous map[int]bool) {
+	claims, ambiguous = map[int]string{}, map[int]bool{}
 	taken := map[string]bool{}
+	var pending []CodexTUI
 	for _, t := range tuis {
 		if t.Resumes != "" {
-			out[t.PID], taken[t.Resumes] = t.Resumes, true
+			claims[t.PID], taken[t.Resumes] = t.Resumes, true
+		} else if !t.Unnamed {
+			pending = append(pending, t)
 		}
 	}
-	order := slices.Clone(tuis)
-	slices.SortFunc(order, func(a, b CodexTUI) int {
-		if c := b.Started.Compare(a.Started); c != 0 {
-			return c // newest first
-		}
-		return a.PID - b.PID
-	})
 	byAge := slices.Clone(rollouts)
 	slices.SortFunc(byAge, func(a, b CodexRollout) int { return a.Created.Compare(b.Created) })
-	for _, t := range order {
-		if t.Resumes != "" {
-			continue
-		}
-		// ps gives the start to the second, so the thread may be up to a
-		// second older than the start it reads.
-		from, until := t.Started.Add(-time.Second), t.Started.Add(codexWindow)
-		for _, r := range byAge {
-			if taken[r.ID] || r.Created.Before(from) || r.Created.After(until) || !sameDir(r.Cwd, t.Cwd) {
+	could := func(t CodexTUI, r CodexRollout) bool {
+		return !taken[r.ID] && !r.Created.Before(t.Started) && !r.Created.After(t.Started.Add(codexWindow)) && sameDir(r.Cwd, t.Cwd)
+	}
+	for progress := true; progress; {
+		progress = false
+		for i := 0; i < len(pending); i++ {
+			t := pending[i]
+			j := slices.IndexFunc(byAge, func(r CodexRollout) bool { return could(t, r) })
+			if j < 0 {
 				continue
 			}
-			out[t.PID], taken[r.ID] = r.ID, true
-			break
+			r := byAge[j]
+			if slices.ContainsFunc(pending, func(u CodexTUI) bool { return u.PID != t.PID && could(u, r) }) {
+				continue
+			}
+			claims[t.PID], taken[r.ID] = r.ID, true
+			pending = slices.Delete(pending, i, i+1)
+			progress = true
+			i--
 		}
 	}
-	return out
+	for _, t := range pending {
+		if slices.ContainsFunc(byAge, func(r CodexRollout) bool { return could(t, r) }) {
+			ambiguous[t.PID] = true
+		}
+	}
+	return claims, ambiguous
 }
 
 func sameDir(a, b string) bool {
@@ -146,6 +181,37 @@ func CodexRolloutPath(home, id string) string {
 
 var rolloutPaths sync.Map // home and thread id → rollout path, which never moves
 
+// CodexHistory is the files a Codex thread's history is read from: its
+// rollout, then each continuation a rewind wrote beside it
+// (rollout-<time>-<thread>_<continuation>.jsonl, in the sessions folder of
+// the day it was written), oldest first.
+func CodexHistory(rollout string) []string {
+	base := strings.TrimSuffix(filepath.Base(rollout), ".jsonl")
+	if len(base) < 36 || strings.Contains(base[len(base)-36:], "_") {
+		return []string{rollout}
+	}
+	sessions := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(rollout))))
+	more, _ := filepath.Glob(filepath.Join(sessions, "*", "*", "*", "rollout-*-"+base[len(base)-36:]+"_*.jsonl"))
+	slices.SortFunc(more, func(a, b string) int {
+		at, _ := CodexCreated(continuation(a))
+		bt, _ := CodexCreated(continuation(b))
+		return at.Compare(bt)
+	})
+	return append([]string{rollout}, more...)
+}
+
+// continuation is the id a continuation's file name ends with.
+func continuation(path string) string {
+	_, id, _ := strings.Cut(strings.TrimSuffix(filepath.Base(path), ".jsonl"), "_")
+	return id
+}
+
+// IsCodexRollout says whether path names a Codex rollout.
+func IsCodexRollout(path string) bool {
+	return strings.HasPrefix(filepath.Base(path), "rollout-") && strings.HasSuffix(path, ".jsonl") &&
+		filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(path))))) == "sessions"
+}
+
 // codexRollouts are the user threads home's rollouts record as created
 // between from and until, by their first row: a sub-agent's thread and a
 // codex exec run are no TUI's.
@@ -160,11 +226,10 @@ func codexRollouts(home string, from, until time.Time) []CodexRollout {
 		seen[dir] = true
 		names, _ := filepath.Glob(filepath.Join(dir, "rollout-*.jsonl"))
 		for _, p := range names {
-			base := strings.TrimSuffix(filepath.Base(p), ".jsonl")
-			if len(base) < 36 {
-				continue
+			id, ok := rolloutThread(p)
+			if !ok {
+				continue // a continuation: its thread's own rollout stands for it
 			}
-			id := base[len(base)-36:]
 			created, ok := CodexCreated(id)
 			if !ok || created.Before(from) || created.After(until) {
 				continue
@@ -214,59 +279,161 @@ func codexMeta(path string) (codexSessionMeta, bool) {
 
 var metas sync.Map // rollout path → its session_meta
 
+// rolloutThread is the thread a rollout's file name names,
+// rollout-<YYYY-MM-DDTHH-MM-SS>-<thread>.jsonl; false for a continuation,
+// which names its thread and its own id.
+func rolloutThread(path string) (string, bool) {
+	rest, ok := strings.CutPrefix(strings.TrimSuffix(filepath.Base(path), ".jsonl"), "rollout-")
+	if !ok || len(rest) != len("2006-01-02T15-04-05-")+36 {
+		return "", false
+	}
+	id := rest[len("2006-01-02T15-04-05-"):]
+	return id, isUUID(id)
+}
+
 // codexFound holds the thread each TUI process was found to show, by pid,
 // for as long as that pid is the process that started then: a TUI shows
 // one thread for its life, unless its owner types /new.
 var codexFound sync.Map
 
-type codexClaim struct{ started, id, home string }
+type codexClaim struct{ started, id string }
 
-// CodexThread implements CodexHost: the thread the TUI with this pid shows,
-// "" until its first prompt writes the rollout, and the home it runs under.
-func (m Machine) CodexThread(pid int) (id, home string) {
-	started := m.Started(pid)
-	if v, ok := codexFound.Load(pid); ok && v.(codexClaim).started == started {
-		return v.(codexClaim).id, v.(codexClaim).home
+// CodexThread implements CodexHost.
+func (m Machine) CodexThread(pid int, known string, prompted bool) (id, home string, err error) {
+	home = m.codexHome(pid)
+	me, ok := m.codexTUI(pid)
+	if !ok {
+		return "", home, nil
+	}
+	started := me.Started.Format(lstart)
+	if v, ok := codexFound.Load(pid); ok && v.(codexClaim).started == started && (known == "" || known == v.(codexClaim).id) {
+		return v.(codexClaim).id, home, nil
 	}
 	defer func() {
-		if id != "" && started != "" {
-			codexFound.Store(pid, codexClaim{started: started, id: id, home: home})
+		if id != "" && err == nil {
+			codexFound.Store(pid, codexClaim{started: started, id: id})
 		}
 	}()
-	home = m.codexHome(pid)
-	tuis := m.codexTUIs()
-	i := slices.IndexFunc(tuis, func(t CodexTUI) bool { return t.PID == pid })
-	if i < 0 {
-		return "", home
+	switch {
+	case me.Resumes != "":
+		return me.Resumes, home, nil
+	case me.Unnamed:
+		return "", home, &CodexUnknown{Why: "it resumed a conversation its command line does not name (the picker, --last or a session name)"}
 	}
-	me := tuis[i]
-	if me.Resumes != "" {
-		return me.Resumes, home
-	}
-	// Only TUIs that could take the same threads matter: those started
-	// near it in its directory, on any account.
 	me.Cwd = m.Cwd(pid)
-	var group []CodexTUI
-	for _, t := range tuis {
-		if t.Started.Sub(me.Started).Abs() > codexWindow+time.Second {
+	if known != "" && m.couldShow(home, me, known) {
+		return known, home, nil
+	}
+	if !prompted {
+		return "", home, nil // no prompt, so no rollout: nothing to find yet
+	}
+	// Only TUIs that could have created the same threads matter: those
+	// started near it in its directory, on any account.
+	group := []CodexTUI{me}
+	for _, t := range m.codexTUIs() {
+		if t.PID == me.PID || t.Started.Sub(me.Started).Abs() > codexWindow {
 			continue
 		}
-		if t.PID != me.PID {
-			if t.Cwd = m.Cwd(t.PID); !sameDir(t.Cwd, me.Cwd) {
-				continue
-			}
-		} else {
-			t = me
+		if t.Cwd = m.Cwd(t.PID); sameDir(t.Cwd, me.Cwd) {
+			group = append(group, t)
 		}
-		group = append(group, t)
 	}
 	slices.SortFunc(group, func(a, b CodexTUI) int { return a.Started.Compare(b.Started) })
-	from, until := group[0].Started.Add(-time.Second), group[len(group)-1].Started.Add(codexWindow)
-	return ClaimCodexThreads(group, codexRollouts(home, from, until))[pid], home
+	claims, ambiguous := ClaimCodexThreads(group, codexRollouts(home, group[0].Started, group[len(group)-1].Started.Add(codexWindow)))
+	if ambiguous[pid] {
+		var near []string
+		for _, t := range group {
+			if t.PID != pid {
+				near = append(near, strconv.Itoa(t.PID))
+			}
+		}
+		return "", home, &CodexUnknown{Why: fmt.Sprintf("another Codex TUI (process %s) started within %s of it in %s, and when the threads there were created does not tell which is whose",
+			strings.Join(near, ", "), codexWindow, me.Cwd)}
+	}
+	return claims[pid], home, nil
 }
 
-// codexTUIs are the Codex TUIs running on this machine: codex processes at a
-// terminal that are no exec run, by their process alone.
+// couldShow says whether TUI me can show thread id: a thread of its
+// directory created after it started.
+func (m Machine) couldShow(home string, me CodexTUI, id string) bool {
+	created, ok := CodexCreated(id)
+	if !ok || created.Before(me.Started) {
+		return false
+	}
+	p := CodexRolloutPath(home, id)
+	if p == "" {
+		return false
+	}
+	meta, ok := codexMeta(p)
+	return ok && sameDir(meta.Cwd, me.Cwd)
+}
+
+// CodexThreadOf implements CodexHost.
+func (m Machine) CodexThreadOf(pid int, text string) string {
+	me, ok := m.codexTUI(pid)
+	if !ok || me.Resumes != "" || me.Unnamed {
+		return ""
+	}
+	me.Cwd = m.Cwd(pid)
+	var found []string
+	for _, r := range codexRollouts(m.codexHome(pid), me.Started, time.Now().Add(time.Minute)) {
+		if sameDir(r.Cwd, me.Cwd) && firstPrompt(r.Path) == strings.TrimSpace(text) {
+			found = append(found, r.ID)
+		}
+	}
+	if len(found) != 1 {
+		return ""
+	}
+	return found[0]
+}
+
+// firstPrompt is the text of a rollout's first prompt, as the reader reads
+// it, "" before one lands.
+func firstPrompt(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		if !strings.Contains(string(line), `"UserMessage"`) {
+			continue
+		}
+		var row struct {
+			Payload struct {
+				Type string `json:"type"`
+				Item struct {
+					Type    string          `json:"type"`
+					Content json.RawMessage `json:"content"`
+				} `json:"item"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal(line, &row) == nil && row.Payload.Type == "item_completed" && row.Payload.Item.Type == "UserMessage" {
+			return strings.TrimSpace(turn.CodexText(row.Payload.Item.Content))
+		}
+	}
+	return ""
+}
+
+// codexTUI is the Codex TUI with pid, as its process shows it.
+func (m Machine) codexTUI(pid int) (CodexTUI, bool) {
+	cmd := exec.Command("ps", "-ww", "-o", "pid=,tty=,lstart=,command=", "-p", strconv.Itoa(pid))
+	cmd.Env = append(os.Environ(), "TZ=UTC", "LC_ALL=C")
+	out, err := cmd.Output()
+	if err != nil {
+		return CodexTUI{}, false
+	}
+	tuis := ParseCodexTUIs(string(out), false)
+	if len(tuis) != 1 {
+		return CodexTUI{}, false
+	}
+	return tuis[0], true
+}
+
+// codexTUIs are the Codex TUIs running on this machine.
 func (m Machine) codexTUIs() []CodexTUI {
 	cmd := exec.Command("ps", "-axww", "-o", "pid=,tty=,lstart=,command=")
 	cmd.Env = append(os.Environ(), "TZ=UTC", "LC_ALL=C")
@@ -274,15 +441,22 @@ func (m Machine) codexTUIs() []CodexTUI {
 	if err != nil {
 		return nil
 	}
+	return ParseCodexTUIs(string(out), true)
+}
+
+// ParseCodexTUIs reads the Codex TUIs from ps's "pid tty lstart command"
+// lines, its lstart in UTC: codex processes that are no exec run, the
+// daemon or another of its subcommands, and when atTTY, run at a terminal.
+func ParseCodexTUIs(out string, atTTY bool) []CodexTUI {
 	var tuis []CodexTUI
-	for line := range strings.SplitSeq(string(out), "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		f := strings.Fields(line)
 		// pid tty Thu Oct 22 10:52:29 2026 command…
-		if len(f) < 8 || f[1] == "??" || filepath.Base(f[7]) != "codex" {
+		if len(f) < 8 || atTTY && f[1] == "??" || filepath.Base(f[7]) != "codex" {
 			continue
 		}
 		args := f[8:]
-		if len(args) > 0 && (args[0] == "exec" || args[0] == "e" || args[0] == "app-server") {
+		if len(args) > 0 && slices.Contains([]string{"exec", "e", "app-server", "mcp", "mcp-server", "login", "logout", "apply", "sandbox", "debug", "completion", "cloud", "queue", "archive", "delete", "unarchive", "migrate-rollouts", "features"}, args[0]) {
 			continue
 		}
 		pid, err := strconv.Atoi(f[0])
@@ -294,8 +468,14 @@ func (m Machine) codexTUIs() []CodexTUI {
 			continue
 		}
 		t := CodexTUI{PID: pid, Started: started}
-		if len(args) >= 2 && args[0] == "resume" && isUUID(args[1]) {
-			t.Resumes = args[1]
+		if len(args) > 0 && args[0] == "resume" {
+			// codex resume [OPTIONS] [SESSION_ID] [PROMPT]: a UUID among
+			// its words names the thread; the picker, --last and a session
+			// name name none drive can read.
+			t.Unnamed = true
+			if i := slices.IndexFunc(args[1:], isUUID); i >= 0 {
+				t.Resumes, t.Unnamed = args[1+i], false
+			}
 		}
 		tuis = append(tuis, t)
 	}
@@ -315,12 +495,17 @@ func isUUID(s string) bool {
 func (m Machine) codexHome(pid int) string {
 	cmd := exec.Command("ps", "eww", "-o", "command=", "-p", strconv.Itoa(pid))
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
-	if out, err := cmd.Output(); err == nil {
-		for f := range strings.FieldsSeq(string(out)) {
-			if home, ok := strings.CutPrefix(f, "CODEX_HOME="); ok && home != "" {
-				return home
-			}
+	out, _ := cmd.Output()
+	return CodexHomeOf(string(out), filepath.Join(m.Home, ".codex"))
+}
+
+// CodexHomeOf is the CODEX_HOME a process's command and environment, as ps
+// eww prints them, set; def when it sets none.
+func CodexHomeOf(psLine, def string) string {
+	for f := range strings.FieldsSeq(psLine) {
+		if home, ok := strings.CutPrefix(f, "CODEX_HOME="); ok && home != "" {
+			return home
 		}
 	}
-	return filepath.Join(m.Home, ".codex")
+	return def
 }

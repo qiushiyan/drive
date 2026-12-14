@@ -1,0 +1,6 @@
+$ drive open review --cli codex --dir $ROOT/work --goal Review the clone path. Review the clone path.
+exit 0
+--- stdout
+opened review in block a00001 on codex (session 01a16645-9a80-7000-8000-000000000001)
+arrived review: Review the clone path.
+--- stderr

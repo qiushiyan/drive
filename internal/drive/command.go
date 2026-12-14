@@ -113,5 +113,9 @@ func (d *Driver) openCommand(label string, opt OpenOptions, step Step) string {
 // the session knows its jobs and can end them, where a driver's shell would
 // be reaching into a session it only reads and sends to.
 func (d *Driver) stopJob(view string, job session.Shell) string {
+	if job.Command == codexJob {
+		// Codex's /stop runs locally and leaves no prompt to confirm by.
+		return d.run("send", view, text("Stop the background terminal you left running: it should have ended."))
+	}
 	return d.run("send", view, text(fmt.Sprintf("Stop your background job (%s): it should have ended.", clip(job.Command, 120))))
 }

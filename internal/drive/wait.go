@@ -156,7 +156,7 @@ func (d *Driver) wait(ref string, planFor func(o *Observation, t Turn, stable ti
 func (d *Driver) endingOf(o *Observation, t Turn) *Ending {
 	e := &Ending{Label: o.Label, Block: o.Session.Block, State: t.State, Msg: o.Session.Status.Msg, Error: o.Frontier.Error,
 		Shells: t.Shells, Orphans: t.Orphans, Capped: t.Shells > 0, Pending: o.Frontier.Pending, View: o.View,
-		Account: o.Session.Account, Jobs: d.Host.Shells(o.Session.Status.PID), now: d.now(), zone: o.zone()}
+		Account: o.Session.Account, Jobs: d.jobs(o.Session), now: d.now(), zone: o.zone()}
 	if a, local := o.Frontier.Answer(); a != nil {
 		e.Reply, e.Local = answerText(o.Frontier, a, local), local
 		own, _ := o.Frontier.TurnAnswer()
@@ -214,7 +214,7 @@ func (d *Driver) endNext(o *Observation, state State, jobs []session.Shell) stri
 	case o.Frontier.Error != nil && o.Frontier.Error.Limit:
 		return d.limitNext(o, lastStep(o.in, o.Label))
 	case state.onPrompt():
-		return d.answerNext(o.Label, o.View.String(), state)
+		return d.answerNext(o, o.View.String(), state)
 	case state == Errored && o.Frontier.Error != nil && o.Frontier.Error.Kind == "rate_limit":
 		back := "read it again after the reset to see it under way"
 		if webhook, _ := d.wakes(o); webhook {

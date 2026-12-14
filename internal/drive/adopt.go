@@ -81,13 +81,27 @@ func (d *Driver) Adopt(ref string, opt AdoptOptions) (out *Adopted, err error) {
 			out.Watched = watched
 		}
 	}()
-	s, err := session.Locate(d.Term, d.Host, block)
-	if err == nil && s.ID == "" {
+	known := ""
+	if m := batch.Find(members, ref); m != nil && m.Block == block {
+		known = m.SID
+	}
+	s, err := session.Locate(d.Term, d.Host, block, known)
+	var unknown *session.CodexUnknown
+	switch {
+	case err == nil && s.ID == "" && s.Spec().PromptBeforeID:
+		// A session is its conversation, and this one has none until its
+		// first prompt lands.
+		return nil, &Refused{Reason: fmt.Sprintf("block %s runs %s, which has taken no prompt yet, so it has no conversation to join", rex.Short(block), s.Spec().Title),
+			Next: "once its owner has sent it its first prompt, adopt it: " + again}
+	case err == nil && s.ID == "":
 		err = session.ErrNoSession // it has not registered, so nothing says whose conversation it is
 	}
 	switch {
 	case errors.Is(err, rex.ErrNoServer):
 		return nil, serverDown(d.again())
+	case errors.As(err, &unknown):
+		return nil, &Refused{Reason: fmt.Sprintf("block %s runs Codex, and %v", rex.Short(block), err),
+			Next: "ask the owner which conversation it is; its screen says what it works on: " + d.run("read", rex.Short(block), "--screen")}
 	case gone(err):
 		r := &Refused{Reason: fmt.Sprintf("block %s runs no %s session to adopt", rex.Short(block), harness.Known), Next: d.run("status") + " lists the sessions that run"}
 		if m := batch.Find(members, ref); m != nil && !m.Closed {
@@ -205,7 +219,7 @@ func (d *Driver) adoptable(b *batch.Batch, members []*batch.Member, m *batch.Mem
 			}
 			return r
 		}
-		if was, err := session.Locate(d.Term, d.Host, m.Block); m.Block != s.Block && err == nil && was.ID == s.ID {
+		if was, err := session.Locate(d.Term, d.Host, m.Block, m.SID); m.Block != s.Block && err == nil && was.ID == s.ID {
 			return &Refused{Reason: fmt.Sprintf("%s's conversation runs in two blocks, %s and %s, each writing over the other's turns", m.Label, rex.Short(m.Block), short),
 				Next: "tell the owner, who opened the second; once one is closed, " + again}
 		}

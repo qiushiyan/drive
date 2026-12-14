@@ -440,7 +440,7 @@ func (d *Driver) claim(b *batch.Batch, e *Ending, p *pace) bool {
 // read it, then what its ending decides.
 func (d *Driver) readFirst(o *Observation, state State) string {
 	next := d.run("read", o.Label)
-	if n := d.nextFor(o, state, d.Host.Shells(o.Session.Status.PID)); n != "" {
+	if n := d.nextFor(o, state, d.jobs(o.Session)); n != "" {
 		return "read its reply first (" + next + "); then " + n
 	}
 	return "read its reply first (" + next + ")"
@@ -471,7 +471,7 @@ func (d *Driver) carried(b *batch.Batch, evs []batch.Event, e *Ending) []Carried
 		case !t.State.onPrompt() && t.Shells+t.Orphans > 0 && replyReads(o) != turn.ReadsAsking:
 			continue
 		}
-		jobs := d.Host.Shells(o.Session.Status.PID)
+		jobs := d.jobs(o.Session)
 		next := d.readFirst(o, t.State) // the post carries no reply of its
 		if asks := openAsksOn(b, m.Label); asks != "" {
 			next = asks + "; " + next

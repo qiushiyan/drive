@@ -1,0 +1,7 @@
+$ drive open review --cli codexx --dir $ROOT/work Review it.
+exit 2
+--- stdout
+--- stderr
+drive: error: open: unknown --cli "codexx" (use claude, neon or codex)
+Usage: drive open <label> [<line> ...] [flags]
+Run "drive open --help" for details.

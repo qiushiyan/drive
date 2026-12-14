@@ -26,12 +26,20 @@ func Command(line string) string {
 	return ""
 }
 
-// TypedOnly says whether a session working in dir under config would find
-// the skill name with model invocation turned off. A skill it cannot find
-// is not typed-only: it may be a built-in command or a plugin's.
-func TypedOnly(home, config, dir, name string) bool {
+// Where is where a session looks for its skills: the directory it works in
+// and its CLI's configuration directory. Codex looks under a repository's
+// .agents/skills as well as Claude Code's .claude/skills.
+type Where struct {
+	Home, Config, Dir string
+	Agents            bool
+}
+
+// TypedOnly says whether a session would find the skill name with model
+// invocation turned off. A skill it cannot find is not typed-only: it may
+// be a built-in command or a plugin's.
+func (w Where) TypedOnly(name string) bool {
 	name = strings.TrimPrefix(name[strings.LastIndex(name, ":")+1:], "/")
-	for _, base := range searchPath(home, config, dir) {
+	for _, base := range w.searchPath() {
 		if typedOnly(filepath.Join(base, name, "SKILL.md")) {
 			return true
 		}
@@ -39,12 +47,12 @@ func TypedOnly(home, config, dir, name string) bool {
 	return false
 }
 
-// Found says whether a session working in dir under config would find the
-// skill name in a skill file of its own, rather than as a built-in command
-// or a plugin's, which may read their arguments as they please.
-func Found(home, config, dir, name string) bool {
+// Found says whether a session would find the skill name in a skill file of
+// its own, rather than as a built-in command or a plugin's, which may read
+// their arguments as they please.
+func (w Where) Found(name string) bool {
 	name = strings.TrimPrefix(name[strings.LastIndex(name, ":")+1:], "/")
-	for _, base := range searchPath(home, config, dir) {
+	for _, base := range w.searchPath() {
 		if _, err := os.Stat(filepath.Join(base, name, "SKILL.md")); err == nil {
 			return true
 		}
@@ -52,22 +60,27 @@ func Found(home, config, dir, name string) bool {
 	return false
 }
 
-func searchPath(home, config, dir string) []string {
+func (w Where) searchPath() []string {
 	var out []string
-	if dir != "" {
-		out = append(out, filepath.Join(dir, ".claude/skills"), filepath.Join(dir, ".agents/skills"))
-		git := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel")
+	if w.Dir != "" {
+		out = append(out, filepath.Join(w.Dir, ".claude/skills"))
+		if w.Agents {
+			out = append(out, filepath.Join(w.Dir, ".agents/skills"))
+		}
+		git := exec.Command("git", "-C", w.Dir, "rev-parse", "--show-toplevel")
 		git.Env = gitenv.Env()
 		if top, err := git.Output(); err == nil {
-			// Codex and Antigravity CLI find a repository's skills under .agents.
 			top := strings.TrimSpace(string(top))
-			out = append(out, filepath.Join(top, ".claude/skills"), filepath.Join(top, ".agents/skills"))
+			out = append(out, filepath.Join(top, ".claude/skills"))
+			if w.Agents {
+				out = append(out, filepath.Join(top, ".agents/skills"))
+			}
 		}
 	}
-	if config != "" {
-		out = append(out, filepath.Join(config, "skills"))
+	if w.Config != "" {
+		out = append(out, filepath.Join(w.Config, "skills"))
 	}
-	return append(out, filepath.Join(home, ".claude/skills"), filepath.Join(home, ".agents/skills"))
+	return append(out, filepath.Join(w.Home, ".claude/skills"), filepath.Join(w.Home, ".agents/skills"))
 }
 
 func typedOnly(path string) bool {

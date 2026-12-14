@@ -39,6 +39,10 @@ type Session struct {
 	WaitingFor string    // with waiting: "permission prompt", …
 	ActivityAt time.Time // when Activity last changed
 	Started    time.Time // when the process started
+	// Background is how many background terminals a Codex TUI says its
+	// thread runs, from its screen: Codex runs commands in its daemon, so
+	// no process of the TUI's is one.
+	Background int
 }
 
 // HarnessName returns the canonical harness identifier (defaulting to claude).
@@ -98,10 +102,12 @@ type AgyHost interface {
 }
 
 // Locate finds the coding-agent session in a block (Claude Code, Agy/Neon or
-// Codex).
+// Codex). known is the conversation the batch bound the block's session
+// to, when it did: a Codex TUI's thread is found by it while the TUI can
+// show it, as nothing of Codex's says which thread a TUI shows.
 // A record whose process has gone, or whose pid now belongs to another
 // process, is no session: an agent that crashed never told Rex it ended.
-func Locate(t rex.Terminal, h Host, block string) (*Session, error) {
+func Locate(t rex.Terminal, h Host, block string, known ...string) (*Session, error) {
 	st, err := t.Status(block)
 	if err != nil {
 		return nil, err
@@ -127,8 +133,19 @@ func Locate(t rex.Terminal, h Host, block string) (*Session, error) {
 		}
 		return s, nil
 	case harness.Codex:
-		if ch, ok := h.(CodexHost); ok {
-			s.ID, s.Config = ch.CodexThread(st.PID)
+		ch, ok := h.(CodexHost)
+		if !ok {
+			return s, nil
+		}
+		prompted := codexPrompted(*st, s.Started)
+		if s.ID, s.Config, err = ch.CodexThread(st.PID, firstOf(known), prompted); err != nil {
+			return nil, err
+		}
+		if s.ID == "" && prompted {
+			return nil, &CodexUnknown{Why: "it has taken a prompt, and no thread created as it started in " + s.Dir + " was found"}
+		}
+		if screen, err := t.Capture(block, false); err == nil {
+			s.Background = turn.CodexBackground(screen)
 		}
 		return s, nil
 	}
@@ -144,6 +161,25 @@ func Locate(t rex.Terminal, h Host, block string) (*Session, error) {
 }
 
 const lstart = "Mon Jan 2 15:04:05 2006"
+
+// codexFresh is how long after a Codex TUI starts Rex's first record of it
+// may still change without a prompt: the record Rex keeps idle from the
+// TUI's start until a prompt makes it work.
+const codexFresh = 30 * time.Second
+
+// codexPrompted says whether a Codex TUI has taken a prompt, as Rex's record
+// of it says: one that never did reads idle since it started, and has no
+// rollout to find.
+func codexPrompted(st rex.Status, started time.Time) bool {
+	return st.State != "idle" || st.UpdatedAt.Sub(started) > codexFresh
+}
+
+func firstOf(s []string) string {
+	if len(s) > 0 {
+		return s[0]
+	}
+	return ""
+}
 
 // sameStart says whether the start a registration recorded is this
 // process's. Claude Code writes it in UTC; a start in another zone or a form
@@ -217,11 +253,23 @@ func (s *Session) Transcript() string {
 // transcript, or as that file read when last looked at, while it stands
 // unwritten since.
 func (s *Session) Frontier() (turn.Frontier, error) {
-	p := s.Transcript()
-	if p == "" {
+	return ReadTranscript(s.Transcript())
+}
+
+// ReadTranscript reads where the conversation whose transcript is path
+// stands, live or closed alike: the one file for Claude Code and agy; a
+// Codex thread's history across its continuations. Its reading is kept
+// while the newest file stands as it was read: a continuation's history
+// only grows at its end.
+func ReadTranscript(path string) (turn.Frontier, error) {
+	if path == "" {
 		return turn.Frontier{}, nil
 	}
-	return frontiers.Read(p, func() (turn.Frontier, error) { return turn.ReadFile(p) })
+	if IsCodexRollout(path) {
+		files := CodexHistory(path)
+		return frontiers.Read(files[len(files)-1], func() (turn.Frontier, error) { return turn.ReadHistory(files) })
+	}
+	return frontiers.Read(path, func() (turn.Frontier, error) { return turn.ReadFile(path) })
 }
 
 var frontiers = filecache.Cache[turn.Frontier]{Clone: turn.Frontier.Clone}

@@ -1,0 +1,41 @@
+$ drive status --quick --json
+exit 0
+--- stdout
+{
+  "batch": {
+    "name": "b9",
+    "started": "2026-10-23T01:00:00Z",
+    "wake": "none",
+    "tz": "Europe/London"
+  },
+  "sessions": [
+    {
+      "label": "review",
+      "sid": "01a16645-9a80-7000-8000-000000000001",
+      "harness": "codex",
+      "block": "a00001",
+      "window": "1",
+      "dir": "$ROOT/work",
+      "goal": "Review the clone path.",
+      "state": "done",
+      "for_seconds": 2,
+      "account": "",
+      "input": "suggestion",
+      "input_text": "Ask Codex to do anything",
+      "stage": "",
+      "last_sent": "Review the clone path.",
+      "watch": "none",
+      "unhandled_wake": false,
+      "wake_due": "never watched",
+      "view": "review@8402c202",
+      "jobs": []
+    }
+  ],
+  "closed": 0,
+  "others": [],
+  "holds": [],
+  "open_asks": [],
+  "grants": [],
+  "in_flight": []
+}
+--- stderr

@@ -1,0 +1,18 @@
+$ drive read review --json
+exit 0
+--- stdout
+{
+  "session": "review",
+  "sid": "01a16645-9a80-7000-8000-000000000001",
+  "harness": "codex",
+  "goal": "Review the clone path.",
+  "state": "done",
+  "account": "",
+  "input": "suggestion",
+  "input_text": "Ask Codex to do anything",
+  "text": "ok",
+  "at": "2026-10-23T01:00:02Z",
+  "view": "review@8402c202",
+  "jobs": []
+}
+--- stderr

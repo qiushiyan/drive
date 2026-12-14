@@ -2,6 +2,7 @@ package turn
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -36,6 +37,9 @@ func InputBox(vt string) (InputKind, string) {
 func InputBoxFor(vt, glyph string) (InputKind, string) {
 	if glyph == "" {
 		glyph = "❯"
+	}
+	if glyph == "›" {
+		return codexBox(vt)
 	}
 	line := ""
 	found := false
@@ -83,15 +87,136 @@ func dimmed(run string) bool {
 			case "22":
 				dim = false
 			case "38", "48", "58":
-				if i+1 < len(params) && params[i+1] == "5" {
-					i += 2
-				} else if i+1 < len(params) && params[i+1] == "2" {
-					i += 4
-				}
+				i += colourParams(params, i)
 			}
 		}
 	}
 	return dim
+}
+
+// codexBox reads Codex's composer (0.177.4): its › on the box's first line
+// drawn bold, its draft on that line and the ones below it. Codex draws the
+// box in one of two ways, by what the terminal tells it of its colours:
+// rows painted in a background of the box's own, or plain rows between two
+// rules (────). A prompt in the scrollback is drawn with its › dim, and a
+// dialog's › that marks an option is in no such box: neither is the box. A
+// draft whose first line is empty still holds the lines under it.
+func codexBox(vt string) (InputKind, string) {
+	rows := strings.Split(vt, "\n")
+	g, bg := -1, ""
+	for i, row := range rows {
+		before, _, ok := strings.Cut(row, "›")
+		if !ok {
+			continue
+		}
+		if dim, back := graphics(before); !dim && (back != "" || i > 0 && rule(rows[i-1])) {
+			g, bg = i, back
+		}
+	}
+	if g < 0 {
+		return InputUnknown, ""
+	}
+	// The draft's further lines: the box's colour while it lasts, or the
+	// rows up to the rule that closes a plain box.
+	var below []string
+	for i, row := range rows[g+1:] {
+		if bg != "" && !strings.Contains(row, bg) {
+			break
+		}
+		if bg == "" && rule(row) {
+			below = rows[g+1 : g+1+i]
+			break
+		}
+		if bg != "" {
+			below = rows[g+1 : g+2+i]
+		}
+	}
+	_, after, _ := strings.Cut(rows[g], "›")
+	kind, first := InputEmpty, ""
+	if plain := strings.TrimSpace(csi.ReplaceAllString(after, "")); plain != "" {
+		first = plain
+		kind = InputTyped
+		if dimmed(leadingSGR.FindString(after)) {
+			kind = InputSuggestion
+		}
+	}
+	var lines []string
+	if kind == InputTyped {
+		lines = append(lines, first)
+	}
+	for _, row := range below {
+		if plain := strings.TrimSpace(csi.ReplaceAllString(row, "")); plain != "" {
+			lines = append(lines, plain)
+		}
+	}
+	if kind != InputTyped && len(lines) > 0 {
+		kind = InputTyped
+	}
+	if kind == InputTyped {
+		return kind, strings.Join(lines, "\n")
+	}
+	return kind, first
+}
+
+// rule says whether a row is a horizontal rule (────), as frames Codex's
+// box when it paints no colour of its own.
+func rule(row string) bool {
+	plain := strings.TrimSpace(csi.ReplaceAllString(row, ""))
+	return plain != "" && strings.Trim(plain, "─") == ""
+}
+
+// graphics is whether text after a run of a row's sequences is dim, and the
+// background it sets as the sequence that sets it, "" for none.
+func graphics(row string) (dim bool, background string) {
+	for _, seq := range sgr.FindAllString(row, -1) {
+		params := strings.Split(strings.TrimSuffix(strings.TrimPrefix(seq, "\x1b["), "m"), ";")
+		for i := 0; i < len(params); i++ {
+			switch params[i] {
+			case "", "0":
+				dim, background = false, ""
+			case "2":
+				dim = true
+			case "22":
+				dim = false
+			case "49":
+				background = ""
+			case "38", "58":
+				i += colourParams(params, i)
+			case "48":
+				n := colourParams(params, i)
+				background = "\x1b[" + strings.Join(params[i:min(i+1+n, len(params))], ";") + "m"
+				i += n
+			}
+		}
+	}
+	return dim, background
+}
+
+// colourParams is how many parameters after params[i] an extended colour
+// takes: 5;n or 2;r;g;b.
+func colourParams(params []string, i int) int {
+	switch {
+	case i+1 < len(params) && params[i+1] == "5":
+		return 2
+	case i+1 < len(params) && params[i+1] == "2":
+		return 4
+	}
+	return 0
+}
+
+var codexTerminals = regexp.MustCompile(`(\d+) background terminals? running`)
+
+// CodexBackground is how many background terminals Codex says the TUI's
+// thread runs, as its status line counts them: commands a turn left
+// running, an interrupted one's among them, which Codex runs in its daemon
+// where nothing else ties them to the thread (0.177.4).
+func CodexBackground(screen string) int {
+	m := codexTerminals.FindAllStringSubmatch(csi.ReplaceAllString(screen, ""), -1)
+	if len(m) == 0 {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[len(m)-1][1])
+	return n
 }
 
 // CodexMode is the vim mode Codex's composer footer shows: "NORMAL",

@@ -27,6 +27,8 @@ type Prompt struct {
 	Text   string
 	Known  bool // false for a line Claude Code queued without its text: a slash command typed while busy, most often
 	Queued bool // typed while the session worked and not taken yet
+	// Skills are the skills Codex resolved the prompt's $-mentions to.
+	Skills []string
 }
 
 // Entry is one assistant entry.

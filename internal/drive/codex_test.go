@@ -1,6 +1,9 @@
 package drive_test
 
 import (
+	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -161,7 +164,6 @@ func TestAdoptCodex(t *testing.T) {
 	c := r.w.AddCodex("owner-tab")
 	c.Prompt("review the plan")
 	c.Done("Two findings.")
-	c.Set("done", "", "")
 	if _, err := r.d.Adopt(c.Block[len(c.Block)-6:], drive.AdoptOptions{Label: "review"}); err != nil {
 		t.Fatalf("adopt codex: %v", err)
 	}
@@ -192,5 +194,371 @@ func TestWaitOnABlockRunningNoSessionIsRefused(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("wait did not return")
+	}
+}
+
+// A Codex session names its conversation only once its first prompt lands;
+// the batch records it once, whoever sent that prompt (review r1, F6).
+func TestACodexConversationIsBoundOnce(t *testing.T) {
+	r := newRig(t, "none")
+	work := filepath.Join(r.w.Root, "work")
+	sid := func(label string) []string {
+		var sids []string
+		for _, e := range r.events("open") {
+			if e.Session == label && e.SID != "" {
+				sids = append(sids, e.SID)
+			}
+		}
+		return sids
+	}
+	opened, err := r.d.Open("c1", drive.Step{Line: "start"}, drive.OpenOptions{CLI: "codex", Dir: work})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sid("c1"); len(got) != 1 || got[0] != opened.Session || opened.Session == "" {
+		t.Fatalf("drive's first prompt bound %v, opened %q", got, opened.Session)
+	}
+
+	// Opened with no step, the owner types its first prompt: the next action
+	// on it puts its conversation on record.
+	opened, err = r.d.Open("c2", drive.Step{}, drive.OpenOptions{CLI: "codex", Dir: work})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := r.w.Session(opened.Block)
+	c.Prompt("the owner's words")
+	c.Done("ok")
+	if got := sid("c2"); len(got) != 0 {
+		t.Fatalf("bound before any action: %v", got)
+	}
+	if _, err := r.d.Send(r.view("c2"), drive.Step{Line: "go on"}, drive.SendOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := sid("c2"); len(got) != 1 || got[0] != c.SID {
+		t.Fatalf("after the owner's prompt and a send: bound %v, want %s once", got, c.SID)
+	}
+}
+
+// Two Codex TUIs started together in one directory cannot be told apart by
+// when their threads were created: drive refuses to read or adopt one as
+// either's, and its screen stays readable (review r1, F1, F3).
+func TestACodexThreadThatCannotBeToldIsNeverGuessed(t *testing.T) {
+	r := newRig(t, "none")
+	c := r.w.AddCodex("owner-tab")
+	c.Prompt("review the plan")
+	c.Done("Two findings.")
+	c.Edit(func(c *testkit.Claude) { c.Untellable = true })
+	short := c.Block[len(c.Block)-6:]
+	if _, err := r.d.Adopt(short, drive.AdoptOptions{Label: "review"}); !isRefused(err) || !strings.Contains(err.Error(), "cannot be told") || !strings.Contains(err.Error(), "read "+short+" --screen") {
+		t.Fatalf("adopting an untellable codex: %v", err)
+	}
+	if _, err := r.d.Read(short, drive.ReadLast, 1); !isRefused(err) || !strings.Contains(err.Error(), "cannot be told") {
+		t.Fatalf("reading an untellable codex: %v", err)
+	}
+	rd, err := r.d.Read(short, drive.ReadScreen, 1)
+	if err != nil || !strings.Contains(rd.Body, "›") || rd.State != drive.Unread {
+		t.Fatalf("its screen: err=%v %+v", err, rd)
+	}
+
+	// Once bound, the batch's record says which it is, whatever timing says.
+	c.Edit(func(c *testkit.Claude) { c.Untellable = false })
+	if _, err := r.d.Adopt(short, drive.AdoptOptions{Label: "review"}); err != nil {
+		t.Fatal(err)
+	}
+	c.Edit(func(c *testkit.Claude) { c.Untellable = true })
+	if rd, err := r.d.Read("review", drive.ReadLast, 1); err != nil || rd.Body != "Two findings." {
+		t.Fatalf("a bound codex reads by its record: err=%v %+v", err, rd)
+	}
+}
+
+// A Codex TUI that has taken no prompt has no conversation, so there is
+// nothing to adopt yet, and drive says so rather than that nothing runs.
+func TestAnUnpromptedCodexIsNotAdopted(t *testing.T) {
+	r := newRig(t, "none")
+	c := r.w.AddCodex("owner-tab")
+	if _, err := r.d.Adopt(c.Block[len(c.Block)-6:], drive.AdoptOptions{Label: "fresh"}); !isRefused(err) || !strings.Contains(err.Error(), "has taken no prompt yet") {
+		t.Fatalf("adopting an unprompted codex: %v", err)
+	}
+}
+
+// A CLI that comes up on a dialog takes no first step typed into it: Enter
+// would answer the dialog (review r1, F8).
+func TestAFirstStepWaitsForAnInputBox(t *testing.T) {
+	r := newRig(t, "none")
+	r.w.OnOpen = func(c *testkit.Claude) {
+		c.Screen = "Do you trust the files in this folder?\r\n› 1. Yes, continue\r\n  2. No, quit"
+	}
+	opened, err := r.d.Open("c1", drive.Step{Line: "start"}, drive.OpenOptions{CLI: "codex", Dir: filepath.Join(r.w.Root, "work")})
+	var failed *drive.Failed
+	if !errors.As(err, &failed) || !strings.Contains(err.Error(), "first step was not sent") || !strings.Contains(err.Error(), "no input box") || opened == nil {
+		t.Fatalf("a first step into a dialog: opened=%+v err=%v", opened, err)
+	}
+	if typed, _ := r.w.Session(opened.Block).Seen(); len(typed) != 0 {
+		t.Fatalf("typed into the dialog: %v", typed)
+	}
+}
+
+// An interrupted Codex command runs on in Codex's daemon as a background
+// terminal, which only its screen counts: the step's hold stands and the
+// session is not closed while it runs (review r1, F5).
+func TestACodexCommandThatOutlivesItsTurnKeepsItsHold(t *testing.T) {
+	r := newRig(t, "none")
+	work := filepath.Join(r.w.Root, "work")
+	opened, err := r.d.Open("c1", drive.Step{Line: "start"}, drive.OpenOptions{CLI: "codex", Dir: work})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := r.w.Session(opened.Block)
+	c.Reply = func(c *testkit.Claude, _ string) { c.Edit(func(c *testkit.Claude) { c.Terminals = 1 }) } // the release runs
+	if _, err := r.d.Send(r.view("c1"), drive.Step{Line: "release it"}, drive.SendOptions{Hold: "release"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.d.Respond(r.view("c1"), "interrupt"); err != nil {
+		t.Fatal(err)
+	}
+	rd, err := r.d.Read("c1", drive.ReadLast, 1)
+	if err != nil || rd.State != drive.Interrupted || len(rd.Jobs) != 1 {
+		t.Fatalf("after the interrupt: err=%v %+v", err, rd)
+	}
+	if err := r.d.Close(rd.View.String()); !isRefused(err) || !strings.Contains(err.Error(), "background") {
+		t.Fatalf("closing while its command runs: %v", err)
+	}
+	other, err := r.d.Open("c2", drive.Step{Line: "start"}, drive.OpenOptions{CLI: "codex", Dir: work})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.d.Send(r.view("c2"), drive.Step{Line: "release too"}, drive.SendOptions{Hold: "release"}); !isRefused(err) || !strings.Contains(err.Error(), "held by c1") {
+		t.Fatalf("the hold while c1's command runs: %v", err)
+	}
+	_ = other
+	c.Edit(func(c *testkit.Claude) { c.Terminals = 0 })
+	if err := r.d.Close(r.view("c1")); err != nil {
+		t.Fatalf("closing once it ended: %v", err)
+	}
+}
+
+// A skill is resolved once, where the session looks for it: Codex under a
+// repository's .agents/skills too, Claude Code under .claude/skills only;
+// Codex's own /compact stays its command whatever skills there are; a line
+// Codex cannot start as a skill, or has no command for, is said to be so
+// rather than delivered; and a file is asked to be read, as Codex attaches
+// no @-mention (review r1, F9, F10, F18).
+func TestCodexStepsAreTypedAsCodexTakesThem(t *testing.T) {
+	r := newRig(t, "none")
+	repo := filepath.Join(r.w.Root, "work")
+	nested := filepath.Join(repo, "app", "src")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	skillAt := func(dir, name string) {
+		path := filepath.Join(dir, name, "SKILL.md")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("---\nname: "+name+"\n---\nbody\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	skillAt(filepath.Join(repo, ".agents", "skills"), "strategic-review")
+	skillAt(filepath.Join(repo, ".agents", "skills"), "compact")
+	skillAt(filepath.Join(r.d.Cfg.Home, ".claude", "skills"), "only-drive-sees")
+
+	if _, err := r.d.Open("c1", drive.Step{Line: "start"}, drive.OpenOptions{CLI: "codex", Dir: nested}); err != nil {
+		t.Fatal(err)
+	}
+	sent, err := r.d.Send(r.view("c1"), drive.Step{Line: "/strategic-review 9531"}, drive.SendOptions{})
+	if err != nil || sent.Typed != "$strategic-review 9531" {
+		t.Fatalf("an .agents skill from a nested directory: err=%v sent=%+v", err, sent)
+	}
+	if intents := r.events("send-intent"); intents[len(intents)-1].Text != "$strategic-review 9531" {
+		t.Fatalf("the intent records %q, not what was typed", intents[len(intents)-1].Text)
+	}
+	if sent, err := r.d.Send(r.view("c1"), drive.Step{Line: "/compact"}, drive.SendOptions{}); err != nil || sent.Typed != "/compact" {
+		t.Fatalf("/compact beside a compact skill: err=%v sent=%+v", err, sent)
+	}
+	body := filepath.Join(r.w.Root, "step.md")
+	if err := os.WriteFile(body, []byte("Do two things.\n\n1. One.\n2. Two.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := r.d.Send(r.view("c1"), drive.Step{File: body}, drive.SendOptions{}); err != nil || !strings.HasPrefix(sent.Typed, "Read ") || !strings.HasSuffix(sent.Typed, " and do what it asks.") {
+		t.Fatalf("a file step to codex: err=%v sent=%+v", err, sent)
+	}
+	if _, err := r.d.Send(r.view("c1"), drive.Step{Line: "/only-drive-sees now"}, drive.SendOptions{}); err == nil || !strings.Contains(err.Error(), "Codex found no skill named only-drive-sees") {
+		t.Fatalf("a skill Codex does not resolve: %v", err)
+	}
+	if _, err := r.d.Send(r.view("c1"), drive.Step{Line: "go on"}, drive.SendOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.d.Send(r.view("c1"), drive.Step{Line: "/nosuch thing"}, drive.SendOptions{}); err == nil || !strings.Contains(err.Error(), "Codex has no command /nosuch") {
+		t.Fatalf("a command Codex lacks: %v", err)
+	}
+
+	// Claude Code looks under .claude/skills only: the same .agents skill is
+	// none of a Claude session's.
+	c := r.w.Add("claude")
+	c.Edit(func(c *testkit.Claude) { c.Cwd = nested })
+	done(c, "onboard", "ready")
+	file := filepath.Join(r.w.Root, "review.md")
+	if err := os.WriteFile(file, []byte("/strategic-review 9531\n\nThe rest.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sent, err = r.d.Send(r.joins(c, "cl"), drive.Step{File: file}, drive.SendOptions{})
+	if err != nil || strings.HasPrefix(sent.Typed, "/strategic-review") || !strings.Contains(sent.AsFile, "a skill this session does not have") {
+		t.Fatalf("a Claude session's file naming an .agents-only skill: err=%v sent=%+v", err, sent)
+	}
+}
+
+// An interrupt is done only once the turn stops: a Codex turn that took
+// the Esc as leaving INSERT works on, and what it writes meanwhile is no
+// sign it stopped. A screen that cannot be read says nothing of which keys
+// stop it, so none are pressed (review r1, F11).
+func TestACodexInterruptCountsOnlyAStoppedTurn(t *testing.T) {
+	r := newRig(t, "none")
+	opened, err := r.d.Open("c1", drive.Step{Line: "start"}, drive.OpenOptions{CLI: "codex", Dir: filepath.Join(r.w.Root, "work")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := r.w.Session(opened.Block)
+	c.Reply = func(*testkit.Claude, string) {}
+	if _, err := r.d.Send(r.view("c1"), drive.Step{Line: "long task"}, drive.SendOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	v := r.view("c1")
+	_, before := c.Seen()
+	r.w.CaptureFails = 100
+	if _, err := r.d.Respond(v, "interrupt"); err == nil || !strings.Contains(err.Error(), "could not be read") {
+		t.Fatalf("an interrupt with no screen to read: %v", err)
+	}
+	r.w.CaptureFails = 0
+	if _, keys := c.Seen(); len(keys) != len(before) {
+		t.Fatalf("pressed %v with its mode unread", keys[len(before):])
+	}
+
+	// Its footer reads NORMAL while the box is in INSERT: one Esc only
+	// leaves INSERT, and the turn writes on.
+	c.Edit(func(c *testkit.Claude) { c.FooterSays = "NORMAL" })
+	r.w.Clock.At(r.w.Clock.Now().Add(time.Second), func() { c.Say("still counting") })
+	if _, err := r.d.Respond(v, "interrupt"); err == nil || !strings.Contains(err.Error(), "still reads working") {
+		t.Fatalf("an interrupt that did not stop the turn: %v", err)
+	}
+}
+
+// What drive tells a driver to run about a Codex session waiting on a
+// prompt, or on a rejected login, runs on Codex: its transcript names no
+// pending call, and drive relaunches only Claude Code on another account
+// (review r1, F12).
+func TestCodexRecoveryNextsRunOnCodex(t *testing.T) {
+	r := newRig(t, "none")
+	opened, err := r.d.Open("c1", drive.Step{Line: "start"}, drive.OpenOptions{CLI: "codex", Dir: filepath.Join(r.w.Root, "work")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := r.w.Session(opened.Block)
+	c.Set("blocked", "permission", "Codex asks to run a command")
+	_, err = r.d.Send(r.view("c1"), drive.Step{Line: "go on"}, drive.SendOptions{})
+	if !isRefused(err) || !strings.Contains(err.Error(), "read c1 --screen") || strings.Contains(err.Error(), "--pending") {
+		t.Fatalf("a codex prompt's next: %v", err)
+	}
+	c.Set("blocked", "auth", "Login expired")
+	_, err = r.d.Send(r.view("c1"), drive.Step{Line: "go on"}, drive.SendOptions{})
+	if !isRefused(err) || !strings.Contains(err.Error(), "tell the owner, who logs c1 in again") || strings.Contains(err.Error(), "--account") {
+		t.Fatalf("a codex login's next: %v", err)
+	}
+}
+
+// claude-steps reads Claude Code's transcripts only: a Codex session's
+// leftovers are judged by the branch its rollout names, and its progress is
+// never counted unread for want of a reading claude-steps cannot give
+// (review r1, F13).
+func TestACodexSessionIsJudgedWithoutClaudeSteps(t *testing.T) {
+	r := newRig(t, "webhook")
+	w := &cleanupWorld{prs: prs{}, merged: map[string]bool{"done-x": true}, stepsErr: errors.New("claude-steps: no session found")}
+	r.d.Progress = w
+	opened, err := r.d.Open("c1", drive.Step{Line: "start"}, drive.OpenOptions{CLI: "codex", Dir: filepath.Join(r.w.Root, "work")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.w.Session(opened.Block).Write(map[string]any{"type": "session_meta", "payload": map[string]any{"git": map[string]any{"branch": "done-x"}}})
+	if err := r.d.Close(r.view("c1")); err != nil {
+		t.Fatal(err)
+	}
+	m, err := r.d.Metrics()
+	if err != nil || m.Unread != 0 {
+		t.Fatalf("metrics: err=%v unread=%d", err, m.Unread)
+	}
+	if _, err := r.d.Cleanup(""); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.removed) != 1 || w.removed[0] != "done-x" {
+		t.Fatalf("removed %q, want its merged branch", w.removed)
+	}
+}
+
+// A Codex session's life end to end: woken through a driver's listener,
+// closed, read as it ended, and brought back on its own conversation
+// without naming its CLI again (review r1, F17).
+func TestACodexSessionsLife(t *testing.T) {
+	r := newRig(t, "none")
+	drv := r.w.Add("driver")
+	done(drv, "drive", "ready")
+	r.d.Caller = drive.Caller{SID: drv.SID, Block: drv.Block, Config: drv.Config}
+	r.d.BatchName = ""
+	if _, err := r.d.StartBatch(drive.BatchOptions{Name: "codex-batch", Wake: "session"}); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := r.d.Open("c1", drive.Step{Line: "review it"}, drive.OpenOptions{CLI: "codex", Dir: filepath.Join(r.w.Root, "work")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := r.w.Session(opened.Block)
+	if _, err := r.d.Notify(watchOf(c), "c1", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	taken, err := r.d.Listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := taken.Text(); !strings.Contains(out, "c1 runs on codex (no claude-steps stage reading)") || !strings.Contains(out, "ok") {
+		t.Fatalf("the wake:\n%s", out)
+	}
+	if err := r.d.Close(r.view("c1")); err != nil {
+		t.Fatal(err)
+	}
+	rd, err := r.d.Read("c1", drive.ReadLast, 1)
+	if err != nil || rd.Body != "ok" || rd.SID != opened.Session {
+		t.Fatalf("read once closed: err=%v %+v", err, rd)
+	}
+	back, err := r.d.Open("c1", drive.Step{}, drive.OpenOptions{Resume: opened.Session, Dir: filepath.Join(r.w.Root, "work")})
+	if err != nil || back.Harness != harness.Codex || back.Session != opened.Session || !strings.Contains(back.AsWas, "on codex") {
+		t.Fatalf("resumed: err=%v %+v", err, back)
+	}
+	if rd, err := r.d.Read("c1", drive.ReadLast, 1); err != nil || rd.Body != "ok" {
+		t.Fatalf("read once resumed: err=%v %+v", err, rd)
+	}
+}
+
+// A Codex that never starts is named as the CLI asked for.
+func TestACodexThatNeverStartsIsNamed(t *testing.T) {
+	r := newRig(t, "none")
+	r.w.NoStart = map[string]bool{"c1": true}
+	_, err := r.d.Open("c1", drive.Step{}, drive.OpenOptions{CLI: "codex", Dir: filepath.Join(r.w.Root, "work")})
+	if err == nil || !strings.Contains(err.Error(), "Codex (cx) did not start in block") {
+		t.Fatalf("%v", err)
+	}
+}
+
+// A session outside the batch that a wait has read and that then goes is
+// gone, as before; only one never read is refused (review r1, F21).
+func TestAWaitOnASessionThatGoesEndsGone(t *testing.T) {
+	r := newRig(t, "none")
+	c := r.w.Add("outside")
+	c.Busy("work")
+	r.w.Clock.At(r.w.Clock.Now().Add(3*time.Second), func() { _ = r.w.Close(c.Block) })
+	e, err := r.d.Wait(c.Block, time.Second, time.Minute)
+	if err != nil || e.State != drive.Gone {
+		t.Fatalf("wait: err=%v ending=%+v", err, e)
 	}
 }

@@ -168,8 +168,10 @@ func (d *Driver) turnOf(s *session.Session, f turn.Frontier, since time.Time) Tu
 	default:
 		t.Over = true
 	}
-	for _, sh := range d.Host.Shells(s.Status.PID) {
-		if !since.IsZero() && sh.Started.Before(since) {
+	for _, sh := range d.jobs(s) {
+		// A job whose start nothing says (a Codex background terminal) is
+		// the turn's: a hold stands, and a wake waits, while it runs.
+		if !since.IsZero() && !sh.Started.IsZero() && sh.Started.Before(since) {
 			t.Orphans++
 		} else {
 			t.Shells++
@@ -178,6 +180,24 @@ func (d *Driver) turnOf(s *session.Session, f turn.Frontier, since time.Time) Tu
 	}
 	return t
 }
+
+// jobs are the background jobs a session runs: Claude Code's are its child
+// shells; Codex's are the background terminals its screen counts, which
+// name no command or start, as its daemon runs them.
+func (d *Driver) jobs(s *session.Session) []session.Shell {
+	if s.HarnessName() != harness.Codex {
+		return d.Host.Shells(s.Status.PID)
+	}
+	jobs := make([]session.Shell, s.Background)
+	for i := range jobs {
+		jobs[i].Command = codexJob
+	}
+	return jobs
+}
+
+// codexJob is what a Codex background terminal is called, its command being
+// Codex's to show (/ps).
+const codexJob = "a background terminal (its /ps lists it)"
 
 // liveError is the API error that ended the newest prompt's turn, unless it
 // ended an earlier process: accounts share one transcript directory, so a

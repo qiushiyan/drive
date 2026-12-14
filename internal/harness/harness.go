@@ -6,6 +6,7 @@ package harness
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -104,6 +105,28 @@ func Lookup(name string) Spec {
 		return s
 	}
 	return specs[Claude]
+}
+
+// codexCommands are Codex's own slash commands that a skill of the same
+// name must not take over when a step is typed to Codex (0.177.4's /
+// menu): /compact above all, which drive sends.
+var codexCommands = []string{"compact", "new", "clear", "init", "model", "status", "diff", "mention", "resume", "fork",
+	"rename", "archive", "delete", "plan", "goal", "ps", "stop", "logout", "quit", "exit"}
+
+// CodexCommand says whether /name is Codex's own command.
+func CodexCommand(name string) bool { return slices.Contains(codexCommands, name) }
+
+// Recognize names the CLI one of a block's Rex program_status records is
+// from, by its id, app or effective app, as the CLI's RexApp: "" and false
+// for a record of a program drive does not read, such as the "claude-code"
+// one Rex keeps beside Claude Code's own hook record.
+func Recognize(id, app, effective string) (string, bool) {
+	for _, name := range []string{Claude, Agy, Codex} {
+		if a := specs[name].RexApp; id == a || app == a || effective == a {
+			return a, true
+		}
+	}
+	return "", false
 }
 
 // ByApp returns the harness spec matching a Rex program_status app/id.

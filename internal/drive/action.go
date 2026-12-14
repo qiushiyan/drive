@@ -29,6 +29,7 @@ type action struct {
 	touched bool          // the action typed or pressed into the session
 	redrew  string        // what the input box showed until its screen was drawn again
 	prompts []string      // the prompts its typing put in the session, by id
+	skill   string        // the skill its line is typed to start, as Codex's $-mention
 }
 
 // driverHere names the live session batch whose driver runs in block now. A
@@ -172,7 +173,7 @@ func (a *action) read(v turn.View, promptOnly bool) error {
 	if err != nil {
 		return err
 	}
-	if err := a.started(o); err != nil {
+	if err := a.bind(o); err != nil {
 		return err
 	}
 	a.o = o
@@ -211,18 +212,27 @@ func (a *action) redraw() {
 	}
 }
 
-// started puts on record that Claude Code runs in a member's block, when the
-// open that recorded the block never said so: its driver ended while Claude
-// Code started. The caller owns the session, and no open of its label is
-// under way, so this is the only driver to say it; from here the member's
-// conversation is its own, to resume if it is ever gone.
-func (a *action) started(o *Observation) error {
+// bind puts on record the conversation a member's block runs, when the
+// record lacks it: the open that recorded the block ended while the CLI
+// started, or the CLI names its conversation only once its first prompt
+// lands (agy, codex), whoever sent that prompt. The caller owns the
+// session, and no open of its label is under way, so this is the only
+// driver to say it, once; from here the member's conversation is its own,
+// to resume if it is ever gone.
+func (a *action) bind(o *Observation) error {
 	m := o.Member
-	if a.b == nil || m == nil || !m.Starting || o.Session.ID == "" || a.d.Store.Busy("open:"+m.Label) != nil {
+	if a.b == nil || m == nil || o.Session.ID == "" || m.Block != o.Session.Block || !m.Starting && m.SID != "" {
 		return nil
 	}
-	if err := a.b.Append(batch.Event{At: a.d.now(), Kind: batch.KindOpen, Session: m.Label, Block: m.Block, SID: o.Session.ID,
-		Account: o.Session.Account, Dir: o.Session.Dir, Model: m.Model, Effort: m.Effort, Ref: m.Ref, Outcome: "settled", Note: "its driver ended before Claude Code started"}); err != nil {
+	if m.Starting && a.d.Store.Busy("open:"+m.Label) != nil {
+		return nil
+	}
+	e := batch.Event{At: a.d.now(), Kind: batch.KindOpen, Session: m.Label, Block: m.Block, SID: o.Session.ID,
+		Account: o.Session.Account, Dir: o.Session.Dir, Model: m.Model, Effort: m.Effort, Harness: harnessField(o.Session.HarnessName()), Ref: m.Ref}
+	if m.Starting {
+		e.Outcome, e.Note = "settled", "its driver ended before "+o.Session.Spec().Title+" started"
+	}
+	if err := a.b.Append(e); err != nil {
 		return err
 	}
 	evs, err := a.b.Events()
@@ -260,9 +270,13 @@ func (a *action) insert() error {
 		return a.typeInto("i")
 	case harness.Codex:
 		// Codex's footer says which mode its composer is in; an Esc, an
-		// interrupt's included, leaves it in NORMAL (0.177.4).
+		// interrupt's included, leaves it in NORMAL (0.177.4), where letters
+		// typed are commands, so an unread screen types nothing.
 		screen, err := a.d.Term.Capture(o.Session.Block, true)
-		if err != nil || turn.CodexMode(screen) != "NORMAL" {
+		if err != nil {
+			return fmt.Errorf("its screen, which says whether its box takes text, could not be read: %w", err)
+		}
+		if turn.CodexMode(screen) != "NORMAL" {
 			return nil
 		}
 		return a.typeInto("i")
@@ -327,15 +341,21 @@ func (a *action) clearBox(again string) (kind turn.InputKind, typed string, err 
 // in vim mode takes a first Esc to leave INSERT, so its footer decides
 // whether one more is needed: one in NORMAL mode or with vim mode off, two
 // in INSERT.
-func (a *action) interruptKeys() []string {
+func (a *action) interruptKeys() ([]string, error) {
 	o := a.o
-	keys := o.Session.Spec().InterruptKeys
-	if o.Session.HarnessName() == harness.Codex {
-		if screen, err := a.d.Term.Capture(o.Session.Block, true); err == nil && turn.CodexMode(screen) != "INSERT" {
-			return []string{"escape"}
-		}
+	if o.Session.HarnessName() != harness.Codex {
+		return o.Session.Spec().InterruptKeys, nil
 	}
-	return keys
+	// Unread, the mode is no guess: one Esc too few leaves the turn running,
+	// one too many on an idle box primes editing an earlier message.
+	screen, err := a.d.Term.Capture(o.Session.Block, true)
+	if err != nil {
+		return nil, fmt.Errorf("its screen, which says whether one Esc or two stop its turn, could not be read: %w", err)
+	}
+	if turn.CodexMode(screen) == "INSERT" {
+		return o.Session.Spec().InterruptKeys, nil
+	}
+	return []string{"escape"}, nil
 }
 
 func (a *action) press(keys ...string) error {

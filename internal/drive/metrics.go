@@ -7,9 +7,10 @@ import (
 	"time"
 
 	"github.com/qiushiyan/drive/internal/batch"
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/progress"
+	"github.com/qiushiyan/drive/internal/session"
 	"github.com/qiushiyan/drive/internal/skill"
-	"github.com/qiushiyan/drive/internal/turn"
 )
 
 // Metrics is how a batch went, in the measures the steward comparison uses.
@@ -145,7 +146,7 @@ func (m *Metrics) actions(evs []batch.Event, wakes bool) {
 			case e.Key != "":
 				m.Snippets++
 				m.ByKey[e.Key]++
-			case skill.Command(e.Text) != "": // the line typed, a typed-only skill's with its file attached too
+			case skill.Command(e.Text) != "" || strings.HasPrefix(e.Text, "$"): // the line typed, a typed-only skill's with its file attached too; Codex's $-mention
 				m.Commands++
 			default:
 				m.OwnWords++
@@ -236,7 +237,9 @@ func (d *Driver) merges(m *Metrics, b *batch.Batch, evs []batch.Event) {
 	members := batch.Members(evs)
 	var sids []string
 	for _, mem := range members {
-		sids = append(sids, mem.SID)
+		if harness.Lookup(mem.Harness).SupportsStages {
+			sids = append(sids, mem.SID) // claude-steps reads no other CLI's
+		}
 	}
 	read := d.summaries(sids)
 	var refs []progress.PRRef
@@ -246,7 +249,7 @@ func (d *Driver) merges(m *Metrics, b *batch.Batch, evs []batch.Event) {
 	states := d.prStates(refs)
 	for _, mem := range members {
 		m.Sessions++
-		if d.Progress == nil || mem.SID == "" {
+		if d.Progress == nil || mem.SID == "" || !harness.Lookup(mem.Harness).SupportsStages {
 			continue
 		}
 		s := read[mem.SID]
@@ -289,7 +292,7 @@ func (d *Driver) merges(m *Metrics, b *batch.Batch, evs []batch.Event) {
 // its block.
 func (d *Driver) branchesOf(sid string) []string {
 	if path := d.Host.Transcript(sid); path != "" {
-		if f, err := turn.ReadFile(path); err == nil {
+		if f, err := session.ReadTranscript(path); err == nil {
 			return f.Branches
 		}
 	}
@@ -345,13 +348,17 @@ func (d *Driver) judged(m *batch.Member) (progress.Landing, error) {
 	if path == "" {
 		return progress.Landing{}, progress.ErrNothingToJudge
 	}
-	f, err := turn.ReadFile(path)
+	f, err := session.ReadTranscript(path)
 	if err != nil {
 		return progress.Landing{}, fmt.Errorf("reading its transcript: %w", err)
 	}
-	commits, err := d.Progress.Commits(m.SID)
-	if err != nil {
-		return progress.Landing{}, err
+	// claude-steps names the commits only of a CLI it reads; another's work
+	// is judged by the branches its transcript names.
+	var commits []progress.Commit
+	if harness.Lookup(m.Harness).SupportsStages {
+		if commits, err = d.Progress.Commits(m.SID); err != nil {
+			return progress.Landing{}, err
+		}
 	}
 	return d.Progress.Landed(m.Dir, f.Branches, commits)
 }

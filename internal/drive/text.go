@@ -15,6 +15,7 @@ import (
 	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/session"
+	"github.com/qiushiyan/drive/internal/skill"
 	"github.com/qiushiyan/drive/internal/turn"
 )
 
@@ -25,8 +26,8 @@ import (
 // Text is the line a send prints.
 func (s *Sent) Text() string {
 	what := s.Typed
-	if s.Path != "" && !strings.HasPrefix(s.Typed, "/") {
-		what = s.Path
+	if s.Path != "" && skill.Command(s.Typed) == "" && !strings.HasPrefix(s.Typed, "$") {
+		what = s.Path // the file is the step; a skill's line typed with it says more
 	}
 	extra := ""
 	if s.From != "" {
@@ -326,7 +327,7 @@ func viewOrEmpty(v turn.View) string {
 func (st *Status) Text(now time.Time) string {
 	var b strings.Builder
 	if st.Batch == nil {
-		b.WriteString("no current batch (`drive batch new NAME` starts one); Claude sessions in Rex:\n")
+		b.WriteString("no current batch (`drive batch new NAME` starts one); coding-agent sessions in Rex:\n")
 	} else {
 		driver := ""
 		if name := batch.DriverOf(*st.Batch); name != "" {

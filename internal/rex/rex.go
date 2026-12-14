@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/qiushiyan/drive/internal/harness"
 )
 
 // ErrNoServer is a call that found no Rex server running. drive never
@@ -231,6 +233,16 @@ func (c CLI) Status(block string) (*Status, error) {
 	if err != nil {
 		return nil, err
 	}
+	st, err := StatusOf(out)
+	if err != nil {
+		return nil, fmt.Errorf("rex program_status for %s: %w", block, err)
+	}
+	return st, nil
+}
+
+// StatusOf reads a block's program_status answer: the record of the CLI
+// drive reads, as harness.Recognize knows them, nil when the block has none.
+func StatusOf(out []byte) (*Status, error) {
 	var st struct {
 		Records []struct {
 			ID           string `json:"id"`
@@ -246,22 +258,13 @@ func (c CLI) Status(block string) (*Status, error) {
 		} `json:"records"`
 	}
 	if err := json.Unmarshal(out, &st); err != nil {
-		return nil, fmt.Errorf("rex program_status for %s: %w", block, err)
+		return nil, err
 	}
 	for _, r := range st.Records {
-		app := ""
-		switch {
-		case r.ID == "claude" || r.App == "claude" || r.EffectiveApp == "claude":
-			app = "claude"
-		case r.App == "antigravity" || r.EffectiveApp == "antigravity" || r.ID == "antigravity":
-			app = "antigravity"
-		case r.App == "codex" || r.EffectiveApp == "codex" || r.ID == "codex":
-			app = "codex"
-		default:
-			continue
+		if app, ok := harness.Recognize(r.ID, r.App, r.EffectiveApp); ok {
+			at, _ := time.Parse(time.RFC3339Nano, r.UpdatedAt)
+			return &Status{App: app, State: r.State, Kind: r.Kind, Msg: r.Msg, UpdatedAt: at, PID: r.Owner.PID}, nil
 		}
-		at, _ := time.Parse(time.RFC3339Nano, r.UpdatedAt)
-		return &Status{App: app, State: r.State, Kind: r.Kind, Msg: r.Msg, UpdatedAt: at, PID: r.Owner.PID}, nil
 	}
 	return nil, nil
 }

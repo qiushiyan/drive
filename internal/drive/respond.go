@@ -68,18 +68,21 @@ func (d *Driver) Respond(view, response string) (res *Responded, err error) {
 	case "interrupt":
 		if before != Working {
 			r := &Refused{Reason: fmt.Sprintf("%s is %s; there is no turn to interrupt", o.Label, before)}
-			if jobs := d.Host.Shells(o.Session.Status.PID); len(jobs) > 0 {
+			if jobs := d.jobs(o.Session); len(jobs) > 0 {
 				r.Reason += fmt.Sprintf(", but a background job of its runs: %s", clip(jobs[0].Command, 120))
 				r.Next = "an interrupt stops a turn, not a job; if the job should have ended, have the session stop it: " + d.stopJob(o.View.String(), jobs[0])
 			}
 			return nil, r
 		}
-		keys = a.interruptKeys() // Claude: ctrl+c once (a second quits); Agy: escape twice; Codex: by its vim mode
+		// Claude: ctrl+c once (a second quits); Agy: escape twice; Codex: by its vim mode.
+		if keys, err = a.interruptKeys(); err != nil {
+			return nil, unsent(err, again)
+		}
 	case "clear":
 		if before.onPrompt() {
 			// A prompt draws its options behind the box's ❯, which reads as typed text.
 			return nil, &Refused{Reason: fmt.Sprintf("%s waits on a %s prompt: what reads as typed text is the prompt's options", o.Label, before.promptKind()),
-				Next: d.answerNext(o.Label, o.View.String(), before)}
+				Next: d.answerNext(o, o.View.String(), before)}
 		}
 		if o.Input != turn.InputTyped && a.redrew == "" {
 			return nil, &Refused{Reason: fmt.Sprintf("%s's input box holds nothing typed", o.Label)}
@@ -113,7 +116,7 @@ func (d *Driver) Respond(view, response string) (res *Responded, err error) {
 	moved := response == "clear"
 	for end := d.now().Add(10 * time.Second); !moved && d.now().Before(end); {
 		d.sleep(d.poll() / 2)
-		s, err := session.Locate(d.Term, d.Host, block)
+		s, err := session.Locate(d.Term, d.Host, block, o.Session.ID)
 		if err != nil {
 			continue
 		}
@@ -123,6 +126,11 @@ func (d *Driver) Respond(view, response string) (res *Responded, err error) {
 		}
 		out.After = turnState(s, f)
 		moved = out.After != before || turn.ViewOf(o.Label, s.ID, f) != o.View
+		if response == "interrupt" {
+			// A turn still working that wrote more was not stopped; a new
+			// prompt is a queued one the interrupt let in.
+			moved = out.After != Working || newestID(f) != newestID(o.Frontier)
+		}
 	}
 	if b != nil {
 		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindRespond, Session: o.Label, Action: response, Call: call, View: v.String(), Outcome: string(out.After)})
@@ -143,6 +151,13 @@ func (d *Driver) Respond(view, response string) (res *Responded, err error) {
 		return out, f
 	}
 	return out, nil
+}
+
+func newestID(f turn.Frontier) string {
+	if p := f.Newest(); p != nil {
+		return p.ID
+	}
+	return ""
 }
 
 // Park stops waking the driver for a session and records why. Something on
@@ -282,7 +297,7 @@ func (d *Driver) handAsks(from, to string) ([]string, error) {
 // closable refuses the close of a session that works, waits on a prompt,
 // holds a line someone typed, or runs a background job.
 func (d *Driver) closable(o *Observation, view string) error {
-	st, state := o.Session.Status, o.State()
+	state := o.State()
 	// A session left open is left untouched, so no wake of its own comes:
 	// one that waits on something is parked with why, and with what ends it.
 	park := func(why string) string { return d.run("park", view, text(why)) }
@@ -293,7 +308,7 @@ func (d *Driver) closable(o *Observation, view string) error {
 			Next: d.whenTurnEnds(o) + "; close it then, on the view that comes with it"}
 	case state.onPrompt():
 		return &Refused{Reason: fmt.Sprintf("%s waits on a %s prompt: its turn has not ended", o.Label, state.promptKind()),
-			Next: d.answerNext(o.Label, view, state)}
+			Next: d.answerNext(o, view, state)}
 	case o.Input == turn.InputTyped:
 		// The owner's word, or a step of the driver's own that never went out,
 		// lets the line go: a clear leaves the view as it was.
@@ -301,8 +316,8 @@ func (d *Driver) closable(o *Observation, view string) error {
 			Next: "leave the block, as the line may be the owner's: ask them about it (" + d.askAbout(o.Label, o.Label+"'s input box holds a line nobody sent; is it yours?", "the line stays unsent") +
 				"), then park it: " + park("an unsent line in its input box") +
 				"; once they say it can go, or if it is a step of yours that never went out, clear it and close: " + d.run("respond", view, "clear") + ", then " + d.run("close", view)}
-	case len(d.Host.Shells(st.PID)) > 0:
-		job := d.Host.Shells(st.PID)[0]
+	case len(d.jobs(o.Session)) > 0:
+		job := d.jobs(o.Session)[0]
 		next := "if the job should have ended, have the session stop it, and close it once that turn ends: " + d.stopJob(view, job) +
 			"; if it should run on, park the session until you should look at it again, as nothing wakes you when the job ends: " + parkUntil("a background job still runs")
 		if webhook, _ := d.wakes(o); !webhook {

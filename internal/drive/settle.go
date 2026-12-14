@@ -31,7 +31,11 @@ func (d *Driver) settle(b *batch.Batch, label, block string) error {
 		return nil
 	}
 	var f turn.Frontier
-	s, err := session.Locate(d.Term, d.Host, block)
+	known := ""
+	if m := batch.Find(batch.Members(evs), label); m != nil && m.Block == block {
+		known = m.SID
+	}
+	s, err := session.Locate(d.Term, d.Host, block, known)
 	if err == nil {
 		f, err = s.Frontier()
 	}

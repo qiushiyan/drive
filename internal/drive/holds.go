@@ -191,7 +191,7 @@ func (d *Driver) holder(evs []batch.Event, members []*batch.Member, name, label 
 			hb.kind = holdSending
 			return hb
 		}
-		s, err := session.Locate(d.Term, d.Host, m.Block)
+		s, err := session.Locate(d.Term, d.Host, m.Block, m.SID)
 		if errors.Is(err, session.ErrNoSession) || err != nil && !d.blockExists(m.Block) {
 			return hb
 		}
@@ -388,7 +388,7 @@ func (d *Driver) unfreed(b *batch.Batch, members []*batch.Member, h heldBy, agai
 	case holdPrompt:
 		answer := d.run("read", h.Session, "--pending")
 		if o, err := d.observe(b, members, h.Session); err == nil {
-			answer = d.answerNext(h.Session, o.View.String(), o.State())
+			answer = d.answerNext(o, o.View.String(), o.State())
 		}
 		r.Next = fmt.Sprintf("answer %s's prompt first: %s", h.Session, answer)
 	default:

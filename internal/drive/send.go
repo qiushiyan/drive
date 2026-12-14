@@ -12,7 +12,6 @@ import (
 
 	"github.com/qiushiyan/drive/internal/batch"
 	"github.com/qiushiyan/drive/internal/harness"
-	"github.com/qiushiyan/drive/internal/session"
 	"github.com/qiushiyan/drive/internal/skill"
 	"github.com/qiushiyan/drive/internal/snippet"
 	"github.com/qiushiyan/drive/internal/turn"
@@ -64,25 +63,20 @@ type Sent struct {
 
 // The line a file step is typed as: its path as an @-mention, which Claude
 // Code attaches to the prompt, as the owner attaches a file. A mention taken
-// mid-turn is only words, so a queued step asks for the file to be read.
-// claude-steps matches both word for word to show which snippet a file
-// carried.
-func pointer(path string, queued bool) string {
-	if queued {
+// mid-turn is only words, and Codex attaches none, so a queued step or one
+// to Codex asks for the file to be read. claude-steps matches both word for
+// word to show which snippet a file carried.
+func pointer(path string, ask bool) string {
+	if ask {
 		return "Read " + path + " and do what it asks."
 	}
 	return "@" + path
 }
 
-// codexSkill is line as Codex takes it: a skill is started by a $-mention
-// there, and a slash names only Codex's own commands, so a line that opens
-// with a skill this session has, "/strategic-review 9531", is typed
-// "$strategic-review 9531", and Codex's own /compact stays as it is.
-func (d *Driver) codexSkill(s *session.Session, line string) string {
-	name := skill.Command(line)
-	if name == "" || !skill.Found(d.Cfg.Home, s.Config, s.Dir, name) {
-		return line
-	}
+// dollar is line as Codex takes a skill: started by a $-mention, where a
+// slash names only Codex's own commands, so "/strategic-review 9531" is
+// typed "$strategic-review 9531".
+func dollar(line string) string {
 	i := strings.Index(line, "/")
 	return line[:i] + "$" + line[i+1:]
 }
@@ -140,7 +134,7 @@ func (d *Driver) Send(view string, step Step, opt SendOptions) (sent *Sent, err 
 		return nil, err
 	}
 	dir, gone := d.snippetDir(o, step)
-	p, err := d.plan(dir, o.Session.Config, step, opt.Queue)
+	p, err := d.plan(dir, o.Session.Config, o.Session.HarnessName(), step, opt.Queue)
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +211,7 @@ func (d *Driver) ready(o *Observation, opt SendOptions, step Step) error {
 			call = fmt.Sprintf(" for %s: %s", p.Name, clip(p.Input, 120))
 		}
 		return &Refused{Reason: fmt.Sprintf("%s waits on a %s prompt%s", o.Label, state.promptKind(), call),
-			Next: "answer it first; " + d.answerNext(o.Label, view, state)}
+			Next: "answer it first; " + d.answerNext(o, view, state)}
 	case state == Working && !opt.Queue:
 		if !o.Session.Spec().SupportsQueue {
 			return &Refused{Reason: fmt.Sprintf("%s is working (for %s)", o.Label, since(d.now(), o.Session.Since())),
@@ -245,11 +239,16 @@ func (d *Driver) ready(o *Observation, opt SendOptions, step Step) error {
 
 // answerNext says how to answer the prompt a session waits on, decided on
 // view: two whole commands, and on a question what each does there.
-func (d *Driver) answerNext(label, view string, state State) string {
+func (d *Driver) answerNext(o *Observation, view string, state State) string {
+	label := o.Label
 	approve, deny := d.run("respond", view, "approve"), d.run("respond", view, "deny")
 	if state == BlockedQuestion {
 		return fmt.Sprintf("see the question and its options (%s); %s takes the option ❯ points at, %s dismisses the question and stops the turn, after which a step can answer it in words",
 			d.run("read", label, "--screen"), approve, deny)
+	}
+	if o.Frontier.Pending == nil {
+		// Only Claude Code's transcript names the call a prompt asks about.
+		return fmt.Sprintf("see what it asks on its screen (%s), then answer it: %s, or %s", d.run("read", label, "--screen"), approve, deny)
 	}
 	return fmt.Sprintf("see what it asks (%s), then answer it: %s, or %s", d.run("read", label, "--pending"), approve, deny)
 }
@@ -285,11 +284,16 @@ type plan struct {
 	// only when typed.
 	command   string
 	typedOnly bool
-	asFile    string // why a line goes as a file
-	body      string // a file step's text
-	path      string
-	key       string
-	from      string
+	// codex says it is typed to Codex, which takes a skill as a $-mention
+	// (skill, the one the typed line opens with) and reads a file it is
+	// asked to rather than one mentioned.
+	codex  bool
+	skill  string
+	asFile string // why a line goes as a file
+	body   string // a file step's text
+	path   string
+	key    string
+	from   string
 }
 
 // file is what the step's file holds: the end of a skill's line that did not
@@ -315,12 +319,14 @@ func (p *plan) mode() string {
 	return "typed"
 }
 
-// plan turns a step into what will be typed, for a session working in dir
-// on the account whose configuration is config. A queued step keeps a skill
-// the model can start in its file, since a mention typed mid-turn attaches
-// nothing.
-func (d *Driver) plan(dir, config string, step Step, queue bool) (*plan, error) {
-	p := &plan{step: step}
+// plan turns a step into what will be typed, for a session of CLI cli
+// working in dir on the account whose configuration is config. A queued
+// step keeps a skill the model can start in its file, since a mention
+// typed mid-turn attaches nothing. A skill is resolved here, once, where the
+// session looks for it.
+func (d *Driver) plan(dir, config, cli string, step Step, queue bool) (*plan, error) {
+	p := &plan{step: step, codex: cli == harness.Codex}
+	where := skill.Where{Home: d.Cfg.Home, Config: config, Dir: dir, Agents: p.codex}
 	switch {
 	case step.Line != "":
 		line := strings.TrimSpace(step.Line)
@@ -354,6 +360,9 @@ func (d *Driver) plan(dir, config string, step Step, queue bool) (*plan, error) 
 			return nil, &Refused{Reason: fmt.Sprintf("%s is empty", step.File)}
 		}
 	}
+	if name := skill.Command(p.typed); p.codex && name != "" && !harness.CodexCommand(name) && where.Found(name) {
+		p.skill = name
+	}
 	if p.body != "" {
 		first := firstLine(p.body)
 		if name := skill.Command(first); name != "" {
@@ -363,10 +372,15 @@ func (d *Driver) plan(dir, config string, step Step, queue bool) (*plan, error) 
 			// the same way under its key, as planlab's handle-review does with
 			// words after it; claude-steps knows it by the skill, and by the
 			// snippet's opening where the line typed holds it.
-			p.typedOnly = skill.TypedOnly(d.Cfg.Home, config, dir, name)
-			switch found := skill.Found(d.Cfg.Home, config, dir, name); {
+			// Codex starts a skill a $-mention names, whatever its file says
+			// of the model starting it.
+			p.typedOnly = !p.codex && where.TypedOnly(name)
+			switch found := where.Found(name); {
 			case p.typedOnly || !queue && found:
 				p.command, p.body = typedHead(first, p.body)
+				if p.codex && !harness.CodexCommand(name) {
+					p.skill = name
+				}
 			case !found && !strings.ContainsAny(name, ":/") && !strings.Contains(strings.Fields(first)[0][1:], "/") && p.asFile == "":
 				// A plugin's skill is not looked for, so only a plain name is said to be missing.
 				p.asFile = fmt.Sprintf("its first line names /%s, a skill this session does not have", name)
@@ -500,16 +514,16 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 			if err != nil {
 				return err
 			}
-			p.path, p.typed = path, p.command+" "+pointer(path, false)
+			p.path, p.typed = path, p.command+" "+pointer(path, p.codex)
 		case p.file() != "":
 			path, err := b.SaveSend(o.Label, []byte(p.file()+"\n"))
 			if err != nil {
 				return err
 			}
-			p.path, p.typed = path, pointer(path, opt.Queue)
+			p.path, p.typed = path, pointer(path, opt.Queue || p.codex)
 		}
-		if o.Session.HarnessName() == harness.Codex {
-			p.typed = d.codexSkill(o.Session, p.typed)
+		if p.skill != "" && skill.Command(p.typed) == p.skill {
+			p.typed, a.skill = dollar(p.typed), p.skill
 		}
 		if an := opt.Answer; an != nil {
 			add = append(add, batch.Event{At: d.now(), Kind: batch.KindAnswer, Ref: an.Ask, Source: an.Source, Took: an.Took, Explained: an.Explained, Intent: intent})
@@ -542,12 +556,10 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 		record(e)
 	}
 
-	hadSID := o.Session.ID != ""
 	outcome, err := a.deliver(p.typed)
-	if !hadSID && o.Session.ID != "" {
-		// Fresh agy session acquired its conversation id on first prompt.
-		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindOpen, Session: o.Label, Block: o.Session.Block,
-			SID: o.Session.ID, Account: o.Session.Account, Dir: o.Session.Dir, Harness: harnessField(o.Session.HarnessName())})
+	if berr := a.bind(o); berr != nil && err == nil {
+		err = &Failed{What: fmt.Sprintf("the step reached %s, and the conversation it runs (%s) could not be put on record: %v", o.Label, o.Session.ID, berr),
+			Next: "read it, which puts it on record when it can: " + d.run("read", o.Label)}
 	}
 	sent := &Sent{Label: o.Label, Outcome: outcome, Typed: p.typed, Path: p.path, From: p.from, AsFile: p.asFile, Freed: freed}
 	if outcome != "" {

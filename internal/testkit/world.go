@@ -59,6 +59,8 @@ type World struct {
 	// presses, fail, as a busy Rex server sometimes does.
 	StatusFails int
 	KeyFails    int
+	// CaptureFails makes the next screen captures fail, as while Rex is busy.
+	CaptureFails int
 	// BlocksFail makes the next listings of Rex's blocks fail, as they do
 	// while the Rex server is down.
 	BlocksFail int
@@ -144,6 +146,24 @@ type Claude struct {
 	stale  bool     // the turn ended without a hook firing, so Rex's record is old
 	queue  []string // prompts typed while busy, oldest first; "" for a slash command
 	turnID string   // the Codex turn running or last run
+	// firstPrompt is a Codex thread's first prompt, which binds it.
+	firstPrompt string
+	// Untellable makes a Codex TUI's thread one timing cannot tell from
+	// another TUI's, as two started together in one directory are.
+	Untellable bool
+	// Notice is a line Codex shows above its composer, such as its word on a
+	// command it does not have.
+	Notice string
+	// Tinted draws a Codex composer in a background colour of its own,
+	// which Codex does when the terminal tells it its colours.
+	Tinted bool
+	// FooterSays, when set, is the vim mode a Codex footer shows whatever
+	// mode its composer is in: a footer drawn mid-change.
+	FooterSays string
+	// Terminals is how many background terminals a Codex TUI's thread
+	// runs, which its status line counts: an interrupted command runs on
+	// as one until it ends (0.177.4).
+	Terminals int
 	// SlowTool keeps an approved tool call running until ToolDone: Rex
 	// hears nothing until its PostToolUse, so it reads blocked meanwhile.
 	SlowTool bool
@@ -152,6 +172,7 @@ type Claude struct {
 	SlowCompact bool
 	crashed     bool      // the process is gone; Rex was never told
 	started     time.Time // when a codex TUI started, which its thread's id says
+	drawsAt     time.Time // when a codex TUI draws its composer: Rex reads it idle a moment before
 
 	// Reply decides what a taken prompt does. The default answers "ok" and
 	// ends the turn, or says it cannot start a skill that starts only when
@@ -399,6 +420,11 @@ func (c *Claude) Write(rows ...map[string]any) {
 	}
 }
 
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 // uuid names a transcript entry. Each world counts its own, so a view's
 // hash, and the output that prints it, is the same however many worlds
 // ran before.
@@ -413,8 +439,25 @@ func command(text string) bool { return strings.HasPrefix(text, "/") }
 func (c *Claude) Prompt(text string) {
 	if c.Harness == harness.Codex {
 		c.codexTurn()
+		if c.firstPrompt == "" {
+			c.firstPrompt = text
+		}
+		content := []map[string]any{{"type": "text", "text": text, "text_elements": []any{}}}
+		if name, ok := strings.CutPrefix(strings.Fields(text + " ")[0], "$"); ok {
+			// Codex resolves a $-mention of a skill it finds, in its
+			// directory or one above it in the world, to the skill.
+		find:
+			for dir := c.Cwd; strings.HasPrefix(dir, c.w.Root); dir = filepath.Dir(dir) {
+				for _, kind := range []string{".claude", ".agents"} {
+					if path := filepath.Join(dir, kind, "skills", name, "SKILL.md"); fileExists(path) {
+						content = append(content, map[string]any{"type": "skill", "name": name, "path": path})
+						break find
+					}
+				}
+			}
+		}
 		c.Write(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "item_completed", "turn_id": c.turnID,
-			"item": map[string]any{"type": "UserMessage", "id": c.w.codexID(c.w.now()), "content": []map[string]any{{"type": "text", "text": text, "text_elements": []any{}}}}}})
+			"item": map[string]any{"type": "UserMessage", "id": c.w.codexID(c.w.now()), "content": content}}})
 		return
 	}
 	if c.Harness == harness.Agy {
@@ -859,6 +902,10 @@ func (w *World) Capture(block string, vt bool) (string, error) {
 	if w.isDown() {
 		return "", down("capture")
 	}
+	if w.CaptureFails > 0 {
+		w.CaptureFails--
+		return "", fmt.Errorf("rex capture: connection refused")
+	}
 	c, ok := w.blocks[block]
 	if !ok {
 		return "", noBlock("capture", block)
@@ -871,23 +918,54 @@ func (w *World) Capture(block string, vt bool) (string, error) {
 		// one behind the ❯ the box uses, as seen live.
 		return "Do you want to proceed?\r\n❯ 1. Yes\r\n  2. No, and tell Claude what to do differently (esc)\r\n", nil
 	}
+	if c.Harness == harness.Codex && c.w.now().Before(c.drawsAt) {
+		return ">_ OpenAI Codex (v0.177.4)\r\n   ~/work\r\n", nil
+	}
 	if c.Harness == harness.Codex {
-		// The composer over its background colour, its placeholder dim, then
-		// the footer, the vim mode placed with a cursor move (0.177.4).
-		bg := "\x1b[48;2;231;230;223m"
+		// The composer as 0.177.4 draws it: a box tinted in a colour of its
+		// own, or plain between two rules when the terminal tells it no
+		// colours (as drive's own launches showed), the › bold on its first
+		// line, a draft's further lines below it, the placeholder dim; then
+		// the footer, the vim mode placed with a cursor move.
+		bg, top, bottom := "", "\x1b[0m\x1b[38;2;128;128;128m────────────\x1b[0m\r\n", "\x1b[0m\x1b[38;2;128;128;128m────────────\x1b[0m\r\n"
+		if c.Tinted {
+			bg = "\x1b[48;2;231;230;223m"
+			top = "\x1b[0m" + bg + "      \x1b[0m\r\n"
+			bottom = top
+		}
+		pad := top
+		first, rest, _ := strings.Cut(c.Input, "\n")
 		box := "\x1b[2m" + bg + "Ask Codex to do anything"
 		if c.Input != "" {
-			box = bg + c.Input
+			box = bg + first
+		}
+		var draft strings.Builder
+		for line := range strings.SplitSeq(rest, "\n") {
+			if rest != "" {
+				draft.WriteString("\x1b[0m" + bg + "   " + line + "\x1b[0m\r\n")
+			}
 		}
 		mode := "INSERT"
 		if c.Normal {
 			mode = "NORMAL"
 		}
-		working := ""
-		if c.State == "working" {
-			working = "• Working (6s • esc to interrupt)\r\n"
+		if c.FooterSays != "" {
+			mode = c.FooterSays
 		}
-		return working + "\x1b[0m\x1b[1m" + bg + "›\x1b[0m" + bg + " \x1b[0m" + box + "\x1b[0m\r\n" +
+		working, terminals := "", ""
+		if c.Terminals > 0 {
+			terminals = fmt.Sprintf(" · %d background terminal running · /ps to view · /stop to close", c.Terminals)
+		}
+		switch {
+		case c.State == "working":
+			working = "• Working (6s • esc to interrupt)" + terminals + "\r\n"
+		case terminals != "":
+			working = " " + terminals[3:] + "\r\n"
+		}
+		if c.Notice != "" {
+			working = c.Notice + "\r\n" + working
+		}
+		return working + pad + "\x1b[0m\x1b[1m" + bg + "›\x1b[0m" + bg + " \x1b[0m" + box + "\x1b[0m\r\n" + draft.String() + bottom +
 			"\x1b[2C\x1b[0mmain · Context 1% used · No changes\r\n" +
 			"\x1b[2C\x1b[0m← for agents · ? for shortcuts\x1b[121C\x1b[0m\x1b[38;5;2m" + mode + "\x1b[0m · f2 to view", nil
 	}
@@ -1045,6 +1123,11 @@ func (w *World) Key(block string, keys ...string) error {
 				c.set("working", "", "")
 				continue
 			}
+			if c.Harness == harness.Codex && strings.HasPrefix(text, "/") && !harness.CodexCommand(strings.TrimPrefix(strings.Fields(text)[0], "/")) {
+				// Codex keeps a line it has no command for, and says so (0.177.4).
+				c.Input, c.Notice = text, "• Unrecognized command '"+strings.Fields(text)[0]+"'. Type \"/\" for a list of supported commands."
+				continue
+			}
 			if c.Harness == harness.Codex && text == "/compact" {
 				c.codexCompact()
 				c.set("done", "", "")
@@ -1198,6 +1281,7 @@ func (w *World) open(o rex.Open) string {
 	switch {
 	case isCodex:
 		c = w.addCodex(o.Label, o.Dir)
+		c.drawsAt = w.now().Add(time.Second) // a TUI drive launched draws its box a moment after Rex hears it
 		c.Model = launchFlag(line, "--model")
 		if _, after, ok := strings.Cut(line, "model_reasoning_effort="); ok {
 			c.Effort = strings.Trim(strings.Fields(after)[0], "';")
@@ -1361,15 +1445,39 @@ func (w *World) Transcript(id string) string {
 	return ""
 }
 
-func (w *World) CodexThread(pid int) (id, home string) {
+// CodexThread is what the real host finds: the thread drive bound the TUI
+// to while it is the TUI's own, none before a prompt, else the TUI's
+// thread, unless Untellable says timing cannot tell it from a neighbour's.
+func (w *World) CodexThread(pid int, known string, prompted bool) (id, home string, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, c := range w.blocks {
-		if c.PID == pid && c.Harness == harness.Codex {
-			return c.SID, c.Config
+		if c.PID != pid || c.Harness != harness.Codex {
+			continue
+		}
+		switch {
+		case known != "" && known == c.SID:
+			return known, c.Config, nil
+		case !prompted || c.SID == "":
+			return "", c.Config, nil
+		case c.Untellable:
+			return "", c.Config, &session.CodexUnknown{Why: "another Codex TUI started near it in " + c.Cwd}
+		}
+		return c.SID, c.Config, nil
+	}
+	return "", "", nil
+}
+
+// CodexThreadOf is the TUI's thread when its first prompt is text.
+func (w *World) CodexThreadOf(pid int, text string) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, c := range w.blocks {
+		if c.PID == pid && c.Harness == harness.Codex && c.SID != "" && c.firstPrompt == strings.TrimSpace(text) {
+			return c.SID
 		}
 	}
-	return "", ""
+	return ""
 }
 
 func (w *World) AgyConversation(pid int) (id, appData string) {

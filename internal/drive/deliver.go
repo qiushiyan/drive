@@ -2,10 +2,12 @@ package drive
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/qiushiyan/drive/internal/batch"
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/session"
 	"github.com/qiushiyan/drive/internal/skill"
 	"github.com/qiushiyan/drive/internal/turn"
@@ -28,7 +30,7 @@ func (a *action) deliver(line string) (string, error) {
 	// Take the garbled turn back only while it is the one running: Ctrl+C
 	// stops whatever turn is, and once that turn ended its work is done.
 	block := o.Session.Block
-	s, err := session.Locate(d.Term, d.Host, block)
+	s, err := session.Locate(d.Term, d.Host, block, o.Session.ID)
 	var f turn.Frontier
 	if err == nil {
 		f, err = s.Frontier()
@@ -37,8 +39,25 @@ func (a *action) deliver(line string) (string, error) {
 		return batch.SendGarbled, &Failed{What: fmt.Sprintf("%s received the line without its start (%q), and that turn is not one drive can take back", o.Label, clip(got.Text, 120)),
 			Next: fmt.Sprintf("read what it made of it (%s) before sending the step again", d.run("read", o.Label))}
 	}
-	_ = a.press(a.interruptKeys()...)
-	d.sleep(d.poll())
+	keys, err := a.interruptKeys()
+	if err == nil {
+		err = a.press(keys...)
+	}
+	stopped := false
+	for i := 0; err == nil && i < 5 && !stopped; i++ {
+		d.sleep(d.poll())
+		if s, lerr := session.Locate(d.Term, d.Host, block, o.Session.ID); lerr == nil {
+			if f, ferr := s.Frontier(); ferr == nil {
+				stopped = turnState(s, f) != Working
+			}
+		}
+	}
+	if !stopped {
+		// Typed again over a turn still working, the line would reach it
+		// as a step mid-turn.
+		return batch.SendGarbled, &Failed{What: fmt.Sprintf("%s received the line without its start (%q), and the turn it started did not stop", o.Label, clip(got.Text, 120)),
+			Next: fmt.Sprintf("read what it made of it (%s); interrupt it if it works on the wrong thing: %s", d.run("read", o.Label), d.run("respond", viewNow(o), "interrupt"))}
+	}
 	glyph := o.Session.Spec().PromptGlyph
 	for range 5 {
 		screen, err := d.Term.Capture(block, true)
@@ -97,9 +116,16 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 	for end := d.now().Add(limit); d.now().Before(end); {
 		d.sleep(d.poll())
 		if o.Session.ID == "" {
-			// A fresh session registers before its first prompt creates the transcript.
-			if s, err := session.Locate(d.Term, d.Host, block); err == nil {
-				o.Session = s
+			// A fresh session names its conversation once its first prompt
+			// creates the transcript. A Codex thread is this TUI's when its
+			// first prompt is the line typed here, which no timing can say.
+			if ch, ok := d.Host.(session.CodexHost); ok && o.Session.HarnessName() == harness.Codex {
+				o.Session.ID = ch.CodexThreadOf(o.Session.PID, want)
+			}
+			if o.Session.ID == "" {
+				if s, err := session.Locate(d.Term, d.Host, block); err == nil {
+					o.Session = s
+				}
 			}
 		}
 		f, err := o.Session.Frontier()
@@ -108,6 +134,15 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 		}
 		p := f.Newest()
 		if p == nil || p.ID == before {
+			if o.Session.HarnessName() == harness.Codex && strings.HasPrefix(want, "/") {
+				// Codex keeps a line it has no command for in its box, and
+				// says so; nothing reaches the transcript.
+				cmd := strings.Fields(want)[0]
+				if screen, err := d.Term.Capture(block, false); err == nil && strings.Contains(screen, "Unrecognized command '"+cmd+"'") {
+					return batch.SendUnknown, nil, &Failed{What: fmt.Sprintf("Codex has no command %s, and %s's box still holds the line", cmd, o.Label),
+						Next: fmt.Sprintf("clear it (%s); a skill this session has goes as written and is typed as Codex's $-mention, and one it lacks cannot be started", d.run("respond", viewNow(o), "clear"))}
+				}
+			}
 			continue
 		}
 		got := received(line, *p)
@@ -123,6 +158,11 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 		case "":
 			continue
 		case batch.SendArrived:
+			if a.skill != "" && !slices.Contains(p.Skills, a.skill) {
+				// Codex found no such skill: the turn runs on the line's words.
+				return batch.SendArrived, nil, &Failed{What: fmt.Sprintf("the line reached %s, and Codex found no skill named %s in it, so it works on the line's words alone", o.Label, a.skill),
+					Next: fmt.Sprintf("read what it makes of it (%s); interrupt it if it works on the wrong thing: %s", d.run("read", o.Label), d.run("respond", viewNow(o), "interrupt"))}
+			}
 			return batch.SendArrived, nil, d.checkAnswer(o, p.At, p.Seq)
 		case batch.SendQueued:
 			return batch.SendQueued, nil, nil
@@ -207,8 +247,12 @@ func (d *Driver) checkAnswer(o *Observation, at time.Time, seq int) error {
 			}
 			return failed
 		}
-		if f.Last != nil && ((seq > 0 && f.Last.Seq > seq) || (seq == 0 && !f.Last.At.Before(at))) {
-			return nil
+		// Anything the turn said is past the failure that ends it at once;
+		// a harness that answers a turn only once it ends says it first.
+		for _, e := range []*turn.Entry{f.Last, f.Reply} {
+			if e != nil && ((seq > 0 && e.Seq > seq) || (seq == 0 && !e.At.Before(at))) {
+				return nil
+			}
 		}
 		if st, err := d.Term.Status(o.Session.Block); err == nil && st != nil && st.Kind == "auth" {
 			return &Failed{Login: true, What: fmt.Sprintf("%s's login was rejected (account %s)", o.Label, o.Session.Account), Next: d.relaunchHint(o)}

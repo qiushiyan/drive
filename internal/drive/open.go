@@ -164,10 +164,10 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 	if !step.empty() && !composed {
 		// The account is the launcher's choice, so skills are read from the default one.
 		config := filepath.Join(d.Cfg.Home, ".claude")
-		if opt.CLI == harness.Codex {
+		if cli, _ := harness.Normalize(opt.CLI); cli == harness.Codex {
 			config = filepath.Join(d.Cfg.Home, ".codex")
 		}
-		if _, err := d.plan(opt.Dir, config, step, false); err != nil {
+		if _, err := d.plan(opt.Dir, config, opt.CLI, step, false); err != nil {
 			return nil, err
 		}
 	}
@@ -247,7 +247,7 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 	if err := b.Append(batch.Event{At: d.now(), Kind: batch.KindOpen, Session: label, Intent: intent, Block: block, Dir: dir, Model: opt.Model, Effort: opt.Effort, Harness: harnessField(opt.CLI), Ref: opt.Resume, Outcome: "starting"}); err != nil {
 		return nil, d.unrecorded(label, block, err)
 	}
-	s, err := d.awaitSession(block, opt.CLI, 90*time.Second)
+	s, err := d.awaitSession(block, opt.CLI, opt.Resume, 90*time.Second)
 	if err != nil {
 		screen, _ := d.Term.Capture(block, false)
 		f := &Failed{What: fmt.Sprintf("%s did not start in block %s within 90 s; its screen ends:\n%s", harness.Lookup(opt.CLI).Title, rex.Short(block), tail(strings.TrimSpace(screen), 600)),
@@ -280,22 +280,36 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 			out.Sent.Watched = watched
 		}
 	}()
+	// Rex hears a CLI start a moment before it draws its box (Codex
+	// 0.177.4), so an open ends once the box is drawn; one that shows none
+	// a few seconds on is on something else, a dialog most often.
+	evs, err := b.Events()
+	if err != nil {
+		return out, err
+	}
+	if a.o, err = d.observeBlock(b, batch.Members(evs), label, block); err != nil {
+		return out, err
+	}
+	for end := d.now().Add(10 * time.Second); a.o.Input == turn.InputUnknown && d.now().Before(end); {
+		d.sleep(d.poll() / 2)
+		if a.o, err = d.observeBlock(b, batch.Members(evs), label, block); err != nil {
+			return out, err
+		}
+	}
 	if step.empty() {
 		return out, nil
 	}
-	f, _ := s.Frontier()
-	a.o = &Observation{in: b, Label: label, Session: s, Frontier: f, View: turn.ViewOf(label, s.ID, f)}
-	p, err := d.plan(s.Dir, s.Config, step, false)
+	// The first step is read for as any step is: a CLI that came up on a
+	// prompt or a dialog takes no line typed into it.
+	if err := d.ready(a.o, SendOptions{Hold: opt.Hold}, step); err != nil {
+		return out, err
+	}
+	p, err := d.plan(a.o.Session.Dir, a.o.Session.Config, a.o.Session.HarnessName(), step, false)
 	if err != nil {
 		return out, err
 	}
 	out.Sent, err = a.send(p, SendOptions{Hold: opt.Hold}, a.o.View.String())
-	if s.ID == "" && a.o.Session.ID != "" {
-		// On agy and codex, the session's id is known once the first prompt lands.
-		out.Session = a.o.Session.ID
-		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindOpen, Session: label, Block: block,
-			SID: a.o.Session.ID, Account: a.o.Session.Account, Dir: a.o.Session.Dir, Model: opt.Model, Effort: opt.Effort, Harness: harnessField(a.o.Session.HarnessName()), Ref: opt.Resume})
-	}
+	out.Session = a.o.Session.ID // on agy and codex, known once the first prompt lands
 	return out, err
 }
 
@@ -501,15 +515,19 @@ func (d *Driver) launchLine(opt OpenOptions) string {
 	})
 }
 
-// awaitSession waits for the coding-agent CLI to start in a block and report
-// its status in Rex. Claude Code registers its session id before its first
-// prompt; Agy/Neon reports idle in Rex and allocates its conversation id on
-// its first prompt (PromptBeforeID).
-func (d *Driver) awaitSession(block, cli string, limit time.Duration) (*session.Session, error) {
+// awaitSession waits for the coding-agent CLI asked for to start in a block
+// and report its status in Rex, on the conversation it was asked to resume
+// when one was named. Claude Code registers its session id before its first
+// prompt; agy and Codex report idle in Rex and name their conversation once
+// their first prompt lands (PromptBeforeID).
+func (d *Driver) awaitSession(block, cli, resume string, limit time.Duration) (*session.Session, error) {
 	spec := harness.Lookup(cli)
 	for end := d.now().Add(limit); d.now().Before(end); d.sleep(d.poll()) {
-		s, err := session.Locate(d.Term, d.Host, block)
-		if err == nil && (s.ID != "" || spec.PromptBeforeID) && s.Status.State != "" && s.Status.State != "working" {
+		s, err := session.Locate(d.Term, d.Host, block, resume)
+		if err != nil || s.HarnessName() != spec.Name || resume != "" && s.ID != "" && s.ID != resume {
+			continue
+		}
+		if (s.ID != "" || spec.PromptBeforeID) && s.Status.State != "" && s.Status.State != "working" {
 			return s, nil
 		}
 	}
