@@ -32,7 +32,7 @@ const (
 type Reading struct {
 	Label   string
 	SID     string // the session/conversation id
-	Harness string // "" / "claude", or "agy"
+	Harness string // "" / "claude", "agy" or "codex"
 	Goal    string // what it sets out to do, as recorded for the owner
 	State   State
 	Account string
@@ -199,7 +199,7 @@ func (d *Driver) readText(r *Reading, f turn.Frontier, mode ReadMode, n int, zon
 type Row struct {
 	Label    string
 	SID      string
-	Harness  string // "" / "claude", or "agy"
+	Harness  string // "" / "claude", "agy" or "codex"
 	Block    string
 	Window   string
 	State    State

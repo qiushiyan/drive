@@ -91,6 +91,7 @@ func (d *Driver) wait(ref string, planFor func(o *Observation, t Turn, stable ti
 	var last string
 	stable := d.now()
 	misses := 0
+	read := false // a session was read here: what can no longer be read has gone
 	for {
 		o, err := d.observe(b, members, ref)
 		if errors.Is(err, rex.ErrNoServer) {
@@ -110,6 +111,11 @@ func (d *Driver) wait(ref string, planFor func(o *Observation, t Turn, stable ti
 				d.sleep(d.poll())
 				continue
 			}
+			if m := batch.Find(members, ref); m == nil && !read {
+				// A block outside the batch whose program drive cannot read
+				// ran no session that could end: there is nothing to wait for.
+				return nil, r
+			}
 			e := &Ending{Label: ref, State: Gone, Msg: r.Reason, post: posting{why: whyGone, due: d.now()},
 				Next: fmt.Sprintf("%s lists what runs; if %s still runs there, watch it again: %s", d.run("status"), ref, d.run("watch", ref))}
 			if m := batch.Find(members, ref); m != nil {
@@ -120,7 +126,7 @@ func (d *Driver) wait(ref string, planFor func(o *Observation, t Turn, stable ti
 			}
 			return e, nil
 		}
-		misses = 0
+		misses, read = 0, true
 		key := string(o.State()) + o.Session.Since().String()
 		if key != last {
 			last, stable = key, d.now()

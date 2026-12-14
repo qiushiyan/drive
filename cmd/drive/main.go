@@ -134,7 +134,7 @@ func callerFrom(getenv func(string) string, home string) drive.Caller {
 
 var app = clikit.App{
 	Name:        "drive",
-	Description: "drive runs Claude Code sessions in Rex for their owner: read where each stands, send its next step, answer its prompts, and be woken when its turn ends.",
+	Description: "drive runs coding-agent sessions (Claude Code, Antigravity CLI or Codex) in Rex for their owner: read where each stands, send its next step, answer its prompts, and be woken when its turn ends.",
 	New:         func() any { return &CLI{} },
 	Options: []kong.Option{
 		kong.Bind(wiring(machine)),

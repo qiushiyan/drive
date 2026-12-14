@@ -55,11 +55,13 @@ func Found(home, config, dir, name string) bool {
 func searchPath(home, config, dir string) []string {
 	var out []string
 	if dir != "" {
-		out = append(out, filepath.Join(dir, ".claude/skills"))
+		out = append(out, filepath.Join(dir, ".claude/skills"), filepath.Join(dir, ".agents/skills"))
 		git := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel")
 		git.Env = gitenv.Env()
 		if top, err := git.Output(); err == nil {
-			out = append(out, filepath.Join(strings.TrimSpace(string(top)), ".claude/skills"))
+			// Codex and Antigravity CLI find a repository's skills under .agents.
+			top := strings.TrimSpace(string(top))
+			out = append(out, filepath.Join(top, ".claude/skills"), filepath.Join(top, ".agents/skills"))
 		}
 	}
 	if config != "" {

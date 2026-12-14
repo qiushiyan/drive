@@ -37,7 +37,7 @@ func (a *action) deliver(line string) (string, error) {
 		return batch.SendGarbled, &Failed{What: fmt.Sprintf("%s received the line without its start (%q), and that turn is not one drive can take back", o.Label, clip(got.Text, 120)),
 			Next: fmt.Sprintf("read what it made of it (%s) before sending the step again", d.run("read", o.Label))}
 	}
-	_ = a.press(o.Session.Spec().InterruptKeys...)
+	_ = a.press(a.interruptKeys()...)
 	d.sleep(d.poll())
 	glyph := o.Session.Spec().PromptGlyph
 	for range 5 {

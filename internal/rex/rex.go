@@ -47,7 +47,7 @@ func IsSessionID(ref string) bool { return strings.HasPrefix(ref, "session:") }
 // program_status: idle, working, done, blocked (Kind permission, question or
 // auth) or error.
 type Status struct {
-	App       string // "claude" or "antigravity"; empty treated as "claude"
+	App       string // "claude", "antigravity" or "codex"; empty treated as "claude"
 	State     string
 	Kind      string
 	Msg       string
@@ -255,6 +255,8 @@ func (c CLI) Status(block string) (*Status, error) {
 			app = "claude"
 		case r.App == "antigravity" || r.EffectiveApp == "antigravity" || r.ID == "antigravity":
 			app = "antigravity"
+		case r.App == "codex" || r.EffectiveApp == "codex" || r.ID == "codex":
+			app = "codex"
 		default:
 			continue
 		}

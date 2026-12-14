@@ -17,7 +17,7 @@ import (
 
 // OpenOptions shape a new session.
 type OpenOptions struct {
-	CLI     string // coding-agent CLI: "" / "claude" (default) or "neon" / "agy"
+	CLI     string // coding-agent CLI: "" / "claude" (default), "neon" / "agy", or "codex" / "cx"
 	Dir     string
 	Resume  string // a session id to resume instead of starting fresh
 	Account string // run on this account (x-<account>); "" lets the launcher choose
@@ -39,9 +39,9 @@ type OpenOptions struct {
 type Opened struct {
 	Label   string
 	Block   string
-	Harness string // "" / "claude", or "agy"
+	Harness string // "" / "claude", "agy" or "codex"
 	Account string
-	Session string  // its session id ("" on fresh idle agy until first prompt)
+	Session string  // its session id ("" on a fresh idle agy or codex until its first prompt)
 	Sent    *Sent   // the first step, when one was given
 	Placed  *Pickup // the brief brief placed for it, when it picked one up
 	Parked  string  // why, for a parked label whose own conversation was resumed with no step
@@ -163,7 +163,11 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 	whole := d.openCommand(label, asked, step) // the open as it was asked for, its step on it
 	if !step.empty() && !composed {
 		// The account is the launcher's choice, so skills are read from the default one.
-		if _, err := d.plan(opt.Dir, filepath.Join(d.Cfg.Home, ".claude"), step, false); err != nil {
+		config := filepath.Join(d.Cfg.Home, ".claude")
+		if opt.CLI == harness.Codex {
+			config = filepath.Join(d.Cfg.Home, ".codex")
+		}
+		if _, err := d.plan(opt.Dir, config, step, false); err != nil {
 			return nil, err
 		}
 	}
@@ -246,11 +250,7 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 	s, err := d.awaitSession(block, opt.CLI, 90*time.Second)
 	if err != nil {
 		screen, _ := d.Term.Capture(block, false)
-		who := "Claude Code"
-		if opt.CLI == harness.Agy {
-			who = "Antigravity CLI (neon)"
-		}
-		f := &Failed{What: fmt.Sprintf("%s did not start in block %s within 90 s; its screen ends:\n%s", who, rex.Short(block), tail(strings.TrimSpace(screen), 600)),
+		f := &Failed{What: fmt.Sprintf("%s did not start in block %s within 90 s; its screen ends:\n%s", harness.Lookup(opt.CLI).Title, rex.Short(block), tail(strings.TrimSpace(screen), 600)),
 			// drive closes only a block with a coding-agent session in it; this one has none.
 			Next: fmt.Sprintf("close the block once you have read why (rex block close %s), then open it again: %s", block, whole)}
 		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindFailure, Session: label, Block: block, Reason: f.What})
@@ -291,7 +291,7 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 	}
 	out.Sent, err = a.send(p, SendOptions{Hold: opt.Hold}, a.o.View.String())
 	if s.ID == "" && a.o.Session.ID != "" {
-		// On agy, the conversation id is allocated when the first prompt lands.
+		// On agy and codex, the session's id is known once the first prompt lands.
 		out.Session = a.o.Session.ID
 		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindOpen, Session: label, Block: block,
 			SID: a.o.Session.ID, Account: a.o.Session.Account, Dir: a.o.Session.Dir, Model: opt.Model, Effort: opt.Effort, Harness: harnessField(a.o.Session.HarnessName()), Ref: opt.Resume})

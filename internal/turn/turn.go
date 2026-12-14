@@ -1,5 +1,6 @@
-// Package turn reads where a Claude Code session's turn stands from its
-// transcript: the prompts it took, the newest still queued, its newest
+// Package turn reads where a coding-agent session's turn stands from its
+// transcript (Claude Code's JSONL, Antigravity CLI's transcript_full.jsonl or
+// a Codex rollout): the prompts it took, the newest still queued, its newest
 // reply, an API error that ended the turn, and a tool call it waits on. It is
 // pure: a path or bytes in, facts out.
 package turn
@@ -35,6 +36,9 @@ type Entry struct {
 	At   time.Time
 	Text string
 	turn int // which turn wrote it, by the rows that start one
+	// local says it is a local command's output with its markup gone, as
+	// a Codex compaction's answer is written.
+	local bool
 }
 
 // APIError is an API failure that ended the turn after the newest prompt.
@@ -107,6 +111,9 @@ func (f Frontier) Newest() *Prompt {
 // Local says it is such an output.
 func (f Frontier) Answer() (e *Entry, local bool) {
 	if f.Last != nil && (f.Reply == nil || afterEntry(f.Last, f.Reply)) {
+		if f.Last.local {
+			return f.Last, true
+		}
 		if out, ok := localOutput(f.Last.Text); ok {
 			return &Entry{ID: f.Last.ID, Seq: f.Last.Seq, At: f.Last.At, Text: out, turn: f.Last.turn}, true
 		}
@@ -296,6 +303,7 @@ func Read(r io.Reader) (Frontier, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	seq := 0
+	var codex codexTurn
 	for sc.Scan() {
 		line := sc.Bytes()
 		if len(bytes.TrimSpace(line)) == 0 {
@@ -310,6 +318,13 @@ func Read(r io.Reader) (Frontier, error) {
 			var ar agyRow
 			if json.Unmarshal(line, &ar) == nil {
 				f.applyAgy(ar, seq)
+			}
+			continue
+		}
+		if isCodexType(e.Type) {
+			var cr codexRow
+			if json.Unmarshal(line, &cr) == nil {
+				f.applyCodex(&codex, cr, seq)
 			}
 			continue
 		}

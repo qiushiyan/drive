@@ -251,9 +251,18 @@ func (a *action) typeInto(text string) error {
 func (a *action) insert() error {
 	o := a.o
 	glyph := o.Session.Spec().PromptGlyph
-	if o.Session.HarnessName() == harness.Agy {
+	switch o.Session.HarnessName() {
+	case harness.Agy:
 		screen, err := a.d.Term.Capture(o.Session.Block, true)
 		if err != nil || !strings.Contains(screen, "-- NORMAL --") {
+			return nil
+		}
+		return a.typeInto("i")
+	case harness.Codex:
+		// Codex's footer says which mode its composer is in; an Esc, an
+		// interrupt's included, leaves it in NORMAL (0.177.4).
+		screen, err := a.d.Term.Capture(o.Session.Block, true)
+		if err != nil || turn.CodexMode(screen) != "NORMAL" {
 			return nil
 		}
 		return a.typeInto("i")
@@ -312,6 +321,21 @@ func (a *action) clearBox(again string) (kind turn.InputKind, typed string, err 
 		}
 	}
 	return kind, typed, nil
+}
+
+// interruptKeys are the keys that stop the session's working turn. Codex
+// in vim mode takes a first Esc to leave INSERT, so its footer decides
+// whether one more is needed: one in NORMAL mode or with vim mode off, two
+// in INSERT.
+func (a *action) interruptKeys() []string {
+	o := a.o
+	keys := o.Session.Spec().InterruptKeys
+	if o.Session.HarnessName() == harness.Codex {
+		if screen, err := a.d.Term.Capture(o.Session.Block, true); err == nil && turn.CodexMode(screen) != "INSERT" {
+			return []string{"escape"}
+		}
+	}
+	return keys
 }
 
 func (a *action) press(keys ...string) error {

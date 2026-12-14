@@ -33,8 +33,8 @@ Fields:
   INPUT  empty (omitted from the block header) | suggestion (dimmed guess; typing replaces it)
          | typed (a line left unsent) | prompt (a prompt's options) | unknown (no box on screen)
   STAGE  the stage whose run or pasted request is newest, that step, and the commits seen since
-         (a subagent's go unseen; omitted on agy/neon sessions, which have no claude-steps
-         reading). It never says a stage is done. Run without --quick.
+         (a subagent's go unseen; omitted on agy/neon and codex sessions, which have no
+         claude-steps reading). It never says a stage is done. Run without --quick.
   WAKE   armed, or armed while a job of its holds the wake, by the time it says | stuck | posting
          | woken, or adopted, HH:MM (nothing done since: act on it or park it,
          or drive watch --due posts it once more, at the time it says)
@@ -58,16 +58,17 @@ JSON:
   batch       name, driver (left out for a driver of no name), started, wake, webhook,
               rex_session, tz; null with no current batch
   sessions    a row per session in the batch; others, a row per session outside it:
-              label, sid (the session or conversation id), harness (left out for claude,
-              "agy" for Antigravity CLI / neon), block, window, name (Rex's label, outside
-              the batch), tab (its tab's name, outside the batch), rex_session (the Rex session it
-              is in, when not the batch's), dir (where it works), driven_by (outside the batch, the
-              live batch of another driver's that drives it: its label there, the batch and the
-              driver), goal (what it sets out to do, as recorded; left out when none is), state,
-              for_seconds (in that state), account, input, input_text (a typed or suggested
-              line), stage (the stage field; "" for none seen, for agy/neon, for unread and under
-              --quick), step, step_at, commits_since (left out when none were seen), stages_error
-              (why reading its stages and pull requests failed; left out otherwise),
+              label, sid (the session, conversation or thread id), harness (left out for
+              claude, "agy" for Antigravity CLI / neon, "codex" for Codex), block, window, name
+              (Rex's label, outside the batch), tab (its tab's name, outside the batch),
+              rex_session (the Rex session it is in, when not the batch's), dir (where it works),
+              driven_by (outside the batch, the live batch of another driver's that drives it: its
+              label there, the batch and the driver), goal (what it sets out to do, as recorded;
+              left out when none is), state, for_seconds (in that state), account, input,
+              input_text (a typed or suggested line), stage (the stage field; "" for none seen,
+              for agy/neon and codex, for unread and under --quick), step, step_at,
+              commits_since (left out when none were seen), stages_error (why reading its
+              stages and pull requests failed; left out otherwise),
               pr (number, state, draft, merge, review, passed, failed, pending), last_sent,
               watch (the wake field's words), unhandled_wake (a wake was
               posted and nothing done since), wake_due (why --due would arm its wake; left out

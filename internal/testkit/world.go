@@ -91,7 +91,7 @@ type Claude struct {
 	w       *World
 	Block   string
 	Label   string
-	Harness string // "" / "claude", or "agy"
+	Harness string // "" / "claude", "agy" or "codex"
 	PID     int
 	SID     string
 	Config  string
@@ -140,16 +140,18 @@ type Claude struct {
 	TypeGate chan struct{}
 	Shells   []session.Shell // background jobs it left running
 
-	tool  string   // the tool call a permission prompt asks about
-	stale bool     // the turn ended without a hook firing, so Rex's record is old
-	queue []string // prompts typed while busy, oldest first; "" for a slash command
+	tool   string   // the tool call a permission prompt asks about
+	stale  bool     // the turn ended without a hook firing, so Rex's record is old
+	queue  []string // prompts typed while busy, oldest first; "" for a slash command
+	turnID string   // the Codex turn running or last run
 	// SlowTool keeps an approved tool call running until ToolDone: Rex
 	// hears nothing until its PostToolUse, so it reads blocked meanwhile.
 	SlowTool bool
 	running  bool // an approved slow tool call runs
 	// SlowCompact leaves a typed /compact running until Compacted.
 	SlowCompact bool
-	crashed     bool // the process is gone; Rex was never told
+	crashed     bool      // the process is gone; Rex was never told
+	started     time.Time // when a codex TUI started, which its thread's id says
 
 	// Reply decides what a taken prompt does. The default answers "ok" and
 	// ends the turn, or says it cannot start a skill that starts only when
@@ -288,6 +290,42 @@ func (w *World) addAgy(label, cwd string) *Claude {
 	return c
 }
 
+// AddCodex puts a running Codex TUI in a new block. Like real Codex
+// (0.177.4), its thread is created as it starts, but its rollout, and with
+// it the id drive finds, appears only once its first prompt lands; its
+// composer runs vim mode, in INSERT.
+func (w *World) AddCodex(label string) *Claude {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.addCodex(label, filepath.Join(w.Root, "work"))
+}
+
+func (w *World) addCodex(label, cwd string) *Claude {
+	w.seq++
+	w.nextPID++
+	id := fmt.Sprintf("block:00000000-0000-0000-0000-%012x", 0xa00000+w.seq)
+	home := filepath.Join(w.Root, "codex")
+	c := &Claude{w: w, Block: id, Label: label, Harness: harness.Codex, PID: w.nextPID,
+		Config: home, Cwd: cwd, Rex: "work",
+		State: "idle", Updated: w.now(), Running: true, Vim: true,
+		ProcStart: w.now().UTC().Format("Mon Jan _2 15:04:05 2006"), started: w.now()}
+	_ = os.MkdirAll(cwd, 0o755)
+	_ = os.MkdirAll(home, 0o755)
+	if w.OnOpen != nil {
+		w.OnOpen(c)
+	}
+	w.blocks[id] = c
+	w.order = append(w.order, id)
+	return c
+}
+
+// codexID is a Codex thread id as Codex makes one: a UUIDv7, whose first 48
+// bits are when the thread was created, as the TUI started.
+func (w *World) codexID(at time.Time) string {
+	ms := at.UnixMilli()
+	return fmt.Sprintf("%08x-%04x-7000-8000-%012x", ms>>16, ms&0xffff, w.entries.Add(1))
+}
+
 // Session finds the fake session in a block.
 func (w *World) Session(block string) *Claude {
 	w.mu.Lock()
@@ -297,6 +335,13 @@ func (w *World) Session(block string) *Claude {
 
 // Transcript is the session's transcript path.
 func (c *Claude) Transcript() string {
+	if c.Harness == harness.Codex {
+		if c.SID == "" {
+			return ""
+		}
+		at, _ := session.CodexCreated(c.SID)
+		return filepath.Join(c.Config, "sessions", at.Local().Format("2006/01/02"), "rollout-"+at.Local().Format("2006-01-02T15-04-05")+"-"+c.SID+".jsonl")
+	}
 	if c.Harness == harness.Agy {
 		if c.SID == "" {
 			return ""
@@ -366,6 +411,12 @@ func command(text string) bool { return strings.HasPrefix(text, "/") }
 // Prompt records a typed prompt; a slash command as Claude Code marks it up,
 // or USER_INPUT wrapped in <USER_REQUEST> for agy.
 func (c *Claude) Prompt(text string) {
+	if c.Harness == harness.Codex {
+		c.codexTurn()
+		c.Write(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "item_completed", "turn_id": c.turnID,
+			"item": map[string]any{"type": "UserMessage", "id": c.w.codexID(c.w.now()), "content": []map[string]any{{"type": "text", "text": text, "text_elements": []any{}}}}}})
+		return
+	}
 	if c.Harness == harness.Agy {
 		if c.SID == "" {
 			c.SID = "agy-" + c.w.uuid()
@@ -385,12 +436,39 @@ func (c *Claude) Prompt(text string) {
 
 // Say records an assistant reply.
 func (c *Claude) Say(text string) {
+	if c.Harness == harness.Codex {
+		c.Write(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "item_completed", "turn_id": c.turnID,
+			"item": map[string]any{"type": "AgentMessage", "id": "msg_" + c.w.uuid(), "content": []map[string]any{{"type": "Text", "text": text}}, "phase": "final_answer"}}},
+			map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_complete", "turn_id": c.turnID, "last_agent_message": text}})
+		return
+	}
 	if c.Harness == harness.Agy {
 		c.Write(map[string]any{"type": "PLANNER_RESPONSE", "status": "DONE", "content": text})
 		return
 	}
 	c.Write(map[string]any{"type": "assistant", "uuid": c.w.uuid(), "message": map[string]any{"role": "assistant",
 		"content": []map[string]any{{"type": "text", "text": text}}}})
+}
+
+// codexTurn starts a Codex turn, writing the rollout's first row with the
+// first: the rollout appears once a turn begins, as its id does to drive.
+func (c *Claude) codexTurn() {
+	if c.SID == "" {
+		c.SID = c.w.codexID(c.started)
+		c.Write(map[string]any{"type": "session_meta", "payload": map[string]any{"id": c.SID, "cwd": c.Cwd, "source": "vscode", "thread_source": "user"}})
+	}
+	c.turnID = c.w.codexID(c.w.now())
+	c.Write(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_started", "turn_id": c.turnID,
+		"turn_attribution": map[string]any{"turn_trigger": "user"}}})
+}
+
+// codexCompact is a typed /compact on an idle Codex: a turn no prompt
+// opens, which the compaction ends.
+func (c *Claude) codexCompact() {
+	c.codexTurn()
+	c.Write(map[string]any{"type": "compacted", "payload": map[string]any{}},
+		map[string]any{"type": "event_msg", "payload": map[string]any{"type": "item_completed", "turn_id": c.turnID, "item": map[string]any{"type": "ContextCompaction", "id": c.w.codexID(c.w.now())}}},
+		map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_complete", "turn_id": c.turnID, "last_agent_message": nil}})
 }
 
 // Ask records a tool call and puts the session on its permission prompt.
@@ -733,8 +811,11 @@ func (w *World) Status(block string) (*rex.Status, error) {
 		return nil, nil
 	}
 	app := "claude"
-	if c.Harness == harness.Agy {
+	switch c.Harness {
+	case harness.Agy:
 		app = "antigravity"
+	case harness.Codex:
+		app = "codex"
 	}
 	return &rex.Status{App: app, State: c.State, Kind: c.Kind, Msg: c.Msg, UpdatedAt: c.Updated, PID: c.PID}, nil
 }
@@ -789,6 +870,26 @@ func (w *World) Capture(block string, vt bool) (string, error) {
 		// A prompt draws its options where the input box was, the chosen
 		// one behind the ❯ the box uses, as seen live.
 		return "Do you want to proceed?\r\n❯ 1. Yes\r\n  2. No, and tell Claude what to do differently (esc)\r\n", nil
+	}
+	if c.Harness == harness.Codex {
+		// The composer over its background colour, its placeholder dim, then
+		// the footer, the vim mode placed with a cursor move (0.177.4).
+		bg := "\x1b[48;2;231;230;223m"
+		box := "\x1b[2m" + bg + "Ask Codex to do anything"
+		if c.Input != "" {
+			box = bg + c.Input
+		}
+		mode := "INSERT"
+		if c.Normal {
+			mode = "NORMAL"
+		}
+		working := ""
+		if c.State == "working" {
+			working = "• Working (6s • esc to interrupt)\r\n"
+		}
+		return working + "\x1b[0m\x1b[1m" + bg + "›\x1b[0m" + bg + " \x1b[0m" + box + "\x1b[0m\r\n" +
+			"\x1b[2C\x1b[0mmain · Context 1% used · No changes\r\n" +
+			"\x1b[2C\x1b[0m← for agents · ? for shortcuts\x1b[121C\x1b[0m\x1b[38;5;2m" + mode + "\x1b[0m · f2 to view", nil
 	}
 	if c.Harness == harness.Agy {
 		switch {
@@ -944,6 +1045,11 @@ func (w *World) Key(block string, keys ...string) error {
 				c.set("working", "", "")
 				continue
 			}
+			if c.Harness == harness.Codex && text == "/compact" {
+				c.codexCompact()
+				c.set("done", "", "")
+				continue
+			}
 			if text == "/compact" || strings.HasPrefix(text, "/compact ") {
 				// No prompt hook and no Stop: Rex keeps what it last heard. The
 				// line is recorded as typed at once, the rest once it ends.
@@ -962,6 +1068,19 @@ func (w *World) Key(block string, keys ...string) error {
 		// the transcript records it and Rex keeps what it last heard. The
 		// session itself is idle at once.
 		case "escape":
+			if c.Harness == harness.Codex {
+				// Vim mode takes an Esc to leave INSERT; in NORMAL, one stops
+				// a working turn, which reads idle to Rex (0.177.4).
+				switch {
+				case !c.Normal:
+					c.Normal = true
+				case c.State == "working":
+					c.Write(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "turn_aborted", "turn_id": c.turnID, "reason": "interrupted"}})
+					c.set("idle", "", "")
+					c.activity("idle", "")
+				}
+				continue
+			}
 			if c.Harness == harness.Agy && c.State == "working" {
 				c.set("idle", "", "")
 				c.activity("idle", "")
@@ -1068,10 +1187,35 @@ func (w *World) open(o rex.Open) string {
 			break
 		}
 	}
+	isCodex := false
+	for f := range strings.FieldsSeq(line) {
+		if tok := strings.TrimSuffix(f, ";"); tok == "cx" || strings.HasPrefix(tok, "cx-") {
+			isCodex = true
+			break
+		}
+	}
 	var c *Claude
-	if isAgy {
+	switch {
+	case isCodex:
+		c = w.addCodex(o.Label, o.Dir)
+		c.Model = launchFlag(line, "--model")
+		if _, after, ok := strings.Cut(line, "model_reasoning_effort="); ok {
+			c.Effort = strings.Trim(strings.Fields(after)[0], "';")
+		}
+		if o.Session != "" {
+			c.Rex = o.Session
+		}
+		if w.NoStart[o.Label] {
+			c.Running = false
+			return c.Block
+		}
+		if _, after, ok := strings.Cut(line, " resume "); ok {
+			c.SID = strings.Trim(strings.TrimSuffix(strings.Fields(after)[0], ";"), "'")
+		}
+		return c.Block
+	case isAgy:
 		c = w.addAgy(o.Label, o.Dir)
-	} else {
+	default:
 		account := "acct@example.com"
 		for f := range strings.FieldsSeq(line) {
 			if after, ok := strings.CutPrefix(f, "x-"); ok {
@@ -1215,6 +1359,17 @@ func (w *World) Transcript(id string) string {
 		}
 	}
 	return ""
+}
+
+func (w *World) CodexThread(pid int) (id, home string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, c := range w.blocks {
+		if c.PID == pid && c.Harness == harness.Codex {
+			return c.SID, c.Config
+		}
+	}
+	return "", ""
 }
 
 func (w *World) AgyConversation(pid int) (id, appData string) {

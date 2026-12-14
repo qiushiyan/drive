@@ -35,7 +35,7 @@ func (d *Driver) settle(b *batch.Batch, label, block string) error {
 	if err == nil {
 		f, err = s.Frontier()
 	}
-	if err != nil && !errors.Is(err, session.ErrNoClaude) && d.blockExists(block) {
+	if err != nil && !errors.Is(err, session.ErrNoSession) && d.blockExists(block) {
 		return fmt.Errorf("%s cannot be read to settle the step an earlier driver left it: %v", label, err)
 	}
 	for _, p := range orphans {

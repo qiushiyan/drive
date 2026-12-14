@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/qiushiyan/drive/internal/batch"
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/session"
 	"github.com/qiushiyan/drive/internal/turn"
@@ -82,13 +83,13 @@ func (d *Driver) Adopt(ref string, opt AdoptOptions) (out *Adopted, err error) {
 	}()
 	s, err := session.Locate(d.Term, d.Host, block)
 	if err == nil && s.ID == "" {
-		err = session.ErrNoClaude // it has not registered, so nothing says whose conversation it is
+		err = session.ErrNoSession // it has not registered, so nothing says whose conversation it is
 	}
 	switch {
 	case errors.Is(err, rex.ErrNoServer):
 		return nil, serverDown(d.again())
 	case gone(err):
-		r := &Refused{Reason: fmt.Sprintf("block %s runs no Claude Code session to adopt", rex.Short(block)), Next: d.run("status") + " lists the sessions that run"}
+		r := &Refused{Reason: fmt.Sprintf("block %s runs no %s session to adopt", rex.Short(block), harness.Known), Next: d.run("status") + " lists the sessions that run"}
 		if m := batch.Find(members, ref); m != nil && !m.Closed {
 			r.Reason, r.Next = fmt.Sprintf("%s's conversation runs nowhere", m.Label), d.goneNext(b, m, nil, err)
 		}

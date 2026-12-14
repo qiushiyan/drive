@@ -1,6 +1,6 @@
 Usage: drive <command> [flags]
 
-drive runs Claude Code sessions in Rex for their owner: read where each stands, send its next step, answer its prompts, and be woken when its turn ends.
+drive runs coding-agent sessions (Claude Code, Antigravity CLI or Codex) in Rex for their owner: read where each stands, send its next step, answer its prompts, and be woken when its turn ends.
 
 The driver stands in for the sessions' owner, usually while they are away:
 a chat bot woken by webhook, or a Claude Code session. A batch is one

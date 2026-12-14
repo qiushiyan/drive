@@ -192,7 +192,7 @@ func (d *Driver) holder(evs []batch.Event, members []*batch.Member, name, label 
 			return hb
 		}
 		s, err := session.Locate(d.Term, d.Host, m.Block)
-		if errors.Is(err, session.ErrNoClaude) || err != nil && !d.blockExists(m.Block) {
+		if errors.Is(err, session.ErrNoSession) || err != nil && !d.blockExists(m.Block) {
 			return hb
 		}
 		if err == nil && m.SID != "" && s.ID != "" && s.ID != m.SID {

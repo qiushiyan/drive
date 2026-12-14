@@ -21,7 +21,7 @@ import (
 // block ended, as every block does when Rex's server restarts, or its Claude
 // Code did. A read that merely failed says neither.
 func gone(err error) bool {
-	return errors.Is(err, rex.ErrNoBlock) || errors.Is(err, session.ErrNoClaude)
+	return errors.Is(err, rex.ErrNoBlock) || errors.Is(err, session.ErrNoSession)
 }
 
 // workedIn is where m's session last stood, by its transcript f, read here

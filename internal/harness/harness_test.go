@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/qiushiyan/drive/internal/config"
@@ -15,6 +16,8 @@ func TestNormalizeAndLookup(t *testing.T) {
 		"neon":        Agy,
 		"antigravity": Agy,
 		" NEON ":      Agy,
+		"codex":       Codex,
+		"cx":          Codex,
 	}
 	for in, want := range cases {
 		got, err := Normalize(in)
@@ -22,8 +25,8 @@ func TestNormalizeAndLookup(t *testing.T) {
 			t.Errorf("Normalize(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	if _, err := Normalize("codex"); err == nil {
-		t.Error("expected unknown harness error")
+	if _, err := Normalize("opencode"); err == nil || !strings.Contains(err.Error(), "use claude, neon or codex") {
+		t.Errorf("expected unknown harness error naming the three, got %v", err)
 	}
 
 	if s, ok := ByApp("antigravity"); !ok || s.Name != Agy || s.PromptGlyph != ">" || s.SupportsQueue {
@@ -31,6 +34,9 @@ func TestNormalizeAndLookup(t *testing.T) {
 	}
 	if s, ok := ByApp("claude"); !ok || s.Name != Claude || s.PromptGlyph != "❯" || !s.SupportsQueue {
 		t.Errorf("ByApp(claude) = %+v, %v", s, ok)
+	}
+	if s, ok := ByApp("codex"); !ok || s.Name != Codex || s.PromptGlyph != "›" || s.SupportsQueue || s.SupportsAccounts || !s.PromptBeforeID {
+		t.Errorf("ByApp(codex) = %+v, %v", s, ok)
 	}
 	if _, ok := ByApp("vim"); ok {
 		t.Error("ByApp(vim) should not match")
@@ -61,6 +67,15 @@ func TestLaunchLine(t *testing.T) {
 	if got := LaunchLine(cfg, LaunchOptions{Harness: Agy, Effort: "high", Resume: "abc"}); got != "neon --effort high --resume abc" {
 		t.Errorf("agy launch: %q", got)
 	}
+	// Codex resumes by its subcommand, and takes an effort as a config override.
+	if got := LaunchLine(cfg, LaunchOptions{Harness: Codex, Model: "gpt-6.3-astra", Effort: "high", Resume: "01a274e6-e34d-78c0-8cde-610ac183d522"}); got != "cx resume 01a274e6-e34d-78c0-8cde-610ac183d522 --model gpt-6.3-astra -c model_reasoning_effort=high" {
+		t.Errorf("codex launch: %q", got)
+	}
+	cfg.CodexLauncher, cfg.LaunchEnv = "cx2", map[string]string{"A": "1"}
+	if got := LaunchLine(cfg, LaunchOptions{Harness: Codex}); got != "A=1 cx2" {
+		t.Errorf("codex launch with env: %q", got)
+	}
+	cfg.LaunchEnv = nil
 	// Passing --model neon alongside neon launcher is redundant and skipped.
 	if got := LaunchLine(cfg, LaunchOptions{Harness: Agy, Model: "neon"}); got != "neon" {
 		t.Errorf("agy redundant model: %q", got)

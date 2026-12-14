@@ -149,7 +149,7 @@ func TestAnAdoptThatCannotBeRefuses(t *testing.T) {
 		"a label another session has":     {short(b), drive.AdoptOptions{Label: "S1"}, "the label S1 already names another conversation"},
 		"another label than it has":       {short(two), drive.AdoptOptions{Label: "S2"}, "runs S1's conversation"},
 		"one conversation in two blocks":  {short(two), drive.AdoptOptions{}, "runs in two blocks"},
-		"a block with no Claude Code":     {short(fresh), drive.AdoptOptions{Label: "S3"}, "runs no Claude Code session"},
+		"a block with no Claude Code":     {short(fresh), drive.AdoptOptions{Label: "S3"}, "runs no Claude Code, Antigravity CLI or Codex session to adopt"},
 		"a goal with no words":            {short(b), drive.AdoptOptions{Label: "S2", Goal: new("—")}, "a goal needs words"},
 		"a label no session or block has": {"S9", drive.AdoptOptions{}, "no session or block named"},
 	} {
@@ -462,7 +462,7 @@ func TestStatusNamesASessionAnyWayItsOwnerMight(t *testing.T) {
 		t.Fatalf("the driver's own block is no session to adopt: %+v %v", st.Others, err)
 	}
 	text := st.Text(r.w.Clock.Now())
-	if line := text[strings.Index(text, "other Claude sessions"):]; !strings.Contains(line, short(c)) || !strings.Contains(line, "cut-turn") || !strings.Contains(line, "/w/ux/cut-turn-honesty") || !strings.Contains(line, "acct@example.com") {
+	if line := text[strings.Index(text, "other coding-agent sessions"):]; !strings.Contains(line, short(c)) || !strings.Contains(line, "cut-turn") || !strings.Contains(line, "/w/ux/cut-turn-honesty") || !strings.Contains(line, "acct@example.com") {
 		t.Fatal(line)
 	}
 }

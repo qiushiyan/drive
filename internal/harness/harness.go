@@ -1,6 +1,6 @@
 // Package harness names the coding-agent CLIs drive runs and controls
-// (Claude Code and Antigravity CLI / Neon), keeping per-CLI identity, launch,
-// screen-box and capability facts in one place.
+// (Claude Code, Antigravity CLI / Neon and Codex), keeping per-CLI identity,
+// launch, screen-box and capability facts in one place.
 package harness
 
 import (
@@ -17,13 +17,19 @@ import (
 const (
 	Claude = "claude"
 	Agy    = "agy"
+	Codex  = "codex"
 )
+
+// Known names the CLIs drive reads, for a message about a block that runs
+// none of them.
+const Known = "Claude Code, Antigravity CLI or Codex"
 
 // Spec describes one coding-agent CLI's runtime shape and capabilities.
 type Spec struct {
-	Name             string   // canonical name: "claude", "agy"
-	RexApp           string   // Rex program_status app/id: "claude", "antigravity"
-	PromptGlyph      string   // input box prompt glyph: "❯" or ">"
+	Name             string   // canonical name: "claude", "agy", "codex"
+	Title            string   // what messages call it: "Claude Code", "Antigravity CLI (neon)", "Codex (cx)"
+	RexApp           string   // Rex program_status app/id: "claude", "antigravity", "codex"
+	PromptGlyph      string   // input box prompt glyph: "❯", ">" or "›"
 	InterruptKeys    []string // keys that interrupt a working turn
 	SupportsQueue    bool     // mid-turn queued sends are recorded in the transcript
 	SupportsStages   bool     // claude-steps reads this harness's transcripts
@@ -35,6 +41,7 @@ type Spec struct {
 var specs = map[string]Spec{
 	Claude: {
 		Name:             Claude,
+		Title:            "Claude Code",
 		RexApp:           "claude",
 		PromptGlyph:      "❯",
 		InterruptKeys:    []string{"ctrl+c"},
@@ -46,6 +53,7 @@ var specs = map[string]Spec{
 	},
 	Agy: {
 		Name:             Agy,
+		Title:            "Antigravity CLI (neon)",
 		RexApp:           "antigravity",
 		PromptGlyph:      ">",
 		InterruptKeys:    []string{"escape", "escape"},
@@ -55,18 +63,38 @@ var specs = map[string]Spec{
 		PadOnRetry:       false,
 		PromptBeforeID:   true,
 	},
+	// Codex's TUI is a client of a shared app-server daemon, which runs the
+	// thread and writes its rollout; Rex reports the TUI. The rollout exists
+	// only once the first prompt lands, so the session's id is found then.
+	// Its composer runs vim mode, where Esc leaves INSERT before a second
+	// one interrupts (seen live, 0.177.4): the keys are chosen from the
+	// footer, these being the INSERT mode's.
+	Codex: {
+		Name:             Codex,
+		Title:            "Codex (cx)",
+		RexApp:           "codex",
+		PromptGlyph:      "›",
+		InterruptKeys:    []string{"escape", "escape"},
+		SupportsQueue:    false,
+		SupportsStages:   false,
+		SupportsAccounts: false,
+		PadOnRetry:       false,
+		PromptBeforeID:   true,
+	},
 }
 
-// Normalize maps a CLI flag or alias (such as "", "x", "neon", "antigravity")
-// to its canonical harness name.
+// Normalize maps a CLI flag or alias (such as "", "x", "neon", "antigravity",
+// "cx") to its canonical harness name.
 func Normalize(name string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "", Claude, "x":
 		return Claude, nil
 	case Agy, "neon", "antigravity":
 		return Agy, nil
+	case Codex, "cx":
+		return Codex, nil
 	default:
-		return "", fmt.Errorf("unknown --cli %q (use claude or neon)", name)
+		return "", fmt.Errorf("unknown --cli %q (use claude, neon or codex)", name)
 	}
 }
 
@@ -115,8 +143,9 @@ type LaunchOptions struct {
 }
 
 // LaunchLine builds the login-zsh command that launches a session through the
-// owner's own launcher (x for Claude, neon for Agy), never bypassing shell
-// wrappers such as agy()'s folder trust and Planlab --add-dir overlay.
+// owner's own launcher (x for Claude, neon for Agy, cx for Codex), never
+// bypassing shell wrappers such as agy()'s folder trust and Planlab --add-dir
+// overlay, or cx's account placement through headroom.
 func LaunchLine(cfg config.Config, opt LaunchOptions) string {
 	var env []string
 	for k, v := range cfg.LaunchEnv {
@@ -125,6 +154,9 @@ func LaunchLine(cfg config.Config, opt LaunchOptions) string {
 	sort.Strings(env)
 
 	kind := cmp.Or(opt.Harness, Claude)
+	if kind == Codex {
+		return codexLine(strings.TrimSpace(strings.Join(env, " ")+" "+cmp.Or(cfg.CodexLauncher, "cx")), opt)
+	}
 	var launcher string
 	switch kind {
 	case Agy:
@@ -147,6 +179,22 @@ func LaunchLine(cfg config.Config, opt LaunchOptions) string {
 	}
 	if opt.Resume != "" {
 		cmd += " --resume " + shell.Quote(opt.Resume)
+	}
+	return cmd
+}
+
+// codexLine is Codex's launch: a resume is its subcommand, an effort is a
+// config override, since codex takes no --effort.
+func codexLine(launcher string, opt LaunchOptions) string {
+	cmd := launcher
+	if opt.Resume != "" {
+		cmd += " resume " + shell.Quote(opt.Resume)
+	}
+	if opt.Model != "" {
+		cmd += " --model " + shell.Quote(opt.Model)
+	}
+	if opt.Effort != "" {
+		cmd += " -c " + shell.Quote("model_reasoning_effort="+opt.Effort)
 	}
 	return cmd
 }

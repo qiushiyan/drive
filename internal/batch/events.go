@@ -166,7 +166,7 @@ type Event struct {
 	Dir     string    `json:"dir,omitempty"`
 	Model   string    `json:"model,omitempty"`   // on an open: the model it was asked to run on
 	Effort  string    `json:"effort,omitempty"`  // on an open: the effort level it was asked to run at
-	Harness string    `json:"harness,omitempty"` // on an open/adopt: "claude" (default when empty) or "agy"
+	Harness string    `json:"harness,omitempty"` // on an open/adopt: "claude" (default when empty), "agy" or "codex"
 
 	Intent string `json:"intent,omitempty"` // joins a send-intent or open-intent to its outcome
 	Mode   string `json:"mode,omitempty"`   // typed or file
@@ -236,7 +236,7 @@ type Member struct {
 	// it to the owner's launcher and settings.
 	Model   string
 	Effort  string
-	Harness string // "claude" ("" defaults to claude) or "agy"
+	Harness string // "claude" ("" defaults to claude), "agy" or "codex"
 	Joined  time.Time
 	// Starting says its block is on record and no open has yet said Claude
 	// Code started in it: the launch is under way, or its driver ended, or it

@@ -106,11 +106,11 @@ func (y *Yielded) Text() string {
 // Text is what an open prints: the block it opened, then its first step.
 func (o *Opened) Text() string {
 	var s strings.Builder
-	if o.Harness == harness.Agy {
+	if o.Harness != "" && o.Harness != harness.Claude {
 		if o.Session != "" {
-			s.WriteString(fmt.Sprintf("opened %s in block %s on agy (session %s)\n", o.Label, rex.Short(o.Block), o.Session))
+			s.WriteString(fmt.Sprintf("opened %s in block %s on %s (session %s)\n", o.Label, rex.Short(o.Block), o.Harness, o.Session))
 		} else {
-			s.WriteString(fmt.Sprintf("opened %s in block %s on agy\n", o.Label, rex.Short(o.Block)))
+			s.WriteString(fmt.Sprintf("opened %s in block %s on %s\n", o.Label, rex.Short(o.Block), o.Harness))
 		}
 	} else {
 		s.WriteString(fmt.Sprintf("opened %s in block %s on account %s (session %s)\n", o.Label, rex.Short(o.Block), o.Account, o.Session))
@@ -279,8 +279,8 @@ func unsentText(typed string) string {
 func (r *Reading) Text() string {
 	var b strings.Builder
 	b.WriteString(r.Body + "\n\n")
-	if r.Harness == harness.Agy {
-		fmt.Fprintf(&b, "%s is %s on agy (session %s)", r.Label, r.State, orDash(r.SID))
+	if r.Harness != "" && r.Harness != harness.Claude {
+		fmt.Fprintf(&b, "%s is %s on %s (session %s)", r.Label, r.State, r.Harness, orDash(r.SID))
 	} else {
 		fmt.Fprintf(&b, "%s is %s on account %s (session %s)", r.Label, r.State, orDash(r.Account), orDash(r.SID))
 	}
@@ -288,7 +288,7 @@ func (r *Reading) Text() string {
 	case "typed":
 		fmt.Fprintf(&b, "; its %s", unsentText(r.Typed))
 	case "suggestion":
-		b.WriteString("; its input box shows only Claude Code's suggestion")
+		b.WriteString("; its input box shows only a dimmed suggestion")
 	}
 	for _, j := range r.Jobs {
 		b.WriteString("; a background job of its runs" + jobAge(j, r.now) + ": " + clip(j.Command, 100))
@@ -368,7 +368,7 @@ func (st *Status) Text(now time.Time) string {
 		}
 	}
 	if len(st.Others) > 0 {
-		b.WriteString("\nother Claude sessions in Rex:\n")
+		b.WriteString("\nother coding-agent sessions in Rex:\n")
 		w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 		for _, r := range st.Others {
 			tab, driven := orDash(r.Tab), ""
@@ -379,8 +379,8 @@ func (st *Status) Text(now time.Time) string {
 				driven = "\tanother driver's: " + r.DrivenBy
 			}
 			who := orDash(r.Account)
-			if r.Harness == harness.Agy {
-				who = harness.Agy
+			if r.Harness != "" && r.Harness != harness.Claude {
+				who = r.Harness
 			}
 			fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\t%s\t%s%s\n", orDash(r.Window), r.Label, r.State, ago(r.For), tab, orDash(tilde(r.Dir)), who, driven)
 		}

@@ -52,7 +52,7 @@ type Woken struct {
 	Line    string
 	Ending  *Ending // nil when Line says it all; its reply is whole
 	SID     string
-	Harness string // "" / "claude", or "agy"
+	Harness string // "" / "claude", "agy" or "codex"
 	Goal    string // what the session sets out to do, as recorded
 	// Summary is what claude-steps shows of the session, beside the reply
 	// that tells its own story; nil when nothing reads it here.

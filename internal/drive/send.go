@@ -11,6 +11,8 @@ import (
 	"unicode"
 
 	"github.com/qiushiyan/drive/internal/batch"
+	"github.com/qiushiyan/drive/internal/harness"
+	"github.com/qiushiyan/drive/internal/session"
 	"github.com/qiushiyan/drive/internal/skill"
 	"github.com/qiushiyan/drive/internal/snippet"
 	"github.com/qiushiyan/drive/internal/turn"
@@ -70,6 +72,19 @@ func pointer(path string, queued bool) string {
 		return "Read " + path + " and do what it asks."
 	}
 	return "@" + path
+}
+
+// codexSkill is line as Codex takes it: a skill is started by a $-mention
+// there, and a slash names only Codex's own commands, so a line that opens
+// with a skill this session has, "/strategic-review 9531", is typed
+// "$strategic-review 9531", and Codex's own /compact stays as it is.
+func (d *Driver) codexSkill(s *session.Session, line string) string {
+	name := skill.Command(line)
+	if name == "" || !skill.Found(d.Cfg.Home, s.Config, s.Dir, name) {
+		return line
+	}
+	i := strings.Index(line, "/")
+	return line[:i] + "$" + line[i+1:]
 }
 
 // stepOf is the step a typed send carried: its text without the mention of
@@ -492,6 +507,9 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 				return err
 			}
 			p.path, p.typed = path, pointer(path, opt.Queue)
+		}
+		if o.Session.HarnessName() == harness.Codex {
+			p.typed = d.codexSkill(o.Session, p.typed)
 		}
 		if an := opt.Answer; an != nil {
 			add = append(add, batch.Event{At: d.now(), Kind: batch.KindAnswer, Ref: an.Ask, Source: an.Source, Took: an.Took, Explained: an.Explained, Intent: intent})

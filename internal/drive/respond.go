@@ -74,7 +74,7 @@ func (d *Driver) Respond(view, response string) (res *Responded, err error) {
 			}
 			return nil, r
 		}
-		keys = o.Session.Spec().InterruptKeys // Claude: ctrl+c once (a second quits); Agy: escape twice
+		keys = a.interruptKeys() // Claude: ctrl+c once (a second quits); Agy: escape twice; Codex: by its vim mode
 	case "clear":
 		if before.onPrompt() {
 			// A prompt draws its options behind the box's ❯, which reads as typed text.

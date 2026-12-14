@@ -16,6 +16,7 @@ import (
 
 	"github.com/qiushiyan/drive/internal/batch"
 	"github.com/qiushiyan/drive/internal/config"
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/progress"
 	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/session"
@@ -495,7 +496,7 @@ func conversation(members []*batch.Member, sid string) *batch.Member {
 // errOther is a member's block that runs another conversation than the
 // member's own, such as one started in its tab since: its own session is gone
 // from there, and nothing said of it holds for the one that runs.
-var errOther = fmt.Errorf("another conversation runs in its block: %w", session.ErrNoClaude)
+var errOther = fmt.Errorf("another conversation runs in its block: %w", session.ErrNoSession)
 
 // runsIn is the block a conversation runs in now, in any Rex session.
 func (d *Driver) runsIn(sid string) (block string, runs bool) {
@@ -554,8 +555,8 @@ func (d *Driver) observeBlock(b *batch.Batch, members []*batch.Member, label, bl
 	switch {
 	case errors.Is(err, rex.ErrNoServer):
 		return nil, serverDown(d.again())
-	case errors.Is(err, session.ErrNoClaude):
-		return nil, &Refused{Reason: fmt.Sprintf("%s (block %s) has no Claude Code session running", o.Label, rex.Short(block)),
+	case errors.Is(err, session.ErrNoSession):
+		return nil, &Refused{Reason: fmt.Sprintf("%s (block %s) runs no %s session", o.Label, rex.Short(block), harness.Known),
 			Next: "it may have exited; " + d.run("status") + " lists the sessions that are running", cause: err}
 	case err != nil:
 		return nil, &Refused{Reason: fmt.Sprintf("%s (block %s) cannot be read: %v", o.Label, rex.Short(block), err),

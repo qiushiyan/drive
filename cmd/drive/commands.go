@@ -21,6 +21,7 @@ import (
 
 	"github.com/qiushiyan/drive/internal/batch"
 	"github.com/qiushiyan/drive/internal/drive"
+	"github.com/qiushiyan/drive/internal/harness"
 )
 
 // maxSeconds bounds a delay given in seconds, well short of where it would
@@ -71,8 +72,8 @@ STATE  working | done | idle (no prompt yet) | interrupted (an interrupt or a de
 INPUT  empty (omitted from the block header) | suggestion (dimmed guess; typing replaces it)
        | typed (a line left unsent) | prompt (a prompt's options) | unknown (no box on screen)
 STAGE  the stage whose run or pasted request is newest, that step, and the commits seen since
-       (a subagent's go unseen; omitted on agy/neon sessions, which have no claude-steps
-       reading). It never says a stage is done. Run without --quick.
+       (a subagent's go unseen; omitted on agy/neon and codex sessions, which have no
+       claude-steps reading). It never says a stage is done. Run without --quick.
 WAKE   armed, or armed while a job of its holds the wake, by the time it says | stuck | posting
        | woken, or adopted, HH:MM (nothing done since: act on it or park it,
        or drive watch --due posts it once more, at the time it says)
@@ -95,16 +96,17 @@ ask still holds something is yours to judge; the line gives the command for each
 batch       name, driver (left out for a driver of no name), started, wake, webhook,
             rex_session, tz; null with no current batch
 sessions    a row per session in the batch; others, a row per session outside it:
-            label, sid (the session or conversation id), harness (left out for claude,
-            "agy" for Antigravity CLI / neon), block, window, name (Rex's label, outside
-            the batch), tab (its tab's name, outside the batch), rex_session (the Rex session it
-            is in, when not the batch's), dir (where it works), driven_by (outside the batch, the
-            live batch of another driver's that drives it: its label there, the batch and the
-            driver), goal (what it sets out to do, as recorded; left out when none is), state,
-            for_seconds (in that state), account, input, input_text (a typed or suggested
-            line), stage (the stage field; "" for none seen, for agy/neon, for unread and under
-            --quick), step, step_at, commits_since (left out when none were seen), stages_error
-            (why reading its stages and pull requests failed; left out otherwise),
+            label, sid (the session, conversation or thread id), harness (left out for
+            claude, "agy" for Antigravity CLI / neon, "codex" for Codex), block, window, name
+            (Rex's label, outside the batch), tab (its tab's name, outside the batch),
+            rex_session (the Rex session it is in, when not the batch's), dir (where it works),
+            driven_by (outside the batch, the live batch of another driver's that drives it: its
+            label there, the batch and the driver), goal (what it sets out to do, as recorded;
+            left out when none is), state, for_seconds (in that state), account, input,
+            input_text (a typed or suggested line), stage (the stage field; "" for none seen,
+            for agy/neon and codex, for unread and under --quick), step, step_at,
+            commits_since (left out when none were seen), stages_error (why reading its
+            stages and pull requests failed; left out otherwise),
             pr (number, state, draft, merge, review, passed, failed, pending), last_sent,
             watch (the wake field's words), unhandled_wake (a wake was
             posted and nothing done since), wake_due (why --due would arm its wake; left out
@@ -165,7 +167,7 @@ that resumes it, or the adopt where its conversation runs in another block.`
 
 func (c *ReadCmd) HelpSections() []clikit.Section {
 	return []clikit.Section{{Title: "JSON", Body: `
-session, sid, harness (left out for claude, "agy" for Antigravity CLI), goal (what it sets out to do, as recorded; left out when none is), state, account,
+session, sid, harness (left out for claude, "agy" for Antigravity CLI, "codex" for Codex), goal (what it sets out to do, as recorded; left out when none is), state, account,
 input, input_text (a typed or suggested line), text (what was read), at (when it was written),
 not_by_drive (what it was told since the last step drive sent it, not by drive: at, text; left out
 when nothing), owner_has (since when and why, for a session its owner has), view (left out for a
@@ -289,7 +291,7 @@ Text that starts with a dash goes after --, which ends the flags.`}}
 type SendCmd struct {
 	View  string `arg:"" help:"The view the step was decided on, as read, wait, status or a wake printed it (search@3fa91c07)."`
 	Step  `embed:""`
-	Queue bool   `help:"Send to a working Claude Code session, which takes the step mid-turn: the view then needs only that no prompt came since. Refused on agy/neon sessions and on any session waiting on a prompt."`
+	Queue bool   `help:"Send to a working Claude Code session, which takes the step mid-turn: the view then needs only that no prompt came since. Refused on agy/neon and codex sessions and on any session waiting on a prompt."`
 	Hold  string `placeholder:"NAME" help:"Name what this step uses that only one session may use at a time, such as a release or commits into a shared checkout. A second send or open naming it is refused, saying why, while this step's turn runs, waits on a prompt, or runs a background job it started. The hold covers this step: a later step that still does the held work names it again."`
 	As    string `hidden:"" help:"An older drive joined a session at its first send; adopt does now."`
 }
@@ -390,10 +392,10 @@ func (c *YieldCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 type OpenCmd struct {
 	Label   string `arg:"" help:"The label the new session gets in the batch and on its Rex block: a name for its work, such as search-repairs."`
 	Step    `embed:""`
-	CLI     string  `placeholder:"CLI" help:"Run on this coding-agent CLI: claude (default) or neon / agy (Antigravity CLI, shown as agy)."`
+	CLI     string  `placeholder:"CLI" help:"Run on this coding-agent CLI: claude (default), neon / agy (Antigravity CLI, shown as agy) or codex / cx (Codex, launched by cx)."`
 	Dir     string  `type:"existingdir" placeholder:"DIR" help:"The directory the session starts in (default: the current one)."`
 	Resume  string  `placeholder:"ID" help:"Resume this session id instead of starting fresh, such as a session relaunched on another account. When it is this label's own conversation, what the command leaves unsaid is as it was: the directory it last stood in, its CLI, its model and its effort."`
-	Account string  `placeholder:"NAME" help:"Run it on this Claude account instead of the launcher's choice (refused on --cli neon)."`
+	Account string  `placeholder:"NAME" help:"Run it on this Claude account instead of the launcher's choice (refused on --cli neon and codex)."`
 	Model   string  `placeholder:"MODEL" help:"Run it on this model, such as fable for a fresh judge."`
 	Effort  *string `enum:"low,medium,high,xhigh,max" placeholder:"LEVEL" help:"Run it at this effort level, for this session only; without it the owner's settings decide."`
 	Hold    string  `placeholder:"NAME" help:"Name what its first turn uses that only one session may use at a time, as send's --hold does."`
@@ -426,7 +428,12 @@ drive open closing-reads --dir ~/dev/planlab/main --from ~/dev/.handoffs/planlab
 drive open sonnet-failover --dir ~/dev/planlab/main --brief model-failover-sonnet-5-5-first --goal 'Fail over to Sonnet first.'`})
 }
 
-func (c *OpenCmd) Validate() error { return c.atMostOne() }
+func (c *OpenCmd) Validate() error {
+	if _, err := harness.Normalize(c.CLI); err != nil {
+		return err
+	}
+	return c.atMostOne()
+}
 
 func (c *OpenCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 	opt := drive.OpenOptions{CLI: c.CLI, Dir: cmp.Or(c.Dir, "."), AnyDir: c.Dir == "", Resume: c.Resume, Account: c.Account, Model: c.Model, Hold: c.Hold, Goal: c.Goal, From: c.From, Brief: c.Brief}

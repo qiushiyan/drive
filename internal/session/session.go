@@ -1,6 +1,7 @@
-// Package session finds the Claude Code session running in a Rex block:
-// its process, its session id and transcript, the account it runs on, its
-// working directory and the background shells it has started.
+// Package session finds the coding-agent session running in a Rex block
+// (Claude Code, Antigravity CLI or Codex): its process, its session id and
+// transcript, the account it runs on, its working directory and the
+// background shells it has started.
 package session
 
 import (
@@ -20,14 +21,15 @@ import (
 	"github.com/qiushiyan/drive/internal/turn"
 )
 
-// Session is one coding-agent session in a Rex block (Claude Code or Agy/Neon).
+// Session is one coding-agent session in a Rex block (Claude Code, Agy/Neon
+// or Codex).
 type Session struct {
 	Block   string // full block id
-	Harness string // harness.Claude ("" defaults to claude) or harness.Agy
+	Harness string // harness.Claude ("" defaults to claude), harness.Agy or harness.Codex
 	PID     int
-	ID      string // the session/conversation id; "" until registered (or first prompt on agy)
-	Account string // Claude account directory's name; "primary" for ~/.claude; "" for agy
-	Config  string // the config/app-data directory the session runs under
+	ID      string // the session/conversation/thread id; "" until registered (or first prompt on agy and codex)
+	Account string // Claude account directory's name; "primary" for ~/.claude; "" for agy and codex
+	Config  string // the config/app-data directory the session runs under: CODEX_HOME for codex
 	Dir     string // working directory
 	Status  rex.Status
 	// Activity is what Claude Code itself says the session is doing, from
@@ -50,8 +52,8 @@ func (s *Session) HarnessName() string {
 // Spec returns the harness metadata for this session.
 func (s *Session) Spec() harness.Spec { return harness.Lookup(s.HarnessName()) }
 
-// ErrNoClaude is a block with no Claude Code session in it.
-var ErrNoClaude = errors.New("no Claude Code session")
+// ErrNoSession is a block with no session of a CLI drive reads in it.
+var ErrNoSession = errors.New("no " + harness.Known + " session")
 
 // Registration is what a Claude Code process writes about itself to
 // <config>/sessions/<pid>.json.
@@ -95,7 +97,8 @@ type AgyHost interface {
 	AgyConversation(pid int) (id, appData string)
 }
 
-// Locate finds the coding-agent session in a block (Claude Code or Agy/Neon).
+// Locate finds the coding-agent session in a block (Claude Code, Agy/Neon or
+// Codex).
 // A record whose process has gone, or whose pid now belongs to another
 // process, is no session: an agent that crashed never told Rex it ended.
 func Locate(t rex.Terminal, h Host, block string) (*Session, error) {
@@ -104,28 +107,34 @@ func Locate(t rex.Terminal, h Host, block string) (*Session, error) {
 		return nil, err
 	}
 	if st == nil {
-		return nil, ErrNoClaude
+		return nil, ErrNoSession
 	}
 	spec, ok := harness.ByApp(st.App)
 	if !ok {
-		return nil, ErrNoClaude
+		return nil, ErrNoSession
 	}
 	started := h.Started(st.PID)
 	if started == "" {
-		return nil, ErrNoClaude
+		return nil, ErrNoSession
 	}
 	s := &Session{Block: block, Harness: spec.Name, PID: st.PID, Status: *st}
 	s.Started, _ = time.ParseInLocation(lstart, started, time.UTC)
 	s.Dir = h.Cwd(st.PID)
-	if spec.Name == harness.Agy {
+	switch spec.Name {
+	case harness.Agy:
 		if ah, ok := h.(AgyHost); ok {
 			s.ID, s.Config = ah.AgyConversation(st.PID)
+		}
+		return s, nil
+	case harness.Codex:
+		if ch, ok := h.(CodexHost); ok {
+			s.ID, s.Config = ch.CodexThread(st.PID)
 		}
 		return s, nil
 	}
 	if reg, err := h.Registry(st.PID); err == nil {
 		if !sameStart(reg.ProcStart, started) {
-			return nil, ErrNoClaude // the pid is another process's now
+			return nil, ErrNoSession // the pid is another process's now
 		}
 		s.ID, s.Config = reg.ID, reg.Config
 		s.Activity, s.WaitingFor, s.ActivityAt = reg.Status, reg.WaitingFor, reg.StatusAt
@@ -184,6 +193,9 @@ func accountOf(config string) string {
 func (s *Session) Transcript() string {
 	if s.ID == "" || s.Config == "" {
 		return ""
+	}
+	if s.HarnessName() == harness.Codex {
+		return CodexRolloutPath(s.Config, s.ID)
 	}
 	if s.HarnessName() == harness.Agy {
 		for _, name := range []string{"transcript_full.jsonl", "transcript.jsonl"} {
@@ -271,7 +283,8 @@ func (Machine) Started(pid int) string {
 }
 
 // Transcript implements Host. Checks Claude Code's projects directories first,
-// then Antigravity CLI's brain directory.
+// then Antigravity CLI's brain directory, then Codex's sessions, which every
+// Codex home shares.
 func (m Machine) Transcript(id string) string {
 	for _, pattern := range []string{
 		filepath.Join(m.Home, ".claude", "projects", "*", id+".jsonl"),
@@ -287,6 +300,9 @@ func (m Machine) Transcript(id string) string {
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}
+	}
+	if _, ok := CodexCreated(id); ok {
+		return CodexRolloutPath(filepath.Join(m.Home, ".codex"), id)
 	}
 	return ""
 }

@@ -68,7 +68,11 @@ func (s State) promptKind() string { return strings.TrimPrefix(string(s), "block
 // Claude Code that keeps no such record.
 func turnState(s *session.Session, f turn.Frontier) State {
 	st := s.Status
-	if s.HarnessName() == harness.Agy {
+	if s.HarnessName() != harness.Claude {
+		// Antigravity CLI and Codex keep no registry: Rex hears every change,
+		// and the transcript says how an idle session's turn ended. Codex
+		// reads idle after an interrupt, which its rollout records; agy's
+		// leaves only a turn with no answer.
 		e := liveError(s, f)
 		switch st.State {
 		case "working":
@@ -89,6 +93,8 @@ func turnState(s *session.Session, f turn.Frontier) State {
 				return Errored
 			case f.Newest() == nil:
 				return Idle
+			case f.Interrupted:
+				return Interrupted
 			case f.Answered():
 				return Done
 			default:
