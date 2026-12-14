@@ -47,7 +47,7 @@ Besides what drivers did, the log keeps what the owner said that grants or decid
 
 ## What closed sessions leave
 
-A session's branch and worktree outlive its block. `drive cleanup` judges what each closed session of this driver's batches left through gwt, which owns merged verdicts and when a checkout may go, and records each outcome (`internal/drive/cleanup.go`): a merged branch goes with its worktree, unless a Claude session in Rex stands on it, and what stays is on the record with why. Status and the page list it as `left by` lines, a fact for the report and never a question for the owner. What stays is judged again on the next run, since a pull request can merge after its session closed, and so is a session that could not be read, as a failed lookup says nothing of what it left.
+A session's branch and worktree outlive its block. `drive cleanup` judges what each closed session of this driver's batches left through gwt, which owns merged verdicts and when a checkout may go, and records each outcome (`internal/drive/cleanup.go`): a merged branch goes with its worktree, unless a session in Rex stands on it (the branch checked out where it runs, or the newest its transcript names, whether or not its conversation can be told), and what stays is on the record with why. Status and the page list it as `left by` lines, a fact for the report and never a question for the owner. What stays is judged again on the next run, since a pull request can merge after its session closed, and so is a session that could not be read, as a failed lookup says nothing of what it left.
 
 ## The owner's page
 
