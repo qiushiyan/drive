@@ -7,15 +7,10 @@ question, approve takes the option ❯ points at and deny dismisses it, after
 which a send can answer in words; read --screen shows the options. It prints
 what the session reads afterwards.
 
-A clear is for a line the box holds, which may be someone's. What an earlier
-drawing of the screen left on its line, such as the end of a terminal
-sequence, needs none: a send, a close and a clear have Claude Code draw its
-screen again before they judge the box, and that removes it.
-
 Arguments:
   <view>               The view the answer was decided on.
-  <action>             approve or deny the prompt, interrupt the turn, or clear a line left in its
-                       input box (one of: approve, deny, interrupt, clear).
+  <action>             approve or deny the prompt, or interrupt the turn (one of: approve, deny,
+                       interrupt).
 
 Inherited flags:
   -h, --help           Show context-sensitive help.

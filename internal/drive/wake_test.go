@@ -64,8 +64,8 @@ func TestEveryActionThatTouchesASessionLeavesItWatched(t *testing.T) {
 		{"a send whose Enter Rex refused", func(r *rig, c *testkit.Claude) error {
 			r.w.KeyFails = 1 // the line is typed; the press after it fails
 			_, err := r.d.Send(r.view("T1"), drive.Step{Line: "go on"}, drive.SendOptions{})
-			if f := (*drive.Failed)(nil); !errors.As(err, &f) || !strings.Contains(f.Next, "drive --batch b1 respond T1@") {
-				t.Fatalf("a line typed with no Enter is a failure that says how to clear it: %v", err)
+			if f := (*drive.Failed)(nil); !errors.As(err, &f) || !strings.Contains(f.Next, "send the step again on the view drive --batch b1 read T1 gives") {
+				t.Fatalf("a line typed with no Enter is a failure that says the step goes again over it: %v", err)
 			}
 			return nil
 		}},

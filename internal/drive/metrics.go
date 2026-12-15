@@ -165,7 +165,7 @@ func (m *Metrics) actions(evs []batch.Event, wakes bool) {
 				unwatched[e.Session]++
 			}
 		case batch.KindRespond:
-			if e.Action != "clear" { // clearing the input box starts no turn
+			if e.Action != "clear" { // an older drive's clear of the input box started no turn
 				unwatched[e.Session]++
 			}
 		case batch.KindPark, batch.KindYield, batch.KindClose:

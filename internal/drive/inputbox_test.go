@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -12,79 +11,70 @@ import (
 	"github.com/qiushiyan/drive/internal/testkit"
 )
 
-// On 2026-11-14 three sessions' input boxes read as holding typed text that
-// no key removed: "?2026l", the tail of a terminal sequence, and
-// "/drive/batches/2026-11-13/sends/sr-loopy-agent-misc-4.md", the end of a
-// line drive had sent an hour earlier. ctrl+u, ctrl+a ctrl+k and vim's dG
-// all left it, since the box held nothing: the screen kept cells from an
-// earlier drawing, which Claude Code's redraw paints over (seen live on
-// 11-16, in INSERT and in NORMAL). Every send and close was refused over a
-// line that "may be the owner's". So a send, a close and a clear have the
-// screen drawn again before they judge what the box holds.
-func TestWhatAnEarlierDrawingLeftGoesWithARedrawBeforeTheBoxIsJudged(t *testing.T) {
+// A step replaces whatever the input box holds. Its refusals over "typed
+// text nobody sent" were every one of them over something else (2026-10-28
+// to 12-15): drive's own line whose Enter was lost, the tail of a terminal
+// sequence, cells an earlier drawing left ("?2026l", the end of a line sent
+// an hour before, which no key removes), a suggestion Claude Code drew in
+// no dim (P1F under NO_COLOR, every new tab on 2.1.348), and each stalled
+// its session until someone cleared it by hand.
+func TestAStepReplacesWhateverTheBoxHolds(t *testing.T) {
 	r := newRig(t, "none")
 	c := adopted(t, r, "T1")
 	c.VimMode()
-	c.Edit(func(c *testkit.Claude) { c.Smear = "?2026l" })
-	// A read presses nothing, so it says what a send will do about it.
-	const says = `input box shows text nobody sent: "?2026l"; a send or a close has its screen drawn again first, and refuses only if the text is still there`
-	if rd, err := r.d.Read("T1", drive.ReadLast, 0); err != nil || !strings.Contains(rd.Text(), "its "+says) {
-		t.Fatalf("a read says what shows and what a send does: %v\n%s", err, rd.Text())
-	}
-	if st, err := r.d.Status(false); err != nil || !strings.Contains(st.Text(r.w.Clock.Now()), "T1's "+says) {
-		t.Fatalf("status says it too: %v\n%s", err, st.Text(r.w.Clock.Now()))
-	}
-	sent, err := r.d.Send(r.view("T1"), drive.Step{Line: "Then write the changelog."}, drive.SendOptions{})
-	if err != nil || sent.Outcome != "arrived" || sent.Redrew != "?2026l" || !strings.Contains(sent.Text(), `its input box showed "?2026l", which an earlier drawing of its screen left`) {
-		t.Fatalf("the step goes once the screen is drawn again, and says so: %+v %v", sent, err)
-	}
+	var got string
 	c.Edit(func(c *testkit.Claude) {
-		if c.Smear != "" || !slices.Contains(c.Keys, "ctrl+l") || slices.Contains(c.Keys, "ctrl+u") {
-			t.Fatalf("the screen was drawn again, and nothing was deleted: %q %v", c.Smear, c.Keys)
-		}
-		c.Smear = "/sends/T1-4.md"
+		c.Reply = func(c *testkit.Claude, prompt string) { got = prompt; c.Done("ok") }
 	})
-	res, err := r.d.Respond(r.view("T1"), "clear")
-	if err != nil || !res.Redrawn || !strings.Contains(res.Text(), "its box was empty already") {
-		t.Fatalf("a clear finds the box empty once it is drawn again, and says so: %+v %v", res, err)
-	}
-	c.Edit(func(c *testkit.Claude) { c.Smear = "?25h" })
-	if err := r.d.Close(r.view("T1")); err != nil {
-		t.Fatalf("a close goes once the redraw shows an empty box: %v", err)
-	}
-}
-
-// Whose text a box holds is never judged by what it looks like. A step the
-// owner recalls into the box to edit reads as the end of a line drive sent,
-// and a few characters of theirs can read as the tail of a terminal
-// sequence: both are in the box after a redraw, so both stay until someone
-// says they can go.
-func TestTextTheBoxHoldsStaysWhateverItLooksLike(t *testing.T) {
-	r := newRig(t, "none")
-	c := adopted(t, r, "T1")
 	const step = "Then write the changelog for the release."
 	if _, err := r.d.Send(r.view("T1"), drive.Step{Line: step}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, typed := range []string{step, "?25h"} {
+	for _, typed := range []string{step, "?25h", "half a thought of the owner's"} {
 		c.Edit(func(c *testkit.Claude) { c.Input = typed })
-		if _, err := r.d.Send(r.view("T1"), drive.Step{Line: "Now cut the release."}, drive.SendOptions{}); !isRefused(err) || !strings.Contains(err.Error(), "it may be the owner's") {
-			t.Fatalf("%q is in the box, so the send is refused: %v", typed, err)
+		const says = "which the next step replaces"
+		if rd, err := r.d.Read("T1", drive.ReadLast, 0); err != nil || !strings.Contains(rd.Text(), says) {
+			t.Fatalf("a read says what the box shows and what a step does: %v\n%s", err, rd.Text())
 		}
-		if err := r.d.Close(r.view("T1")); !isRefused(err) || !strings.Contains(err.Error(), "holds an unsent line") {
-			t.Fatalf("%q keeps the block open: %v", typed, err)
+		sent, err := r.d.Send(r.view("T1"), drive.Step{Line: "Now cut the release."}, drive.SendOptions{})
+		if err != nil || sent.Outcome != "arrived" || got != "Now cut the release." || sent.Replaced != typed {
+			t.Fatalf("%q goes, and the step arrives as written: %q %+v %v", typed, got, sent, err)
 		}
-		c.Edit(func(c *testkit.Claude) {
-			if c.Input != typed {
-				t.Fatalf("the line is as it was: %q, want %q", c.Input, typed)
-			}
-		})
+		if want := `its input box held "` + typed + `", which this step replaced`; !strings.Contains(sent.Text(), want) {
+			t.Fatalf("the send says what it replaced: %s", sent.Text())
+		}
 	}
-	// On someone's word it goes, by the keys that delete it.
-	res, err := r.d.Respond(r.view("T1"), "clear")
+	// What no key removes holds nothing the step is typed behind.
+	c.Edit(func(c *testkit.Claude) { c.Smear = "?2026l" })
+	if sent, err := r.d.Send(r.view("T1"), drive.Step{Line: "Then tag it."}, drive.SendOptions{}); err != nil || got != "Then tag it." {
+		t.Fatalf("the step arrives over cells an earlier drawing left: %q %+v %v", got, sent, err)
+	}
+	// A close takes a line the box holds with the block.
+	c.Edit(func(c *testkit.Claude) { c.Input = "h" })
+	if err := r.d.Close(r.view("T1")); err != nil {
+		t.Fatalf("a line in the box keeps no block open: %v", err)
+	}
+}
+
+// Claude Code's box is the ❯ row under a rule. A dialog's chosen option is
+// drawn behind a ❯ too, and a step typed there would pick an option: a new
+// folder's trust dialog (whose Enter on "No, exit" ends Claude Code), a
+// usage limit's choices. The send finds no box, and types nothing.
+func TestAStepIsNeverTypedIntoADialog(t *testing.T) {
+	r := newRig(t, "none")
+	c := adopted(t, r, "T1")
+	var typed, keys int
 	c.Edit(func(c *testkit.Claude) {
-		if err != nil || res.Redrawn || c.Input != "" || !slices.Contains(c.Keys, "ctrl+u") {
-			t.Fatalf("a clear deletes what the box holds: %+v %v %q %v", res, err, c.Input, c.Keys)
+		typed, keys = len(c.Typed), len(c.Keys)
+		c.Screen = " Accessing workspace:\r\n\r\n /work\r\n\r\n \x1b[0m\x1b[38;2;177;185;249m❯\x1b[1CNo,\x1b[1Cexit\x1b[0m\r\n   Yes, I trust this folder\r\n\r\n enter to confirm · esc to cancel"
+	})
+	_, err := r.d.Send(r.view("T1"), drive.Step{Line: "Write the spec."}, drive.SendOptions{})
+	if !isRefused(err) || !strings.Contains(err.Error(), "shows no input box") {
+		t.Fatalf("a dialog is no box to type into: %v", err)
+	}
+	c.Edit(func(c *testkit.Claude) {
+		if len(c.Typed) != typed || len(c.Keys) != keys {
+			t.Fatalf("nothing reached it: %q %v", c.Typed[typed:], c.Keys[keys:])
 		}
 	})
 }

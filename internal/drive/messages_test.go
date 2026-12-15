@@ -81,10 +81,6 @@ func TestEveryNextRunsAsWritten(t *testing.T) {
 			c.Busy("build")
 			return nextOf(r.d.Close(r.view("T1")))
 		}, []string{"drive --batch b1 watch T1"}},
-		{"a close over an unsent line", "none", func(r *rig, c *testkit.Claude) string {
-			c.Edit(func(c *testkit.Claude) { c.Input = "hold off on the merge" })
-			return nextOf(r.d.Close(r.view("T1")))
-		}, []string{"drive --batch b1 park T1@", "drive --batch b1 respond T1@", " clear, then drive --batch b1 close T1@"}},
 		{"a close over a background job", "webhook", func(r *rig, c *testkit.Claude) string {
 			c.Edit(func(c *testkit.Claude) {
 				c.Shells = []session.Shell{{Started: r.w.Clock.Now(), Command: "pnpm test --watch"}}
@@ -96,7 +92,7 @@ func TestEveryNextRunsAsWritten(t *testing.T) {
 			_, err := r.d.Send(r.view("T1"), drive.Step{Line: "go on"}, drive.SendOptions{})
 			c.Edit(func(c *testkit.Claude) { c.LoseEnter = false })
 			return nextOf(err)
-		}, []string{" clear"}},
+		}, []string{"drive --batch b1 read T1", "a step replaces what the box holds"}},
 		{"a line that lost its start twice", "none", func(r *rig, c *testkit.Claude) string {
 			c.Edit(func(c *testkit.Claude) {
 				c.DropHead = 3

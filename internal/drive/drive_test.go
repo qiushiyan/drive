@@ -588,20 +588,14 @@ func typedOnly(t *testing.T, r *rig) {
 	}
 }
 
-func TestTypedInputIsLeftAlone(t *testing.T) {
+// A screen with no input box on it takes no typing: it would land in
+// whatever is there.
+func TestAScreenWithNoBoxTakesNoTyping(t *testing.T) {
 	r := newRig(t, "none")
 	c := r.w.Add("T1")
 	done(c, "onboard", "analysis")
-	c.Edit(func(c *testkit.Claude) { c.Input = "Go heavy, take your recommendations" })
-	v := r.joins(c, "T1")
-	if _, err := r.d.Send(v, drive.Step{Line: "consult-design"}, drive.SendOptions{}); !isRefused(err) || !strings.Contains(err.Error(), "typed text") {
-		t.Fatalf("a line someone typed and did not send stops the send, got %v", err)
-	}
-	if err := r.d.Close(v); !isRefused(err) {
-		t.Fatalf("and the close, got %v", err)
-	}
-	// A screen with no input box on it takes no typing: it would land in whatever is there.
-	c.Edit(func(c *testkit.Claude) { c.Input, c.Screen = "", "Transcript view · ctrl+o to return" })
+	r.joins(c, "T1")
+	c.Edit(func(c *testkit.Claude) { c.Screen = "Transcript view · ctrl+o to return" })
 	_, err := r.d.Send(r.view("T1"), drive.Step{Line: "consult-design"}, drive.SendOptions{})
 	if !isRefused(err) || !strings.Contains(err.Error(), "drive --batch b1 read T1 --screen") {
 		t.Fatalf("a screen with no input box stops the send, saying how to see it: %v", err)
@@ -612,7 +606,7 @@ func TestTypedInputIsLeftAlone(t *testing.T) {
 	if typed, _ := c.Seen(); len(typed) != 0 {
 		t.Fatalf("nothing typed: %q", typed)
 	}
-	// Claude Code's own dimmed suggestion is not typed text.
+	// Claude Code's own suggestion is not typed text.
 	c.Edit(func(c *testkit.Claude) { c.Screen, c.Suggestion = "", "Read /tmp/T1-5.md and do what it asks." })
 	if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "consult-design"}, drive.SendOptions{}); err != nil {
 		t.Fatalf("a suggestion does not stop a send: %v", err)
@@ -1344,9 +1338,9 @@ func TestAStepTypedIntoAVimBoxInNormalModeArrivesWhole(t *testing.T) {
 
 // A stray "?25h", the tail of a terminal sequence, stayed in ITELL's P2 box
 // through two clears on 10-28: ctrl+u deletes only what stands before the
-// cursor, and in NORMAL mode only part of the line. The clear reaches the
-// line's end in INSERT mode first.
-func TestClearEmptiesTheBoxWhereverTheCursorStands(t *testing.T) {
+// cursor, and in NORMAL mode only part of the line. A step clears the box
+// from the line's end in INSERT mode first, and arrives whole.
+func TestAStepEmptiesTheBoxWhereverTheCursorStands(t *testing.T) {
 	for name, set := range map[string]func(c *testkit.Claude){
 		"cursor at the start": func(c *testkit.Claude) { c.Input, c.AtStart = "?25h", true },
 		"normal mode":         func(c *testkit.Claude) { c.Input, c.Normal = "stray text", true },
@@ -1354,15 +1348,14 @@ func TestClearEmptiesTheBoxWhereverTheCursorStands(t *testing.T) {
 		r := newRig(t, "none")
 		c := adopted(t, r, "T1")
 		c.VimMode()
-		c.Edit(set)
-		if _, err := r.d.Respond(r.view("T1"), "clear"); err != nil {
-			t.Errorf("%s: %v", name, err)
-		}
+		var got string
 		c.Edit(func(c *testkit.Claude) {
-			if c.Input != "" || c.Normal {
-				t.Errorf("%s: the box holds %q, normal mode %t", name, c.Input, c.Normal)
-			}
+			set(c)
+			c.Reply = func(c *testkit.Claude, prompt string) { got = prompt; c.Done("ok") }
 		})
+		if _, err := r.d.Send(r.view("T1"), drive.Step{Line: "Reply with the word ok."}, drive.SendOptions{}); err != nil || got != "Reply with the word ok." {
+			t.Errorf("%s: %q %v", name, got, err)
+		}
 	}
 }
 

@@ -19,23 +19,18 @@ type Responded struct {
 	Call    string // the tool call the prompt asked about
 	After   State  // the state the session reached
 	Watched bool   // its wake is armed
-	// Redrawn says a clear found the box empty once the screen was drawn
-	// again: what read as typed text was left from an earlier drawing.
-	Redrawn bool
 }
 
 // Respond answers what a session waits on, decided on view: approve or deny
-// a permission prompt (or a held message), interrupt a working turn, or
-// clear text left in the input box.
+// a permission prompt (or a held message), or interrupt a working turn.
 func (d *Driver) Respond(view, response string) (res *Responded, err error) {
 	v, err := turn.ParseView(view)
 	if err != nil {
 		return nil, &Refused{Reason: err.Error()}
 	}
-	doing := map[string]string{"approve": "approving %s's prompt", "deny": "denying %s's prompt", "interrupt": "interrupting %s",
-		"clear": "clearing %s's input box"}[response]
+	doing := map[string]string{"approve": "approving %s's prompt", "deny": "denying %s's prompt", "interrupt": "interrupting %s"}[response]
 	if doing == "" {
-		return nil, &Refused{Reason: fmt.Sprintf("unknown response %q: approve, deny, interrupt or clear", response)}
+		return nil, &Refused{Reason: fmt.Sprintf("unknown response %q: approve, deny or interrupt", response)}
 	}
 	again := d.run("respond", view, response)
 	b, err := d.inBatch()
@@ -78,42 +73,14 @@ func (d *Driver) Respond(view, response string) (res *Responded, err error) {
 		if keys, err = a.interruptKeys(); err != nil {
 			return nil, unsent(err, again)
 		}
-	case "clear":
-		if before.onPrompt() {
-			// A prompt draws its options behind the box's ❯, which reads as typed text.
-			return nil, &Refused{Reason: fmt.Sprintf("%s waits on a %s prompt: what reads as typed text is the prompt's options", o.Label, before.promptKind()),
-				Next: d.answerNext(o, o.View.String(), before)}
-		}
-		if o.Input != turn.InputTyped && a.redrew == "" {
-			return nil, &Refused{Reason: fmt.Sprintf("%s's input box holds nothing typed", o.Label)}
-		}
 	}
-	var uncleared *Failed
-	// What a redraw removed was never in the box, so there is nothing to delete.
-	redrawn := response == "clear" && a.redrew != ""
-	if response == "clear" && !redrawn {
-		kind, typed, err := a.clearBox(again)
-		if err != nil {
-			return nil, err
-		}
-		// Cleared only once the box is seen empty.
-		if kind != turn.InputEmpty && kind != turn.InputSuggestion {
-			what := "its screen shows no input box"
-			if kind == turn.InputTyped {
-				what = fmt.Sprintf("its input box still holds %q", clip(typed, 80))
-			}
-			uncleared = &Failed{What: fmt.Sprintf("had %s redraw its screen, then pressed ctrl+u, and %s", o.Label, what),
-				Next: "look at its screen: " + d.run("read", o.Label, "--screen")}
-		}
-	} else if response != "clear" {
-		if err := a.press(keys...); err != nil {
-			return nil, unsent(err, again) // its one key, which Rex did not press
-		}
+	if err := a.press(keys...); err != nil {
+		return nil, unsent(err, again) // its one key, which Rex did not press
 	}
 	// Rex hears nothing of a deny or an interrupt, so the session's own record
 	// says whether it moved: its turn state, or a new entry in its transcript.
-	out := &Responded{Label: o.Label, Action: response, Call: call, After: before, Redrawn: redrawn}
-	moved := response == "clear"
+	out := &Responded{Label: o.Label, Action: response, Call: call, After: before}
+	moved := false
 	for end := d.now().Add(10 * time.Second); !moved && d.now().Before(end); {
 		d.sleep(d.poll() / 2)
 		s, err := session.Locate(d.Term, d.Host, block, o.Session.ID)
@@ -134,9 +101,6 @@ func (d *Driver) Respond(view, response string) (res *Responded, err error) {
 	}
 	if b != nil {
 		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindRespond, Session: o.Label, Action: response, Call: call, View: v.String(), Outcome: string(out.After)})
-	}
-	if uncleared != nil {
-		return out, uncleared
 	}
 	if !moved {
 		f := &Failed{What: fmt.Sprintf("pressed %s in %s, and it still reads %s with nothing new in its transcript", strings.Join(keys, " "), o.Label, out.After),
@@ -294,13 +258,12 @@ func (d *Driver) handAsks(from, to string) ([]string, error) {
 	return moved, nil
 }
 
-// closable refuses the close of a session that works, waits on a prompt,
-// holds a line someone typed, or runs a background job.
+// closable refuses the close of a session that works, waits on a prompt, or
+// runs a background job. A line its input box holds goes with the block.
 func (d *Driver) closable(o *Observation, view string) error {
 	state := o.State()
 	// A session left open is left untouched, so no wake of its own comes:
 	// one that waits on something is parked with why, and with what ends it.
-	park := func(why string) string { return d.run("park", view, text(why)) }
 	parkUntil := func(why string) string { return d.run("park", view, "--until", "WHEN", text(why)) }
 	switch {
 	case state == Working:
@@ -309,13 +272,6 @@ func (d *Driver) closable(o *Observation, view string) error {
 	case state.onPrompt():
 		return &Refused{Reason: fmt.Sprintf("%s waits on a %s prompt: its turn has not ended", o.Label, state.promptKind()),
 			Next: d.answerNext(o, view, state)}
-	case o.Input == turn.InputTyped:
-		// The owner's word, or a step of the driver's own that never went out,
-		// lets the line go: a clear leaves the view as it was.
-		return &Refused{Reason: fmt.Sprintf("%s's input box holds an unsent line: %q", o.Label, clip(o.Typed, 80)),
-			Next: "leave the block, as the line may be the owner's: ask them about it (" + d.askAbout(o.Label, o.Label+"'s input box holds a line nobody sent; is it yours?", "the line stays unsent") +
-				"), then park it: " + park("an unsent line in its input box") +
-				"; once they say it can go, or if it is a step of yours that never went out, clear it and close: " + d.run("respond", view, "clear") + ", then " + d.run("close", view)}
 	case jobsUnread(o.Session):
 		return &Refused{Reason: fmt.Sprintf("%s's screen shows no box to count the commands it runs on by, so whether one still runs cannot be told", o.Label),
 			Next: "look at what it shows: " + d.run("read", o.Label, "--screen") + "; close it once its box is back"}

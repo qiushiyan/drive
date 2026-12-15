@@ -2,6 +2,6 @@ $ drive respond T2@46abfde4 yes
 exit 2
 --- stdout
 --- stderr
-drive: error: <action> must be one of "approve","deny","interrupt","clear" but got "yes"
+drive: error: <action> must be one of "approve","deny","interrupt" but got "yes"
 Usage: drive respond <view> <action> [flags]
 Run "drive respond --help" for details.

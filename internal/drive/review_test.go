@@ -322,9 +322,6 @@ func TestRespondRefusesWhatTheSessionDoesNotWaitOn(t *testing.T) {
 		{"approve with no prompt", "approve", func(*testkit.Claude) {}},
 		{"deny with no prompt", "deny", func(*testkit.Claude) {}},
 		{"interrupt with no turn running", "interrupt", func(*testkit.Claude) {}},
-		{"clear with nothing typed", "clear", func(*testkit.Claude) {}},
-		// A prompt's options sit behind the ❯ the input box uses (seen live).
-		{"clear on a prompt", "clear", func(c *testkit.Claude) { c.Busy("clean up"); c.Ask("rm -rf build") }},
 		{"an unknown response", "yes", func(*testkit.Claude) {}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

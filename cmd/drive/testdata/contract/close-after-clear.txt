@@ -1,5 +1,0 @@
-$ drive close C1@4bfdfefb
-exit 0
---- stdout
-closed C1
---- stderr

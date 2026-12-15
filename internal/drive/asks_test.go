@@ -206,14 +206,14 @@ func TestACloseThatIsRefusedLeavesTheAsksWhereTheyWere(t *testing.T) {
 		}
 		return asks[0].Session
 	}
-	c.Edit(func(c *testkit.Claude) { c.Input = "a line of the owner's" })
-	if _, err := r.d.CloseTo(r.view("search"), "sr-search"); !isRefused(err) || !strings.Contains(err.Error(), "unsent line") {
-		t.Fatalf("a typed line refuses the close: %v", err)
+	c.Job("gh pr checks --watch")
+	if _, err := r.d.CloseTo(r.view("search"), "sr-search"); !isRefused(err) || !strings.Contains(err.Error(), "still runs a background job") {
+		t.Fatalf("a background job refuses the close: %v", err)
 	}
 	if got := on(); got != "search" {
 		t.Fatalf("the refused close moved its ask to %s", got)
 	}
-	c.Edit(func(c *testkit.Claude) { c.Input = "" })
+	c.Edit(func(c *testkit.Claude) { c.Shells = nil })
 	if _, err := r.d.CloseTo(r.view("search"), "elsewhere"); !isRefused(err) || !strings.Contains(err.Error(), "not an open session of this batch") {
 		t.Fatalf("asks move only to a session a step can reach: %v", err)
 	}

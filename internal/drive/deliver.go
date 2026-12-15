@@ -107,7 +107,7 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 	d.sleep(time.Second)
 	if err := a.press("enter"); err != nil {
 		return "", nil, &Failed{What: fmt.Sprintf("typed the line into %s, but Rex did not press Enter: %v", o.Label, err),
-			Next: fmt.Sprintf("the line sits in its input box: clear it (%s), then send the step again", d.run("respond", viewNow(o), "clear"))}
+			Next: fmt.Sprintf("the line sits in its input box, which a step replaces: send the step again on the view %s gives", d.run("read", o.Label))}
 	}
 	want := strings.TrimSpace(line)
 	limit := time.Minute
@@ -142,7 +142,7 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 				cmd := strings.Fields(want)[0]
 				if screen, err := d.Term.Capture(block, false); err == nil && strings.Contains(screen, "Unrecognized command '"+cmd+"'") {
 					return batch.SendUnknown, nil, &Failed{What: fmt.Sprintf("Codex has no command %s, and %s's box still holds the line", cmd, o.Label),
-						Next: fmt.Sprintf("clear it (%s); a skill this session has goes as written and is typed as Codex's $-mention, and one it lacks cannot be started", d.run("respond", viewNow(o), "clear"))}
+						Next: fmt.Sprintf("a skill this session has goes as written and is typed as Codex's $-mention, and one it lacks cannot be started; the next step replaces the line, sent on the view %s gives", d.run("read", o.Label))}
 				}
 			}
 			continue
@@ -192,7 +192,7 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 		}
 	}
 	return batch.SendUnknown, nil, &Failed{What: what,
-		Next: fmt.Sprintf("if the line sits in its input box (%s shows it), clear it and send again: %s", d.run("read", o.Label), d.run("respond", viewNow(o), "clear"))}
+		Next: fmt.Sprintf("if the line sits in its input box (%s shows it), send the step again on the view it gives: a step replaces what the box holds", d.run("read", o.Label))}
 }
 
 // keystrokes is what is typed for line. A line ending in an @-mention holds

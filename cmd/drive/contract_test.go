@@ -418,9 +418,8 @@ func TestContractCloseCleanup(t *testing.T) {
 }
 
 // What the owner does by hand a close follows: a line left in an input box
-// that the owner lets go is cleared and the session closed on the view it
-// was refused on, and a session whose tab the owner closed is put on record
-// closed by its label, as it has no view.
+// goes with the block, and a session whose tab the owner closed is put on
+// record closed by its label, as it has no view.
 func TestContractCloseAfterTheOwner(t *testing.T) {
 	c := newContract(t)
 	typed, closed := c.w.Add("C1"), c.w.Add("C2")
@@ -435,8 +434,6 @@ func TestContractCloseAfterTheOwner(t *testing.T) {
 	typed.Edit(func(c *testkit.Claude) { c.Input = "h" })
 	_, out, _ := cli(c.app, "read", "C1")
 	c.run("close-unsent-line", "close", view(t, out))
-	c.run("close-cleared", "respond", view(t, out), "clear")
-	c.run("close-after-clear", "close", view(t, out))
 
 	if err := c.w.Close(closed.Block); err != nil { // the owner closes its tab
 		t.Fatal(err)

@@ -41,8 +41,8 @@ func (s *Sent) Text() string {
 	}
 	var out strings.Builder
 	out.WriteString(fmt.Sprintf("%s %s: %s%s\n", s.Outcome, s.Label, what, extra))
-	if s.Redrew != "" {
-		out.WriteString(fmt.Sprintf("its input box showed %q, which an earlier drawing of its screen left: it went once the screen was drawn again, and nothing was typed there\n", clip(s.Redrew, 80)))
+	if s.Replaced != "" {
+		out.WriteString(fmt.Sprintf("its input box held %q, which this step replaced\n", clip(s.Replaced, 80)))
 	}
 	for _, h := range s.Freed {
 		out.WriteString(fmt.Sprintf("%s is free: the step %s took it for has ended, and this one went without --hold %s, so another session's step can take it meanwhile\n", h, s.Label, h))
@@ -144,9 +144,6 @@ func (r *Responded) Text() string {
 	s := r.Action + " " + r.Label
 	if r.Call != "" {
 		s += " (" + r.Call + ")"
-	}
-	if r.Redrawn {
-		s += "; its box was empty already: what read as typed text was left on screen from an earlier drawing, gone now that Claude Code drew it again"
 	}
 	return s + "; it now reads " + string(r.After) + "\n"
 }
@@ -271,11 +268,10 @@ func (r Rearmed) LaterText() string {
 	return fmt.Sprintf("%s is %s: a run that acts on it first makes that moot\n", r.Label, r.Why)
 }
 
-// unsentText says what a read saw in a session's input box. A read presses
-// nothing, so it cannot tell a line in the box from what an earlier drawing
-// left on screen, and says what the step that can tell does.
+// unsentText says what a read saw in a session's input box, and what the
+// next step does about it.
 func unsentText(typed string) string {
-	return fmt.Sprintf("input box shows text nobody sent: %q; a send or a close has its screen drawn again first, and refuses only if the text is still there", typed)
+	return fmt.Sprintf("input box shows text nobody sent: %q, which the next step replaces", typed)
 }
 
 // Text is what a read prints: the text, where the session stands, its view
@@ -292,7 +288,7 @@ func (r *Reading) Text() string {
 	case "typed":
 		fmt.Fprintf(&b, "; its %s", unsentText(r.Typed))
 	case "suggestion":
-		b.WriteString("; its input box shows only a dimmed suggestion")
+		b.WriteString("; its input box shows only a suggestion")
 	}
 	for _, j := range r.Jobs {
 		b.WriteString("; a background job of its runs" + jobAge(j, r.now) + ": " + clip(j.Command, 100))

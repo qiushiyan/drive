@@ -11,26 +11,16 @@ import (
 
 // On 11-11 sr-search-repair finished with a stray "h" in its input box. The
 // owner answered the ask "close the tab", and the close was refused all the
-// same, its next naming only the ask and the park, so the bot told the owner drive
-// had no way past it and parked the session overnight. The clear it needed
-// was there: the refusal now names it, and the close goes on the same view.
-func TestALineTheOwnerLetsGoIsClearedAndTheSessionClosed(t *testing.T) {
+// same, so the bot told the owner drive had no way past it and parked the
+// session overnight. A line the box holds goes with the block.
+func TestALineInTheBoxGoesWithTheBlock(t *testing.T) {
 	r := newRig(t, "webhook")
 	c := adopted(t, r, "T1")
 	done(c, "closeout", "closed out")
 	woken(r, c)
 	c.Edit(func(c *testkit.Claude) { c.Input = "h" })
-	v := r.view("T1")
-	next := nextOf(r.d.Close(v))
-	clear, closeIt := "drive --batch b1 respond "+v+" clear", "drive --batch b1 close "+v
-	if !strings.Contains(next, clear+", then "+closeIt) {
-		t.Fatalf("the refusal names the clear and the close that follow the owner's word: %q", next)
-	}
-	if _, err := r.d.Respond(v, "clear"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.d.Close(v); err != nil {
-		t.Fatalf("the close goes on the view it was refused on: %v", err)
+	if err := r.d.Close(r.view("T1")); err != nil {
+		t.Fatalf("the close goes: %v", err)
 	}
 	if blocks, _ := r.w.Blocks(""); len(blocks) != 0 {
 		t.Fatalf("its block is closed: %+v", blocks)

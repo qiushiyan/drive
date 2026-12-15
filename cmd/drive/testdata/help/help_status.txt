@@ -30,8 +30,9 @@ Fields:
          | starting (its open is under way)
          | unread (the read failed; run status again).
          A background job a session still runs is listed below the blocks.
-  INPUT  empty (omitted from the block header) | suggestion (dimmed guess; typing replaces it)
-         | typed (a line left unsent) | prompt (a prompt's options) | unknown (no box on screen)
+  INPUT  empty (omitted from the block header) | suggestion (the CLI's faint example or guess;
+         typing replaces it) | typed (a line left unsent; a step replaces it)
+         | prompt (a prompt's options) | unknown (no box on screen)
   STAGE  the stage whose run or pasted request is newest, that step, and the commits seen since
          (a subagent's go unseen; omitted on agy/neon and codex sessions, which have no
          claude-steps reading). It never says a stage is done. Run without --quick.

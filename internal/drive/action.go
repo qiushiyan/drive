@@ -27,7 +27,6 @@ type action struct {
 	o       *Observation  // the session as the action read it
 	evs     []batch.Event // the batch's log as of that read
 	touched bool          // the action typed or pressed into the session
-	redrew  string        // what the input box showed until its screen was drawn again
 	prompts []string      // the prompts its typing put in the session, by id
 	skill   string        // the skill its line is typed to start, as Codex's $-mention
 }
@@ -177,39 +176,7 @@ func (a *action) read(v turn.View, promptOnly bool) error {
 		return err
 	}
 	a.o = o
-	a.redraw()
 	return a.d.checkView(o, v, promptOnly, a.evs)
-}
-
-// redraw has Claude Code draw its screen again (ctrl+l) when the input box
-// reads as holding typed text, and reads the box after that. Text the box
-// holds is drawn again. What an earlier drawing left on its line is painted
-// over, and no key ever removed it: the tail of a terminal sequence
-// ("?2026l") and the end of a line typed an hour earlier stood in three
-// sessions on 2026-11-14 and refused every send and close; seen live on
-// 11-16, in INSERT and in NORMAL. So whose text it is is never judged by
-// what it looks like: what is there after the redraw is in the box, and
-// may be its owner's. A redraw changes nothing a wake waits on, so it does
-// not count as reaching the session.
-func (a *action) redraw() {
-	o, d := a.o, a.d
-	if o.Input != turn.InputTyped || d.Term.Key(a.block, "ctrl+l") != nil {
-		return
-	}
-	for range 4 {
-		d.sleep(d.poll() / 4)
-		screen, err := d.Term.Capture(a.block, true)
-		if err != nil {
-			continue
-		}
-		switch kind, typed := turn.InputBoxFor(screen, o.Session.Spec().PromptGlyph); kind {
-		case turn.InputEmpty, turn.InputSuggestion:
-			a.redrew, o.Input, o.Typed = o.Typed, kind, typed
-			return
-		case turn.InputTyped:
-			o.Typed = typed
-		}
-	}
 }
 
 // bind puts on record the conversation a member's block runs, when the
@@ -292,7 +259,7 @@ func (a *action) insert() error {
 	if kind == turn.InputUnknown || kind == turn.InputPrompt {
 		return nil
 	}
-	// A dimmed suggestion is not typed text; typing replaces it rather than
+	// A suggestion is not typed text; typing replaces it rather than
 	// appending to it.
 	if kind == turn.InputSuggestion {
 		before = ""
@@ -311,11 +278,14 @@ func (a *action) insert() error {
 	return nil
 }
 
-// clearBox empties an input box that holds typed text, and says what it
-// holds afterwards. ctrl+u deletes what stands before the cursor, so it goes
-// from the line's end, in INSERT mode: a "?25h" left with the cursor at its
-// start outlived two clears on 10-28. again is the command that asked for
-// the clear, for an error met before any key.
+// clearBox empties an input box that holds typed text, as a step replaces
+// whatever its box holds, and says what it holds afterwards. ctrl+u deletes
+// what stands before the cursor, so it goes from the line's end, in INSERT
+// mode: a "?25h" left with the cursor at its start outlived two clears on
+// 10-28. What no key removes, a suggestion read as typed or cells an earlier
+// drawing left on the line, holds nothing a step is typed behind, so it is
+// let be after five tries. again is the command that asked for the clear,
+// for an error met before any key.
 func (a *action) clearBox(again string) (kind turn.InputKind, typed string, err error) {
 	d, block := a.d, a.o.Session.Block
 	kind = turn.InputUnknown

@@ -946,7 +946,7 @@ func respondWords(action string) string {
 		return "denied."
 	case "interrupt":
 		return "interrupted the turn."
-	case "clear":
+	case "clear": // an older drive's, on record
 		return "cleared its input box."
 	}
 	return action + "."

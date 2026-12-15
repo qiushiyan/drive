@@ -69,8 +69,9 @@ STATE  working | done | idle (no prompt yet) | interrupted (an interrupt or a de
        | starting (its open is under way)
        | unread (the read failed; run status again).
        A background job a session still runs is listed below the blocks.
-INPUT  empty (omitted from the block header) | suggestion (dimmed guess; typing replaces it)
-       | typed (a line left unsent) | prompt (a prompt's options) | unknown (no box on screen)
+INPUT  empty (omitted from the block header) | suggestion (the CLI's faint example or guess;
+       typing replaces it) | typed (a line left unsent; a step replaces it)
+       | prompt (a prompt's options) | unknown (no box on screen)
 STAGE  the stage whose run or pasted request is newest, that step, and the commits seen since
        (a subagent's go unseen; omitted on agy/neon and codex sessions, which have no
        claude-steps reading). It never says a stage is done. Run without --quick.
@@ -304,12 +305,11 @@ func (c *SendCmd) Help() string {
 	return `
 The send is refused, and nothing reaches the session, when the session is
 outside the batch (adopt it first), when its owner has it, when it has moved
-past the view, when it waits on a prompt (answer it first), when its input
-box holds a line someone may have typed, or when another session holds what
---hold names. Its screen is drawn again before the box is judged, so what an
-earlier drawing left there refuses nothing, and the send says so. It prints
-how the step arrived; in a batch that wakes its driver it arms the session's
-wake.`
+past the view, when it waits on a prompt (answer it first), when its screen
+shows no input box, or when another session holds what --hold names. The
+step replaces whatever the box holds, and the send says what that was. It
+prints how the step arrived; in a batch that wakes its driver it arms the
+session's wake.`
 }
 
 func (c *SendCmd) HelpSections() []clikit.Section { return stepSections }
@@ -453,7 +453,7 @@ func (c *OpenCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 
 type RespondCmd struct {
 	View   string `arg:"" help:"The view the answer was decided on."`
-	Action string `arg:"" enum:"approve,deny,interrupt,clear" help:"approve or deny the prompt, interrupt the turn, or clear a line left in its input box."`
+	Action string `arg:"" enum:"approve,deny,interrupt" help:"approve or deny the prompt, or interrupt the turn."`
 }
 
 func (c *RespondCmd) Help() string {
@@ -461,12 +461,7 @@ func (c *RespondCmd) Help() string {
 A deny ends the turn, and the session takes its next step as usual. On a
 question, approve takes the option ❯ points at and deny dismisses it, after
 which a send can answer in words; read --screen shows the options. It prints
-what the session reads afterwards.
-
-A clear is for a line the box holds, which may be someone's. What an earlier
-drawing of the screen left on its line, such as the end of a terminal
-sequence, needs none: a send, a close and a clear have Claude Code draw its
-screen again before they judge the box, and that removes it.`
+what the session reads afterwards.`
 }
 
 func (c *RespondCmd) Run(ctx *kong.Context, d *drive.Driver) error {
@@ -680,9 +675,9 @@ type CloseCmd struct {
 
 func (c *CloseCmd) Help() string {
 	return `
-Refused while the session works, runs a background job, or holds a typed
-line nobody sent: next: gives what to do first, such as the step that has
-the session stop its job.
+Refused while the session works or runs a background job: next: gives what
+to do first, such as the step that has the session stop its job. A line its
+input box holds goes with the block.
 
 A session that is gone, its tab closed outside drive or its Claude Code
 ended, has no view and is closed by its label: the close is put on record,
