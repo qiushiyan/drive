@@ -243,17 +243,45 @@ func TestViewMovesWithTheConversation(t *testing.T) {
 	}
 }
 
+// Claude Code's box as drawn live: its ❯ row under a rule, rows cut from
+// 2.1.347 and 2.1.348 screens (2026-12-15), the light theme's colours.
 func TestInputBox(t *testing.T) {
-	cases := map[string]InputKind{
-		"❯ \x1b[0m\x1b[2mRead /x/T4-strat-3.md and…\x1b[0m\r": InputSuggestion,
-		"❯ Go heavy, take your recommendations\r":             InputTyped,
-		"❯ \r": InputEmpty,
-		"❯ \x1b[0m\x1b[38;2;136;136;136m─────\x1b[0m\r": InputEmpty,
-		"no prompt here": InputUnknown,
+	const rule = "\x1b[0m\x1b[38;2;169;169;160m────────────────────\x1b[0m\r"
+	grey := func(s string) string { return "\x1b[0m\x1b[38;2;107;108;102m" + s + "\x1b[0m" }
+	cases := []struct {
+		name, row string
+		want      InputKind
+		text      string
+	}{
+		{"empty", "❯\u00a0\r", InputEmpty, ""},
+		{"a new session's example, 2.1.348", "❯\u00a0" + grey(`Try "fix typecheck errors"`) + "\r", InputSuggestion, `Try "fix typecheck errors"`},
+		{"a guess after a turn, 2.1.348", "❯\u00a0" + grey("no, skip the test") + "\r", InputSuggestion, "no, skip the test"},
+		{"a guess after a turn, 2.1.347", "❯\u00a0\x1b[0m\x1b[2msent to window 11, going to bed now\x1b[0m\r", InputSuggestion, "sent to window 11, going to bed now"},
+		{"typed", "❯\u00a0hello there typed text\r", InputTyped, "hello there typed text"},
+		{"typed with a cursor move for a space", "❯\u00a0[Pasted text #1 +29\x1b[1Clines]\x1b[1Cthen\r", InputTyped, ""},
+		{"a typed slash command", "❯\u00a0\x1b[0m\x1b[38;2;41;106;163m/compact\x1b[0m\r", InputTyped, "/compact"},
+		{"a typed slash command and words", "❯\u00a0\x1b[0m\x1b[38;2;41;106;163m/compact\x1b[0m focus on\x1b[1Ctests\r", InputTyped, ""},
+		{"typed ultrathink", "❯\u00a0\x1b[0m\x1b[38;2;224;25;25mu\x1b[0m\x1b[38;2;178;76;25ml\x1b[0m\x1b[38;2;127;76;0mt\x1b[0m about it\r", InputTyped, "ult about it"},
 	}
-	for screen, want := range cases {
-		if got, _ := InputBox("header\n" + screen + "\nfooter"); got != want {
-			t.Errorf("%q: got %s, want %s", screen, got, want)
+	for _, c := range cases {
+		screen := "header\n" + rule + "\n" + c.row + "\n" + rule + "\nfooter"
+		// A space drawn as a cursor move reads as nothing, so only the kind
+		// is asked of a row that has one.
+		if got, text := InputBox(screen); got != c.want || text != c.text && c.text != "" {
+			t.Errorf("%s: got %s %q, want %s %q", c.name, got, text, c.want, c.text)
+		}
+	}
+	// A ❯ with no rule above it is no box: a dialog's chosen option, a
+	// prompt in the scrollback, a shell's prompt.
+	for name, screen := range map[string]string{
+		"a folder's trust": rule + "\n Accessing workspace:\n\n /tmp/x\n\n Files here can run code.\n\n \x1b[1C\x1b[0m\x1b[38;2;177;185;249m❯\x1b[1CNo,\x1b[1Cexit\x1b[0m\r\n   Yes, I trust this folder\n\n enter to confirm · esc to cancel",
+		"a usage limit":    "▔▔▔▔\n  What do you want to do?\n\n  \x1b[0m\x1b[38;2;41;106;163m❯\x1b[0m \x1b[0m\x1b[38;2;107;108;102m1. \x1b[0m\x1b[38;2;41;106;163mStop and wait for limit to reset\x1b[0m\r\n    2. Wait here",
+		"the scrollback":   "\x1b[0m\x1b[38;2;107;108;102m\x1b[48;2;231;229;219m❯ \x1b[0m\x1b[38;2;57;58;52m\x1b[48;2;231;229;219mWrite the spec.\x1b[0m\r\n\n⏺ Working on it",
+		"a shell":          "\ue725 scaling/sharepoint\n\x1b[0m\x1b[38;2;30;117;79m❯\x1b[0m \r",
+		"nothing":          "no prompt here",
+	} {
+		if got, _ := InputBox(screen); got != InputUnknown {
+			t.Errorf("%s: got %s, want %s", name, got, InputUnknown)
 		}
 	}
 }

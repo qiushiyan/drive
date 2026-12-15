@@ -223,6 +223,14 @@ func TestTheWatchdogRingsADriverWhoseWakesWaitWithNoListener(t *testing.T) {
 			t.Fatalf("status says no listener runs while wakes wait: %q", st.Unheard)
 		}
 	})
+	t.Run("over the driver's suggestion", func(t *testing.T) {
+		r, drv := waiting(t)
+		r.w.Clock.Sleep(3 * time.Minute)
+		drv.Edit(func(c *testkit.Claude) { c.Suggestion = "yes, start the listener" })
+		if got := ring(r); !strings.Contains(got, "[drive] Wakes wait for you") {
+			t.Fatalf("Claude Code's guess at the next prompt is nobody's typing: %q", got)
+		}
+	})
 	t.Run("never over a busy driver or a typed line", func(t *testing.T) {
 		r, drv := waiting(t)
 		r.w.Clock.Sleep(3 * time.Minute)

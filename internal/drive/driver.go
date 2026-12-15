@@ -590,8 +590,8 @@ func (d *Driver) observeBlock(b *batch.Batch, members []*batch.Member, label, bl
 	if screen, err := d.Term.Capture(block, true); err == nil {
 		o.Input, o.Typed = turn.InputBoxFor(screen, o.Session.Spec().PromptGlyph)
 	}
-	if o.State().onPrompt() && o.Input == turn.InputTyped {
-		o.Input, o.Typed = turn.InputPrompt, "" // a prompt draws its options behind the box's ❯
+	if o.State().onPrompt() && (o.Input == turn.InputTyped || o.Input == turn.InputUnknown) {
+		o.Input, o.Typed = turn.InputPrompt, "" // a prompt draws its options where the box was
 	}
 	return o, nil
 }

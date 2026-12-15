@@ -11,9 +11,9 @@ type InputKind string
 
 const (
 	InputEmpty      InputKind = "empty"
-	InputSuggestion InputKind = "suggestion" // Claude Code's dimmed guess at the next prompt; typing replaces it
+	InputSuggestion InputKind = "suggestion" // the CLI's example or guess at the next prompt, drawn faint; typing replaces it
 	InputTyped      InputKind = "typed"      // text someone typed and did not send
-	InputUnknown    InputKind = "unknown"    // no prompt line on screen
+	InputUnknown    InputKind = "unknown"    // no input box on screen
 	InputPrompt     InputKind = "prompt"     // a prompt's options, such as "❯ 1. Yes", where the box would be
 )
 
@@ -35,23 +35,17 @@ func InputBox(vt string) (InputKind, string) {
 // InputBoxFor reads a harness's input box from a VT screen capture, keyed by
 // its prompt glyph ("❯" for Claude Code, ">" for Antigravity CLI).
 func InputBoxFor(vt, glyph string) (InputKind, string) {
-	if glyph == "" {
-		glyph = "❯"
-	}
-	if glyph == "›" {
+	switch glyph {
+	case "", "❯":
+		return claudeBox(vt)
+	case "›":
 		return codexBox(vt)
 	}
 	line := ""
 	found := false
 	for row := range strings.SplitSeq(vt, "\n") {
-		if glyph == ">" {
-			plain := strings.TrimLeft(csi.ReplaceAllString(row, ""), " \t")
-			if strings.HasPrefix(plain, ">") && (len(plain) == 1 || plain[1] == ' ' || plain[1] == '\r' || strings.Contains(row, "\x1b[1C")) {
-				line, found = row, true
-			}
-			continue
-		}
-		if strings.Contains(row, glyph) {
+		plain := strings.TrimLeft(csi.ReplaceAllString(row, ""), " \t")
+		if strings.HasPrefix(plain, ">") && (len(plain) == 1 || plain[1] == ' ' || plain[1] == '\r' || strings.Contains(row, "\x1b[1C")) {
 			line, found = row, true
 		}
 	}
@@ -59,7 +53,7 @@ func InputBoxFor(vt, glyph string) (InputKind, string) {
 		return InputUnknown, ""
 	}
 	after := strings.SplitN(line, glyph, 2)[1]
-	after = strings.TrimRight(strings.TrimLeft(after, "\u00a0 "), "\r")
+	after = strings.TrimRight(strings.TrimLeft(after, "  "), "\r")
 	plain := strings.TrimSpace(csi.ReplaceAllString(after, ""))
 	if plain == "" || strings.Trim(plain, "─") == "" {
 		return InputEmpty, ""
@@ -68,6 +62,94 @@ func InputBoxFor(vt, glyph string) (InputKind, string) {
 		return InputSuggestion, plain
 	}
 	return InputTyped, plain
+}
+
+// claudeBox reads Claude Code's input box: the row its ❯ opens, just below
+// a rule (────), the box's top edge. A ❯ anywhere else is no box: a dialog's
+// chosen option (a folder's trust, a usage limit's choices), a prompt in
+// the scrollback, a shell's prompt once Claude Code has ended.
+//
+// What the box shows is a suggestion when Claude Code draws all of it faint:
+// its example prompt in a new session ("Try …") and its guess at the next
+// prompt after a turn, which typing replaces and ctrl+u leaves where it is.
+// It drew both dim (SGR 2) until 2.1.347 and grey from 2.1.348
+// (38;2;107;108;102 in the light theme). Text someone typed is drawn plain,
+// but for words it lights up: a slash command blue ("/compact"),
+// "ultrathink" a colour to a letter. So a suggestion is text drawn in one
+// style throughout, dim or a colour, that is no slash command. Without
+// colours (NO_COLOR) a suggestion is drawn plain and reads as typed.
+func claudeBox(vt string) (InputKind, string) {
+	rows := strings.Split(vt, "\n")
+	line, found := "", false
+	for i, row := range rows {
+		if i > 0 && strings.Contains(row, "❯") && rule(rows[i-1]) {
+			line, found = row, true
+		}
+	}
+	if !found {
+		return InputUnknown, ""
+	}
+	_, after, _ := strings.Cut(line, "❯")
+	after = strings.TrimRight(strings.TrimLeft(after, "  "), "\r")
+	plain := strings.TrimSpace(csi.ReplaceAllString(after, ""))
+	switch {
+	case plain == "":
+		return InputEmpty, ""
+	case faint(after) && !strings.HasPrefix(plain, "/"):
+		return InputSuggestion, plain
+	}
+	return InputTyped, plain
+}
+
+// faint says whether all the text on a row is drawn in one style that is
+// dim or a foreground colour, as the SGR sequences before each stretch of
+// it leave the graphics set. A cursor move draws nothing.
+func faint(row string) bool {
+	type style struct {
+		dim    bool
+		colour string
+	}
+	var now, first style
+	seen := false
+	for rest := row; rest != ""; {
+		text, seq := rest, ""
+		if loc := csi.FindStringIndex(rest); loc != nil {
+			text, seq, rest = rest[:loc[0]], rest[loc[0]:loc[1]], rest[loc[1]:]
+		} else {
+			rest = ""
+		}
+		if strings.TrimSpace(text) != "" {
+			if seen && now != first {
+				return false
+			}
+			first, seen = now, true
+		}
+		if !strings.HasSuffix(seq, "m") {
+			continue
+		}
+		params := strings.Split(strings.TrimSuffix(strings.TrimPrefix(seq, "\x1b["), "m"), ";")
+		for i := 0; i < len(params); i++ {
+			switch p := params[i]; {
+			case p == "" || p == "0":
+				now = style{}
+			case p == "2":
+				now.dim = true
+			case p == "22":
+				now.dim = false
+			case p == "39":
+				now.colour = ""
+			case p == "38":
+				n := colourParams(params, i)
+				now.colour = strings.Join(params[i:min(i+1+n, len(params))], ";")
+				i += n
+			case p == "48" || p == "58":
+				i += colourParams(params, i)
+			case len(p) == 2 && (p[0] == '3' || p[0] == '9') && p[1] >= '0' && p[1] <= '7':
+				now.colour = p
+			}
+		}
+	}
+	return seen && (first.dim || first.colour != "")
 }
 
 // dimmed says whether the graphics a run of SGR sequences leaves set make

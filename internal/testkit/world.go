@@ -116,7 +116,7 @@ type Claude struct {
 	ProcStart  string // as ps prints lstart in UTC
 
 	Input      string // typed into the box, not sent
-	Suggestion string // Claude Code's dimmed guess
+	Suggestion string // Claude Code's example or guess at the next prompt, drawn grey
 	// Vim is the account's vim editor mode, as VimMode sets it. Escape on an
 	// idle box puts it in NORMAL mode, where typed letters are commands up
 	// to the first that inserts; i returns to INSERT, the status line says
@@ -983,15 +983,19 @@ func (w *World) Capture(block string, vt bool) (string, error) {
 	if c.Vim && !c.Normal && !c.HideMode {
 		status = "  -- INSERT -- ⏵⏵ auto mode on\r\n"
 	}
+	// The box as 2.1.348 draws it: its ❯ row between two rules, a
+	// suggestion grey.
+	rule := "────────────\r\n"
+	if vt {
+		rule = "\x1b[0m\x1b[38;2;169;169;160m────────────\x1b[0m\r\n"
+	}
 	switch {
-	case c.Smear != "":
-		return "╭───\n❯ " + c.Input + c.Smear + "\r\n╰───\n" + status, nil
-	case c.Input != "":
-		return "╭───\n❯ " + c.Input + "\r\n╰───\n" + status, nil
+	case c.Input != "" || c.Smear != "":
+		return rule + "❯\u00a0" + c.Input + c.Smear + "\r\n" + rule + status, nil
 	case c.Suggestion != "" && vt:
-		return "❯ \x1b[0m\x1b[2m" + c.Suggestion + "\x1b[0m\r\n" + status, nil
+		return rule + "❯\u00a0\x1b[0m\x1b[38;2;107;108;102m" + c.Suggestion + "\x1b[0m\r\n" + rule + status, nil
 	default:
-		return "❯ \r\n" + status, nil
+		return rule + "❯\u00a0\r\n" + rule + status, nil
 	}
 }
 
