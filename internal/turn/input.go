@@ -90,8 +90,8 @@ func claudeBox(vt string) (InputKind, string) {
 		return InputUnknown, ""
 	}
 	_, after, _ := strings.Cut(line, "❯")
-	after = strings.TrimRight(strings.TrimLeft(after, "  "), "\r")
-	plain := strings.TrimSpace(csi.ReplaceAllString(after, ""))
+	after = strings.TrimRight(strings.TrimLeft(after, "\u00a0 "), "\r")
+	plain := strings.TrimSpace(csi.ReplaceAllString(spaced(after), ""))
 	switch {
 	case plain == "":
 		return InputEmpty, ""
@@ -99,6 +99,20 @@ func claudeBox(vt string) (InputKind, string) {
 		return InputSuggestion, plain
 	}
 	return InputTyped, plain
+}
+
+var forward = regexp.MustCompile(`\x1b\[([0-9]*)C`)
+
+// spaced writes a row's cursor moves forward as the spaces they skip, as
+// Claude Code draws a typed line's spaces ("half\x1b[1Ca\x1b[1Cthought").
+func spaced(row string) string {
+	return forward.ReplaceAllStringFunc(row, func(seq string) string {
+		n, err := strconv.Atoi(forward.FindStringSubmatch(seq)[1])
+		if err != nil || n < 1 {
+			n = 1
+		}
+		return strings.Repeat(" ", n)
+	})
 }
 
 // faint says whether all the text on a row is drawn in one style that is

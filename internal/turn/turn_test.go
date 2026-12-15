@@ -258,16 +258,14 @@ func TestInputBox(t *testing.T) {
 		{"a guess after a turn, 2.1.348", "❯\u00a0" + grey("no, skip the test") + "\r", InputSuggestion, "no, skip the test"},
 		{"a guess after a turn, 2.1.347", "❯\u00a0\x1b[0m\x1b[2msent to window 11, going to bed now\x1b[0m\r", InputSuggestion, "sent to window 11, going to bed now"},
 		{"typed", "❯\u00a0hello there typed text\r", InputTyped, "hello there typed text"},
-		{"typed with a cursor move for a space", "❯\u00a0[Pasted text #1 +29\x1b[1Clines]\x1b[1Cthen\r", InputTyped, ""},
+		{"typed with a cursor move for a space", "❯\u00a0[Pasted text #1 +29\x1b[1Clines]\x1b[1Cthen\r", InputTyped, "[Pasted text #1 +29 lines] then"},
 		{"a typed slash command", "❯\u00a0\x1b[0m\x1b[38;2;41;106;163m/compact\x1b[0m\r", InputTyped, "/compact"},
-		{"a typed slash command and words", "❯\u00a0\x1b[0m\x1b[38;2;41;106;163m/compact\x1b[0m focus on\x1b[1Ctests\r", InputTyped, ""},
+		{"a typed slash command and words", "❯\u00a0\x1b[0m\x1b[38;2;41;106;163m/compact\x1b[0m focus on\x1b[1Ctests\r", InputTyped, "/compact focus on tests"},
 		{"typed ultrathink", "❯\u00a0\x1b[0m\x1b[38;2;224;25;25mu\x1b[0m\x1b[38;2;178;76;25ml\x1b[0m\x1b[38;2;127;76;0mt\x1b[0m about it\r", InputTyped, "ult about it"},
 	}
 	for _, c := range cases {
 		screen := "header\n" + rule + "\n" + c.row + "\n" + rule + "\nfooter"
-		// A space drawn as a cursor move reads as nothing, so only the kind
-		// is asked of a row that has one.
-		if got, text := InputBox(screen); got != c.want || text != c.text && c.text != "" {
+		if got, text := InputBox(screen); got != c.want || text != c.text {
 			t.Errorf("%s: got %s %q, want %s %q", c.name, got, text, c.want, c.text)
 		}
 	}
