@@ -55,10 +55,11 @@ type Sent struct {
 	// Freed are the holds this session took for an earlier step, which had
 	// ended, and this step went without: each is free from here.
 	Freed []string
-	// Replaced is the text the session's input box held, which the step
-	// replaced: whatever it was, drive's own line whose Enter was lost, a
-	// terminal sequence's tail or a line someone typed.
-	Replaced string
+	// Showed is what the session's input box showed before the step, which
+	// replaces whatever the box holds, was typed: drive's own line whose
+	// Enter was lost, a line someone typed, or cells an earlier drawing left
+	// that no key removes.
+	Showed string
 }
 
 // The line a file step is typed as: its path as an @-mention, which Claude
@@ -222,7 +223,7 @@ func (d *Driver) ready(o *Observation, opt SendOptions, step Step) error {
 		p := o.Frontier.Newest()
 		return &Refused{Reason: fmt.Sprintf("%s has a prompt it has not answered yet (%s: %s)", o.Label, p.At.In(o.zone()).Format("15:04"), clip(promptText(*p), 80)),
 			Next: "someone already sent its next step; " + d.whenTurnEnds(o)}
-	case o.Input != turn.InputEmpty && o.Input != turn.InputSuggestion && o.Input != turn.InputTyped:
+	case !o.Input.Box():
 		// Typing lands in whatever the screen shows: a dialog, a view, a shell.
 		return &Refused{Reason: fmt.Sprintf("%s's screen shows no input box to type into", o.Label),
 			Next: "look at what it shows instead: " + d.run("read", o.Label, "--screen")}
@@ -556,21 +557,15 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 		record(e)
 	}
 
-	// A step replaces whatever the box holds.
-	replaced := ""
-	if o.Input == turn.InputTyped {
-		if _, _, err := a.clearBox(d.sendCommand(view, p.step, opt)); err != nil {
-			failed(err)
-			return nil, err
-		}
-		replaced = o.Typed
+	outcome, err := a.deliver(p.typed, true, d.sendCommand(view, p.step, opt))
+	if f, ok := errors.AsType[*Failed](err); ok && a.showed != "" {
+		f.What += fmt.Sprintf("; before the step was typed, its input box showed %q", clip(a.showed, 80))
 	}
-	outcome, err := a.deliver(p.typed)
 	if berr := a.bind(o); berr != nil && err == nil {
 		err = &Failed{What: fmt.Sprintf("the step reached %s, and the conversation it runs (%s) could not be put on record: %v", o.Label, o.Session.ID, berr),
 			Next: "read it for its view, " + d.run("read", o.Label) + "; the next send, respond or close on that view puts its conversation on record"}
 	}
-	sent := &Sent{Label: o.Label, Outcome: outcome, Typed: p.typed, Path: p.path, From: p.from, AsFile: p.asFile, Freed: freed, Replaced: replaced}
+	sent := &Sent{Label: o.Label, Outcome: outcome, Typed: p.typed, Path: p.path, From: p.from, AsFile: p.asFile, Freed: freed, Showed: a.showed}
 	if outcome != "" {
 		record(batch.Event{Kind: batch.KindSend, Outcome: outcome, Mode: p.mode(), Text: p.typed, Path: p.path, Key: p.key, Prompts: a.prompts})
 	}

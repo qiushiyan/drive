@@ -675,9 +675,9 @@ type CloseCmd struct {
 
 func (c *CloseCmd) Help() string {
 	return `
-Refused while the session works or runs a background job: next: gives what
-to do first, such as the step that has the session stop its job. A line its
-input box holds goes with the block.
+Refused while the session works, waits on a prompt, or runs a background
+job: next: gives what to do first, such as the step that has the session
+stop its job. A line its input box holds goes with the block.
 
 A session that is gone, its tab closed outside drive or its Claude Code
 ended, has no view and is closed by its label: the close is put on record,

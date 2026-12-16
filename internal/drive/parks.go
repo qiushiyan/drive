@@ -167,11 +167,6 @@ func andList(items []string) string {
 	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
 
-// askAbout is the record ask that puts question, about label, to the owner.
-func (d *Driver) askAbout(label, question, ifUnanswered string) string {
-	return d.run("record", "ask", label, "--question", question, "--if-unanswered", ifUnanswered)
-}
-
 // LeftParked says what to do about the session an answered ask was about,
 // when the answer left it parked with nothing on record to end the park; ""
 // otherwise. An answer is the owner's word and always records, so this is

@@ -403,7 +403,7 @@ func refusalKind(reason string) string {
 	case strings.Contains(reason, "starts only when typed"):
 		return "typed-only skill in a file"
 	case strings.Contains(reason, "typed text"), strings.Contains(reason, "unsent line"):
-		return "typed input present"
+		return "typed input present" // an older drive's, which refused over a line in the box
 	default:
 		return "other"
 	}

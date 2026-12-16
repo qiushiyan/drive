@@ -393,8 +393,9 @@ func TestCodexStepsAreTypedAsCodexTakesThem(t *testing.T) {
 	if _, err := r.d.Send(r.view("c1"), drive.Step{Line: "go on"}, drive.SendOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.d.Send(r.view("c1"), drive.Step{Line: "/nosuch thing"}, drive.SendOptions{}); err == nil || !strings.Contains(err.Error(), "Codex has no command /nosuch") {
-		t.Fatalf("a command Codex lacks: %v", err)
+	if _, err := r.d.Send(r.view("c1"), drive.Step{Line: "/nosuch thing"}, drive.SendOptions{}); err == nil || !strings.Contains(err.Error(), "Codex has no command /nosuch") ||
+		!strings.Contains(nextOf(err), "the next step replaces the line, sent on the view drive --batch b1 read c1 gives") {
+		t.Fatalf("a command Codex lacks, which the next step replaces: %v", err)
 	}
 
 	// Claude Code looks under .claude/skills only: the same .agents skill is

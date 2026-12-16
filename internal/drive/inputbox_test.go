@@ -1,9 +1,12 @@
 package drive_test
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -32,15 +35,22 @@ func TestAStepReplacesWhateverTheBoxHolds(t *testing.T) {
 	}
 	for _, typed := range []string{step, "?25h", "half a thought of the owner's"} {
 		c.Edit(func(c *testkit.Claude) { c.Input = typed })
-		const says = "which the next step replaces"
-		if rd, err := r.d.Read("T1", drive.ReadLast, 0); err != nil || !strings.Contains(rd.Text(), says) {
+		says := `input box shows text nobody sent: "` + typed + `", which the next step replaces`
+		rd, err := r.d.Read("T1", drive.ReadLast, 0)
+		if err != nil || !strings.Contains(rd.Text(), "its "+says) {
 			t.Fatalf("a read says what the box shows and what a step does: %v\n%s", err, rd.Text())
 		}
+		if doc, _ := json.Marshal(rd.JSON()); !strings.Contains(string(doc), `"input_text":`+strconv.Quote(typed)) {
+			t.Fatalf("and its document gives the text: %s", doc)
+		}
+		if st, err := r.d.Status(false); err != nil || !strings.Contains(st.Text(r.w.Clock.Now()), "T1's "+says) {
+			t.Fatalf("status says it too: %v", err)
+		}
 		sent, err := r.d.Send(r.view("T1"), drive.Step{Line: "Now cut the release."}, drive.SendOptions{})
-		if err != nil || sent.Outcome != "arrived" || got != "Now cut the release." || sent.Replaced != typed {
+		if err != nil || sent.Outcome != "arrived" || got != "Now cut the release." || sent.Showed != typed {
 			t.Fatalf("%q goes, and the step arrives as written: %q %+v %v", typed, got, sent, err)
 		}
-		if want := `its input box held "` + typed + `", which this step replaced`; !strings.Contains(sent.Text(), want) {
+		if want := `before the step was typed, its input box showed "` + typed + `"`; !strings.Contains(sent.Text(), want) {
 			t.Fatalf("the send says what it replaced: %s", sent.Text())
 		}
 	}
@@ -49,10 +59,42 @@ func TestAStepReplacesWhateverTheBoxHolds(t *testing.T) {
 	if sent, err := r.d.Send(r.view("T1"), drive.Step{Line: "Then tag it."}, drive.SendOptions{}); err != nil || got != "Then tag it." {
 		t.Fatalf("the step arrives over cells an earlier drawing left: %q %+v %v", got, sent, err)
 	}
-	// A close takes a line the box holds with the block.
-	c.Edit(func(c *testkit.Claude) { c.Input = "h" })
-	if err := r.d.Close(r.view("T1")); err != nil {
-		t.Fatalf("a line in the box keeps no block open: %v", err)
+}
+
+// The fake draws Claude Code's suggestion as 2.1.348 does, grey, so the
+// suite runs on the drawing drive meets (review r1, F18).
+func TestTheFakeDrawsASuggestionGrey(t *testing.T) {
+	r := newRig(t, "none")
+	c := adopted(t, r, "T1")
+	c.Edit(func(c *testkit.Claude) { c.Suggestion = `Try "refactor main.go"` })
+	screen, err := r.w.Capture(c.Block, true)
+	if err != nil || !strings.Contains(screen, "\x1b[38;2;107;108;102m"+`Try "refactor main.go"`) || strings.Contains(screen, "\x1b[2m") {
+		t.Fatalf("a suggestion is drawn grey: %q %v", screen, err)
+	}
+}
+
+// What a send found in the box is said with the failure of a step whose
+// Enter Rex refused, the box emptied by then (review r1, F6).
+func TestAFailedStepSaysWhatItsBoxShowed(t *testing.T) {
+	r := newRig(t, "none")
+	c := adopted(t, r, "T1")
+	c.Edit(func(c *testkit.Claude) { c.Input = "half a thought" })
+	// Rex refuses the Enter: the key after the line is typed.
+	var typedIn func()
+	typedIn = func() {
+		var typed bool
+		c.Edit(func(c *testkit.Claude) { typed = c.Input == "go on" })
+		if !typed {
+			r.w.OnCapture = typedIn
+			return
+		}
+		r.w.KeyFails = 1
+	}
+	r.w.OnCapture = typedIn
+	_, err := r.d.Send(r.view("T1"), drive.Step{Line: "go on"}, drive.SendOptions{})
+	var f *drive.Failed
+	if !errors.As(err, &f) || !strings.Contains(f.What, `before the step was typed, its input box showed "half a thought"`) {
+		t.Fatalf("the failure says what the box showed: %v", err)
 	}
 }
 

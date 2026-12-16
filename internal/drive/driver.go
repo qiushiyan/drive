@@ -590,8 +590,12 @@ func (d *Driver) observeBlock(b *batch.Batch, members []*batch.Member, label, bl
 	if screen, err := d.Term.Capture(block, true); err == nil {
 		o.Input, o.Typed = turn.InputBoxFor(screen, o.Session.Spec().PromptGlyph)
 	}
-	if o.State().onPrompt() && (o.Input == turn.InputTyped || o.Input == turn.InputUnknown) {
-		o.Input, o.Typed = turn.InputPrompt, "" // a prompt draws its options where the box was
+	// A prompt draws its options where the box was: behind a ❯ that reads as
+	// typed text, or, as Claude Code's box is read by the rule above it, as
+	// no box.
+	claude := o.Session.HarnessName() == harness.Claude
+	if o.State().onPrompt() && (o.Input == turn.InputTyped || claude && o.Input == turn.InputUnknown) {
+		o.Input, o.Typed = turn.InputPrompt, ""
 	}
 	return o, nil
 }

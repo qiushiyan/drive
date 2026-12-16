@@ -984,14 +984,20 @@ func (w *World) Capture(block string, vt bool) (string, error) {
 		status = "  -- INSERT -- ⏵⏵ auto mode on\r\n"
 	}
 	// The box as 2.1.348 draws it: its ❯ row between two rules, a
+	// draft's further lines on rows of their own two columns in, a
 	// suggestion grey.
-	rule := "────────────\r\n"
+	rule, indent := "────────────\r\n", "  "
 	if vt {
-		rule = "\x1b[0m\x1b[38;2;169;169;160m────────────\x1b[0m\r\n"
+		rule, indent = "\x1b[0m\x1b[38;2;169;169;160m────────────\x1b[0m\r\n", "\x1b[2C"
 	}
 	switch {
 	case c.Input != "" || c.Smear != "":
-		return rule + "❯\u00a0" + c.Input + c.Smear + "\r\n" + rule + status, nil
+		lines := strings.Split(c.Input+c.Smear, "\n")
+		box := "❯\u00a0" + lines[0] + "\r\n"
+		if len(lines) > 1 {
+			box += indent + strings.Join(lines[1:], "\r\n"+indent) + "\r\n"
+		}
+		return rule + box + rule + status, nil
 	case c.Suggestion != "" && vt:
 		return rule + "❯\u00a0\x1b[0m\x1b[38;2;107;108;102m" + c.Suggestion + "\x1b[0m\r\n" + rule + status, nil
 	default:
@@ -1199,10 +1205,19 @@ func (w *World) Key(block string, keys ...string) error {
 				interrupted = true
 			}
 		case "ctrl+u":
-			switch {
+			// It deletes what stands before the cursor on the cursor's
+			// line, and on an empty line the line break before it (seen
+			// live, 2.1.348): a draft of several lines goes a line at a
+			// time.
+			switch i := strings.LastIndex(c.Input, "\n"); {
 			case c.Normal && c.Input != "":
 				c.Input = c.Input[len(c.Input)-1:]
-			case !c.AtStart:
+			case c.AtStart || c.Input == "":
+			case i == len(c.Input)-1:
+				c.Input = c.Input[:i]
+			case i >= 0:
+				c.Input = c.Input[:i+1]
+			default:
 				c.Input = ""
 			}
 		case "ctrl+l":

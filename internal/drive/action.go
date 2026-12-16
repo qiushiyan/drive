@@ -27,6 +27,7 @@ type action struct {
 	o       *Observation  // the session as the action read it
 	evs     []batch.Event // the batch's log as of that read
 	touched bool          // the action typed or pressed into the session
+	showed  string        // what the input box showed before a step emptied it
 	prompts []string      // the prompts its typing put in the session, by id
 	skill   string        // the skill its line is typed to start, as Codex's $-mention
 }
@@ -224,8 +225,11 @@ func (a *action) typeInto(text string) error {
 // insert puts a vim-mode input box in INSERT mode before keys meant as
 // text. In NORMAL mode a typed line's letters are commands until one
 // inserts, which turned "Reply with the word ok." into "th the word ok.",
-// and ctrl+u deletes only part of a line (seen live, 2.1.312).
-func (a *action) insert() error {
+// and ctrl+u deletes only part of a line (seen live, 2.1.312). A box in
+// INSERT mode with nothing on its status line saying so takes Claude Code's
+// i as text; takeBack takes it back, which a step whose box is emptied next
+// leaves to the emptying.
+func (a *action) insert(takeBack bool) error {
 	o := a.o
 	glyph := o.Session.Spec().PromptGlyph
 	switch o.Session.HarnessName() {
@@ -264,12 +268,10 @@ func (a *action) insert() error {
 	if kind == turn.InputSuggestion {
 		before = ""
 	}
-	if err := a.typeInto("i"); err != nil {
+	if err := a.typeInto("i"); err != nil || !takeBack {
 		return err
 	}
 	a.d.sleep(a.d.poll() / 4)
-	// A box already in INSERT mode, its status line not saying so, takes the
-	// i as text, and the step would arrive behind it: take it back.
 	if after, err := a.d.Term.Capture(o.Session.Block, true); err == nil {
 		if afterKind, typed := turn.InputBoxFor(after, glyph); afterKind == turn.InputTyped && typed == before+"i" {
 			return a.press("backspace")
@@ -278,33 +280,93 @@ func (a *action) insert() error {
 	return nil
 }
 
-// clearBox empties an input box that holds typed text, as a step replaces
-// whatever its box holds, and says what it holds afterwards. ctrl+u deletes
-// what stands before the cursor, so it goes from the line's end, in INSERT
-// mode: a "?25h" left with the cursor at its start outlived two clears on
-// 10-28. What no key removes, a suggestion read as typed or cells an earlier
-// drawing left on the line, holds nothing a step is typed behind, so it is
-// let be after five tries. again is the command that asked for the clear,
-// for an error met before any key.
-func (a *action) clearBox(again string) (kind turn.InputKind, typed string, err error) {
-	d, block := a.d, a.o.Session.Block
-	kind = turn.InputUnknown
-	if err := a.insert(); err != nil {
-		return kind, "", unsent(err, again)
-	}
-	for i := 0; i < 5 && kind != turn.InputEmpty && kind != turn.InputSuggestion; i++ {
-		if err := a.press("end", "ctrl+u"); err != nil && i == 0 {
-			return kind, typed, unsent(err, again)
-		} else if err != nil {
-			return kind, typed, &Failed{What: fmt.Sprintf("pressed ctrl+u in %s %d times, then Rex failed: %v", a.o.Label, i, err),
-				Next: "look at its box: " + d.run("read", a.o.Label, "--screen")}
+// prepare readies the session's box for a line: in INSERT mode, and, for a
+// step, which replaces whatever its box holds, emptied. Anything else typed
+// (the doorbell) goes only into a box someone may be writing in, so it is
+// typed after what stands there and empties nothing. It puts on the action
+// what the box showed first.
+//
+// ctrl+u deletes what stands before the cursor, so the box is emptied from
+// a line's end, a line at a time: on an empty line it takes the line break
+// before it, and a "?25h" left with the cursor at its start outlived two
+// clears on 10-28. What no key removes, a suggestion drawn with no colours
+// or cells an earlier drawing left on the line, holds nothing a step is
+// typed behind, so the emptying stops once two presses change nothing. A
+// prompt or a dialog that comes up in the box's place stops it there: a
+// line typed and entered into it would answer it. again is the command that
+// asked, for a stop before any key.
+func (a *action) prepare(replace bool, again string) error {
+	if !replace {
+		if err := a.insert(true); err != nil {
+			return a.stop(err.Error(), again)
 		}
-		d.sleep(d.poll() / 4)
-		if screen, err := d.Term.Capture(block, true); err == nil {
-			kind, typed = turn.InputBoxFor(screen, a.o.Session.Spec().PromptGlyph)
-		}
+		return nil
 	}
-	return kind, typed, nil
+	kind, text, err := a.box()
+	switch {
+	case err != nil:
+		return a.stop(fmt.Sprintf("%s's screen could not be read: %v", a.o.Label, err), again)
+	case !kind.Box():
+		return a.gone()
+	case kind == turn.InputTyped && a.showed == "":
+		a.showed = text
+	}
+	if err := a.insert(false); err != nil {
+		return a.stop(err.Error(), again)
+	}
+	last, still := "", 0
+	for range 20 {
+		kind, text, err := a.box()
+		switch {
+		case err != nil:
+			return a.stop(fmt.Sprintf("%s's screen could not be read: %v", a.o.Label, err), again)
+		case !kind.Box():
+			return a.gone()
+		case kind != turn.InputTyped:
+			return nil
+		case text == last:
+			if still++; still == 2 {
+				return nil
+			}
+		default:
+			still = 0
+		}
+		last = text
+		if err := a.press("end", "ctrl+u"); err != nil {
+			return a.stop(fmt.Sprintf("Rex did not press ctrl+u in %s: %v", a.o.Label, err), again)
+		}
+		a.d.sleep(a.d.poll() / 4)
+	}
+	return nil
+}
+
+// box reads the session's input box from its screen as it stands.
+func (a *action) box() (turn.InputKind, string, error) {
+	screen, err := a.d.Term.Capture(a.o.Session.Block, true)
+	if err != nil {
+		return turn.InputUnknown, "", err
+	}
+	kind, text := turn.InputBoxFor(screen, a.o.Session.Spec().PromptGlyph)
+	return kind, text, nil
+}
+
+// gone stops a step whose box a prompt or a dialog took the place of.
+func (a *action) gone() error {
+	return a.stop(fmt.Sprintf("a prompt or a dialog came up in %s's screen where its input box was", a.o.Label), "")
+}
+
+// stop ends a step that cannot go on: a refusal while nothing has reached
+// the session, which again tries as it was, and once a key has, a failure
+// saying so, as the box may hold what the keys left.
+func (a *action) stop(what, again string) error {
+	look := "look at what its screen shows: " + a.d.run("read", a.o.Label, "--screen")
+	switch {
+	case a.touched:
+		return &Failed{What: what + ", after keys had reached it", Next: look}
+	case again == "":
+		return &Refused{Reason: what, Next: look}
+	}
+	return &Refused{Reason: what, Next: "nothing was done; try it again: " + again}
 }
 
 // interruptKeys are the keys that stop the session's working turn. Codex

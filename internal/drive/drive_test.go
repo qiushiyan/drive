@@ -608,8 +608,8 @@ func TestAScreenWithNoBoxTakesNoTyping(t *testing.T) {
 	}
 	// Claude Code's own suggestion is not typed text.
 	c.Edit(func(c *testkit.Claude) { c.Screen, c.Suggestion = "", "Read /tmp/T1-5.md and do what it asks." })
-	if _, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "consult-design"}, drive.SendOptions{}); err != nil {
-		t.Fatalf("a suggestion does not stop a send: %v", err)
+	if sent, err := r.d.Send(r.view(c.Block[len(c.Block)-6:]), drive.Step{Line: "consult-design"}, drive.SendOptions{}); err != nil || sent.Showed != "" {
+		t.Fatalf("a suggestion is no text a step replaces: %+v %v", sent, err)
 	}
 }
 

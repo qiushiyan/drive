@@ -41,8 +41,8 @@ func (s *Sent) Text() string {
 	}
 	var out strings.Builder
 	out.WriteString(fmt.Sprintf("%s %s: %s%s\n", s.Outcome, s.Label, what, extra))
-	if s.Replaced != "" {
-		out.WriteString(fmt.Sprintf("its input box held %q, which this step replaced\n", clip(s.Replaced, 80)))
+	if s.Showed != "" {
+		out.WriteString(fmt.Sprintf("before the step was typed, its input box showed %q\n", clip(s.Showed, 80)))
 	}
 	for _, h := range s.Freed {
 		out.WriteString(fmt.Sprintf("%s is free: the step %s took it for has ended, and this one went without --hold %s, so another session's step can take it meanwhile\n", h, s.Label, h))

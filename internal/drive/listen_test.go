@@ -2,6 +2,7 @@ package drive_test
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -234,14 +235,38 @@ func TestTheWatchdogRingsADriverWhoseWakesWaitWithNoListener(t *testing.T) {
 	t.Run("never over a busy driver or a typed line", func(t *testing.T) {
 		r, drv := waiting(t)
 		r.w.Clock.Sleep(3 * time.Minute)
-		drv.Edit(func(c *testkit.Claude) { c.Input = "half a message to the driver" })
-		if got := ring(r); got != "" {
-			t.Fatalf("the owner may be typing to the driver: %q", got)
+		// A draft's first row can be empty, the rest below it (review r1, F2).
+		for _, draft := range []string{"half a message to the driver", "\nhalf a message to the driver"} {
+			drv.Edit(func(c *testkit.Claude) { c.Input = draft })
+			if got := ring(r); got != "" {
+				t.Fatalf("the owner may be typing to the driver (%q): %q", draft, got)
+			}
 		}
 		drv.Edit(func(c *testkit.Claude) { c.Input = "" })
 		drv.Busy("working on a wake")
 		if got := ring(r); got != "" {
 			t.Fatalf("a driver mid-turn starts its listener when the turn ends: %q", got)
+		}
+	})
+	// A garbled ring is reported, never taken back: the interrupt and the
+	// emptying after it would reach a box the owner may be writing in by then
+	// (review r1, F3).
+	t.Run("a garbled ring empties nothing", func(t *testing.T) {
+		r, drv := waiting(t)
+		r.w.Clock.Sleep(3 * time.Minute)
+		drv.Edit(func(c *testkit.Claude) { c.DropHead = 3 })
+		reports, err := r.d.DueAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, rep := range reports {
+			if rep.Batch == "b1" && (rep.Rang != "" || rep.Err == nil || !strings.Contains(rep.Err.Error(), "without its start")) {
+				t.Fatalf("the ring says its line lost its start: %+v", rep)
+			}
+		}
+		_, keys := drv.Seen()
+		if slices.Contains(keys, "ctrl+c") || slices.Contains(keys, "ctrl+u") {
+			t.Fatalf("nothing is interrupted or emptied: %v", keys)
 		}
 	})
 	t.Run("never while a listener runs", func(t *testing.T) {

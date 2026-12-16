@@ -261,6 +261,8 @@ func TestInputBox(t *testing.T) {
 		{"typed with a cursor move for a space", "❯\u00a0[Pasted text #1 +29\x1b[1Clines]\x1b[1Cthen\r", InputTyped, "[Pasted text #1 +29 lines] then"},
 		{"a typed slash command", "❯\u00a0\x1b[0m\x1b[38;2;41;106;163m/compact\x1b[0m\r", InputTyped, "/compact"},
 		{"a typed slash command and words", "❯\u00a0\x1b[0m\x1b[38;2;41;106;163m/compact\x1b[0m focus on\x1b[1Ctests\r", InputTyped, "/compact focus on tests"},
+		{"typed ultrathink alone, a colour to a letter", "❯\u00a0\x1b[0m\x1b[38;2;224;25;25mu\x1b[0m\x1b[38;2;178;76;25ml\x1b[0m\x1b[38;2;127;76;0mt\x1b[0m\r", InputTyped, "ult"},
+		{"a cursor move of several columns", "❯\u00a0two\x1b[3Cspaces\r", InputTyped, "two   spaces"},
 		{"typed ultrathink", "❯\u00a0\x1b[0m\x1b[38;2;224;25;25mu\x1b[0m\x1b[38;2;178;76;25ml\x1b[0m\x1b[38;2;127;76;0mt\x1b[0m about it\r", InputTyped, "ult about it"},
 	}
 	for _, c := range cases {
@@ -268,6 +270,28 @@ func TestInputBox(t *testing.T) {
 		if got, text := InputBox(screen); got != c.want || text != c.text {
 			t.Errorf("%s: got %s %q, want %s %q", c.name, got, text, c.want, c.text)
 		}
+	}
+	// A draft's further lines stand on rows of their own two columns in, down
+	// to the rule that closes the box, and its first row can be empty: a line
+	// whose start typing lost comes back as a line break there.
+	for name, c := range map[string]struct {
+		rows string
+		want InputKind
+		text string
+	}{
+		"two lines":            {"❯\u00a0line one\r\n\x1b[2Cline\x1b[1Ctwo\r", InputTyped, "line one\nline two"},
+		"its first line empty": {"❯\u00a0\r\n\x1b[2Cview the patch\r", InputTyped, "\nview the patch"},
+		"a guess on two rows":  {"❯\u00a0" + grey("yes, and then") + "\r\n\x1b[2C" + grey("open the PR") + "\r", InputSuggestion, "yes, and then\nopen the PR"},
+	} {
+		screen := "header\n" + rule + "\n" + c.rows + "\n" + rule + "\n  /work | main\n  -- INSERT --"
+		if got, text := InputBox(screen); got != c.want || text != c.text {
+			t.Errorf("%s: got %s %q, want %s %q", name, got, text, c.want, c.text)
+		}
+	}
+	// The box is the last ❯ under a rule: one in the scrollback drawn the same
+	// way is not it.
+	if got, text := InputBox(rule + "\n❯\u00a0an old prompt\r\n" + rule + "\n⏺ Done.\n" + rule + "\n❯\u00a0\r\n" + rule); got != InputEmpty || text != "" {
+		t.Errorf("the last box is read: got %s %q", got, text)
 	}
 	// A ❯ with no rule above it is no box: a dialog's chosen option, a
 	// prompt in the scrollback, a shell's prompt.

@@ -177,9 +177,9 @@ func (d *Driver) Park(view, reason string, until time.Time) (err error) {
 }
 
 // Close closes a session's block once its last step has run, decided on
-// view: refused while it works, waits on a prompt, runs a background job,
-// or holds typed text. A session that is gone has no view, and CloseGone
-// closes it by its label.
+// view: refused while it works, waits on a prompt, or runs a background
+// job. A session that is gone has no view, and CloseGone closes it by its
+// label.
 func (d *Driver) Close(view string) error {
 	_, err := d.CloseTo(view, "")
 	return err

@@ -886,6 +886,7 @@ func TestEachKindOfRecordReadsAsWhatHappened(t *testing.T) {
 		{At: at(3), Kind: batch.KindSend, Session: "S1", Mode: "file", Outcome: "queued"},
 		{At: at(4), Kind: batch.KindSend, Session: "S1", Mode: "typed", Text: "/compact", Outcome: "unknown"},
 		{At: at(5), Kind: batch.KindRespond, Session: "S1", Action: "approve"},
+		{At: at(5), Kind: batch.KindRespond, Session: "S1", Action: "clear"}, // an older drive's
 		{At: at(6), Kind: batch.KindWake, Session: "S1", HTTP: 200, Outcome: "done"},
 		{At: at(7), Kind: batch.KindWake, Session: "S1", HTTP: 200, Outcome: "gone"},
 		{At: at(8), Kind: batch.KindWake, Session: "S1", Reason: "webhook answered 502"},
@@ -908,6 +909,7 @@ func TestEachKindOfRecordReadsAsWhatHappened(t *testing.T) {
 		`<span class="kind">Sent</span> a file the driver wrote, queued behind its turn</span>`,
 		`<li class="st-alert"><time>12:21</time><span class="pt"></span><span class="what"><span class="kind">Sent</span> “/compact”, which may not have arrived</span>`,
 		`<span class="kind">Answered its prompt:</span> approved.`,
+		`<span class="kind">Answered its prompt:</span> cleared its input box.`,
 		`<span class="kind">Woke the driver:</span> turn ended.`,
 		`<span class="kind">Woke the driver:</span> the session was gone.`,
 		`<span class="kind">A wake failed:</span> webhook answered 502`,

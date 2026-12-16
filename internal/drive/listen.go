@@ -515,7 +515,7 @@ func (d *Driver) Doorbell(b *batch.Batch) (string, error) {
 	if err := b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block}); err != nil {
 		return "", err
 	}
-	if _, err := a.deliver(line); err != nil {
+	if _, err := a.deliver(line, false, ""); err != nil {
 		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block, Reason: clip(firstLine(err.Error()), 200)})
 		return "", err
 	}

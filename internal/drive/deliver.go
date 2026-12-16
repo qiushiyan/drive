@@ -16,16 +16,27 @@ import (
 const pad = "        "
 
 // deliver types a line, submits it and confirms from the transcript that it
-// arrived whole. Typing sometimes drops a line's first characters, which
-// come back as a line break; the garbled turn is then taken back and the
-// line typed again behind eight spaces, which absorb the loss and change
-// nothing a session reads. A slash command is never padded: behind spaces
-// it is words, so it is typed again as it is.
-func (a *action) deliver(line string) (string, error) {
+// arrived whole; replace says it is a step, which replaces whatever the box
+// holds (prepare), and again is the command that sent it. Typing sometimes
+// drops a line's first characters, which come back as a line break; a
+// step's garbled turn is then taken back and the line typed again behind
+// eight spaces, which absorb the loss and change nothing a session reads. A
+// slash command is never padded: behind spaces it is words, so it is typed
+// again as it is. Taking a turn back and emptying the box after it is a
+// step's alone: a line that is no step reports the garbled turn and leaves
+// the box to whoever writes in it.
+func (a *action) deliver(line string, replace bool, again string) (string, error) {
 	d, o := a.d, a.o
+	if err := a.prepare(replace, again); err != nil {
+		return "", err
+	}
 	outcome, got, err := a.typeAndConfirm(line)
 	if err != nil || got == nil {
 		return outcome, err
+	}
+	if !replace {
+		return batch.SendGarbled, &Failed{What: fmt.Sprintf("%s received the line without its start (%q)", o.Label, clip(got.Text, 120)),
+			Next: fmt.Sprintf("read what it made of it: %s", d.run("read", o.Label))}
 	}
 	// Take the garbled turn back only while it is the one running: Ctrl+C
 	// stops whatever turn is, and once that turn ended its work is done.
@@ -58,16 +69,9 @@ func (a *action) deliver(line string) (string, error) {
 		return batch.SendGarbled, &Failed{What: fmt.Sprintf("%s received the line without its start (%q), and the turn it started did not stop", o.Label, clip(got.Text, 120)),
 			Next: fmt.Sprintf("read what it made of it (%s); interrupt it if it works on the wrong thing: %s", d.run("read", o.Label), d.run("respond", viewNow(o), "interrupt"))}
 	}
-	glyph := o.Session.Spec().PromptGlyph
-	for range 5 {
-		screen, err := d.Term.Capture(block, true)
-		if err != nil {
-			break
-		}
-		if k, _ := turn.InputBoxFor(screen, glyph); k != turn.InputTyped {
-			break
-		}
-		_ = a.press("end", "ctrl+u") // ctrl+u deletes what stands before the cursor
+	// The interrupt can leave the garbled line in the box.
+	if err := a.prepare(true, again); err != nil {
+		return batch.SendGarbled, err
 	}
 	retype := line
 	if o.Session.Spec().PadOnRetry && skill.Command(line) == "" {
@@ -97,14 +101,17 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 			before = p.ID
 		}
 	}
-	if err := a.insert(); err != nil {
-		return "", nil, err
-	}
 	typedAt := d.now()
 	if err := a.typeInto(keystrokes(line)); err != nil {
 		return "", nil, err
 	}
 	d.sleep(time.Second)
+	// A prompt or a dialog that came up meanwhile would take the Enter as
+	// its answer.
+	if kind, _, err := a.box(); err == nil && !kind.Box() {
+		return "", nil, &Failed{What: fmt.Sprintf("typed the line into %s, but a prompt or a dialog came up where its input box was, so Enter was not pressed", o.Label),
+			Next: "look at what it shows: " + d.run("read", o.Label, "--screen")}
+	}
 	if err := a.press("enter"); err != nil {
 		return "", nil, &Failed{What: fmt.Sprintf("typed the line into %s, but Rex did not press Enter: %v", o.Label, err),
 			Next: fmt.Sprintf("the line sits in its input box, which a step replaces: send the step again on the view %s gives", d.run("read", o.Label))}
@@ -192,7 +199,7 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 		}
 	}
 	return batch.SendUnknown, nil, &Failed{What: what,
-		Next: fmt.Sprintf("if the line sits in its input box (%s shows it), send the step again on the view it gives: a step replaces what the box holds", d.run("read", o.Label))}
+		Next: fmt.Sprintf("see whether it arrived (%s shows the newest prompt it received); only if it never did, send the step again on the view %s gives, which replaces a line left in its box", d.run("read", o.Label, "--user"), d.run("read", o.Label))}
 }
 
 // keystrokes is what is typed for line. A line ending in an @-mention holds

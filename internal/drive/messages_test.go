@@ -92,7 +92,7 @@ func TestEveryNextRunsAsWritten(t *testing.T) {
 			_, err := r.d.Send(r.view("T1"), drive.Step{Line: "go on"}, drive.SendOptions{})
 			c.Edit(func(c *testkit.Claude) { c.LoseEnter = false })
 			return nextOf(err)
-		}, []string{"drive --batch b1 read T1", "a step replaces what the box holds"}},
+		}, []string{"drive --batch b1 read T1 --user", "only if it never did, send the step again"}},
 		{"a line that lost its start twice", "none", func(r *rig, c *testkit.Claude) string {
 			c.Edit(func(c *testkit.Claude) {
 				c.DropHead = 3
