@@ -984,7 +984,8 @@ func (w *World) Capture(block string, vt bool) (string, error) {
 	if c.Harness == harness.Agy {
 		switch {
 		case c.Input != "":
-			return "───\r\n\x1b[0m\x1b[38;5;12m>\x1b[1C\x1b[0m" + c.Input + "\r\n───\r\n-- INSERT --\r\n", nil
+			// A draft's further lines stand two columns in (seen live).
+			return "───\r\n\x1b[0m\x1b[38;5;12m>\x1b[1C\x1b[0m" + strings.ReplaceAll(c.Input, "\n", "\r\n\x1b[2C") + "\r\n───\r\n-- INSERT --\r\n", nil
 		default:
 			return "───\r\n\x1b[0m\x1b[38;5;12m>\x1b[1C\x1b[0m\r\n───\r\n-- INSERT --\r\n", nil
 		}

@@ -97,8 +97,9 @@ func boxSpan(rows []string, glyph string) (g, end int) {
 	return agySpan(rows)
 }
 
-// agySpan is Antigravity CLI's box: the last row its > opens, down to the
-// rule under it, or that row alone.
+// agySpan is Antigravity CLI's box: the last row its > opens, a draft's
+// further lines two columns in under it, down to the edge that closes it
+// (seen live), or that row alone.
 func agySpan(rows []string) (g, end int) {
 	g = -1
 	for i, row := range rows {
@@ -111,7 +112,7 @@ func agySpan(rows []string) (g, end int) {
 		return -1, 0
 	}
 	for j := g + 1; j < len(rows); j++ {
-		if rule(rows[j]) {
+		if edge(rows[j]) {
 			return g, j
 		}
 	}
@@ -210,8 +211,9 @@ func scrolled(row string) bool {
 	return scrolledEdge.MatchString(strings.TrimSpace(csi.ReplaceAllString(row, "")))
 }
 
-// edge says whether a row is the edge of Claude Code's box: a rule from the
-// screen's first column. A draft's own line of ──── stands two columns in.
+// edge says whether a row is the edge of a box: a rule from the screen's
+// first column. A draft's own line of ──── stands indented, as the further
+// lines of Claude Code's, Antigravity CLI's and Codex's drafts do.
 func edge(row string) bool {
 	return rule(row) && !strings.HasPrefix(sgr.ReplaceAllString(spaced(row), ""), " ")
 }
@@ -367,7 +369,7 @@ func codexEnd(rows []string, g int, bg string) int {
 			return end
 		case bg != "":
 			end = j + 1
-		case rule(rows[j]):
+		case edge(rows[j]):
 			return j
 		}
 	}

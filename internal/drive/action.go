@@ -1,6 +1,7 @@
 package drive
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -348,7 +349,11 @@ func (a *action) prepare(replace bool, again string) error {
 			still = 0
 		}
 		if presses == maxPresses {
-			return a.stop(fmt.Sprintf("pressed ctrl+u %d times in %s, and its input box still holds %q, so nothing was typed", maxPresses, a.o.Label, clip(text, 80)))
+			err := a.stop(fmt.Sprintf("pressed ctrl+u %d times in %s, and its input box still held text, so nothing was typed", maxPresses, a.o.Label))
+			if f, ok := errors.AsType[*Failed](err); ok {
+				f.private = fmt.Sprintf("; it holds %q", clip(text, 80)) // the owner's words, maybe: off the record
+			}
+			return err
 		}
 		last = rows
 		if err := a.press("end", "ctrl+u"); err != nil {
@@ -358,23 +363,39 @@ func (a *action) prepare(replace bool, again string) error {
 	}
 }
 
-// gone stops a step whose box a prompt or a dialog took the place of.
+// gone stops a step whose box a prompt or a dialog took the place of: what
+// to do next is on the screen, whatever came before.
 func (a *action) gone() error {
-	return a.stop(fmt.Sprintf("a prompt or a dialog came up in %s's screen where its input box was", a.o.Label))
+	return a.halt(fmt.Sprintf("a prompt or a dialog came up in %s's screen where its input box was", a.o.Label), a.look())
 }
 
-// stop ends a step that cannot go on: a refusal while no key has reached
-// the session, which the command that asked tries again as it was, and once
-// one has, a failure saying so, as the box may hold what the keys left.
-func (a *action) stop(what string) error {
-	look := "look at what its screen shows: " + a.d.run("read", a.o.Label, "--screen")
+// stop ends a step that cannot go on, with what to do next as halt gives it.
+func (a *action) stop(what string) error { return a.halt(what, "") }
+
+// halt ends a step that cannot go on. While no key has reached the session
+// it is a refusal, which the command that asked tries again as it was. Once
+// one has, it is a failure saying so, as the box may hold what the keys
+// left. A session the action opened and typed nothing into is a failure
+// too, since the open happened, whose step goes again on its own. next,
+// when given, is what to do instead.
+func (a *action) halt(what, next string) error {
 	switch {
 	case a.keyed:
-		return &Failed{What: what + ", after keys had reached it", Next: look}
+		return &Failed{What: what + ", after keys had reached it", Next: cmp.Or(next, a.look())}
+	case a.touched && a.again != "":
+		return &Failed{What: fmt.Sprintf("%s opened, and its first step was not sent: %s; no key reached it", a.o.Label, what),
+			Next: cmp.Or(next, "send the step again: "+a.again)}
+	case next != "":
+		return &Refused{Reason: what, Next: next}
 	case a.again == "":
-		return &Refused{Reason: what, Next: look}
+		return &Refused{Reason: what, Next: a.look()}
 	}
 	return &Refused{Reason: what, Next: "nothing was done; try it again: " + a.again}
+}
+
+// look is the read that shows what the session's screen shows.
+func (a *action) look() string {
+	return "look at what its screen shows: " + a.d.run("read", a.o.Label, "--screen")
 }
 
 // interruptKeys are the keys that stop the session's working turn. Codex

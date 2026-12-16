@@ -278,6 +278,29 @@ func TestTheWatchdogRingsADriverWhoseWakesWaitWithNoListener(t *testing.T) {
 			}
 		})
 	})
+	// A ring whose line never shows says what the box holds to whoever reads
+	// the error, never to the record: the owner may be writing there (review
+	// r3, F38).
+	t.Run("a lost ring keeps the box off the record", func(t *testing.T) {
+		r, drv := waiting(t)
+		r.w.Clock.Sleep(3 * time.Minute)
+		drv.Edit(func(c *testkit.Claude) { c.LoseEnter = true })
+		whenCaptured(r, drv, func(c *testkit.Claude) bool { return strings.HasPrefix(c.Input, "[drive]") }, func() {
+			drv.Edit(func(c *testkit.Claude) { c.Input = "a note of the owner's" })
+		})
+		if _, err := r.d.DueAll(); err != nil {
+			t.Fatal(err)
+		}
+		told := r.events(batch.KindTold)
+		if len(told) == 0 {
+			t.Fatal("the ring is on record")
+		}
+		for _, e := range told {
+			if strings.Contains(e.Reason, "a note of the owner's") || strings.Contains(e.Reason, "its input box holds") {
+				t.Fatalf("the record keeps no box text: %q", e.Reason)
+			}
+		}
+	})
 	t.Run("never while a listener runs", func(t *testing.T) {
 		r, _ := waiting(t)
 		r.w.Clock.Sleep(3 * time.Minute)

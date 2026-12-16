@@ -215,13 +215,19 @@ func TestEveryStepReplacesTheDraft(t *testing.T) {
 		{"codex, a blank line", codex, "secret\n\nline3"},
 		{"agy", agy, "secret"},
 		{"agy, three lines", agy, "secret\nline2\nline3"},
+		{"codex, a line of rules", codex, "secret\n────\nmore"},
+		{"agy, a line of rules", agy, "secret\n────\nmore"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRig(t, "none")
 			c, opt := tc.add(r)
 			c.Edit(func(c *testkit.Claude) { c.Input = tc.draft })
-			if _, err := r.d.Send(r.view("T1"), drive.Step{Line: "fix the build"}, opt); err != nil {
+			sent, err := r.d.Send(r.view("T1"), drive.Step{Line: "fix the build"}, opt)
+			if err != nil {
 				t.Fatal(err)
+			}
+			if strings.HasPrefix(tc.name, "agy") && sent.Showed != tc.draft {
+				t.Fatalf("an agy draft is read whole (review r3, F39): %q", sent.Showed)
 			}
 			raw, _ := os.ReadFile(c.Transcript())
 			if tr := string(raw); !strings.Contains(tr, "fix the build") || strings.Contains(tr, "secret") {
@@ -277,8 +283,13 @@ func TestAFirstStepStoppedBeforeAnyKeySaysSo(t *testing.T) {
 	r.w.OnOpen = func(c *testkit.Claude) { c.Input = "draft" }
 	r.w.KeyFails = 1
 	_, err := r.d.Open("J1", drive.Step{Line: "judge the release"}, drive.OpenOptions{Dir: filepath.Join(r.w.Root, "work")})
-	if err == nil || !strings.Contains(err.Error(), "opened J1") || strings.Contains(err.Error(), "after keys had reached it") {
-		t.Fatalf("the open says it opened, and claims no key: %v", err)
+	var f *drive.Failed
+	if !errors.As(err, &f) || !strings.Contains(f.What, "J1 opened, and its first step was not sent") || !strings.Contains(f.What, "no key reached it") ||
+		!strings.HasPrefix(f.Next, "send the step again: drive --batch b1 send J1@") {
+		t.Fatalf("a failure: the session opened, no key reached it, and its step goes again (review r3, F32): %v", err)
+	}
+	if refused := r.events(batch.KindRefused); len(refused) != 0 {
+		t.Fatalf("the open happened, so nothing is a refusal: %+v", refused)
 	}
 }
 
@@ -320,24 +331,20 @@ func TestAStepThatStopsIsSettledOnRecord(t *testing.T) {
 	c := adopted(t, r, "T1")
 	c.VimMode()
 	c.Edit(func(c *testkit.Claude) { c.HideMode, c.Input = true, "draft" })
+	woken(r, c) // the wake its first step armed has done its work
 	intents := len(r.events(batch.KindSendIntent))
-	_, keys := c.Seen()
-	early := false
-	var check func()
-	check = func() {
-		if _, now := c.Seen(); len(now) > len(keys) && len(r.events(batch.KindSendIntent)) == intents {
-			early = true
+	first := ""
+	r.d.Term = &keyedTerm{World: r.w, key: func() {
+		if first == "" {
+			first = fmt.Sprint(len(r.events(batch.KindSendIntent)) > intents)
 		}
-		r.w.OnCapture = check
-	}
-	r.w.OnCapture = check
+	}}
 	failures := len(r.events(batch.KindFailure))
 	r.w.KeyFails = 1 // the i goes in; the press that empties the box fails
 	_, err := r.d.Send(r.view("T1"), drive.Step{Line: "release"}, drive.SendOptions{Hold: "release"})
-	r.w.OnCapture = nil
 	var f *drive.Failed
-	if !errors.As(err, &f) || early {
-		t.Fatalf("a key reached it after its intent was on record, and the stop is a failure: early %t, %v", early, err)
+	if !errors.As(err, &f) || first != "true" {
+		t.Fatalf("its first key reached it with its intent on record (review r3, F34: %q), and the stop is a failure: %v", first, err)
 	}
 	if got := len(r.events(batch.KindFailure)) - failures; got != 1 || len(r.events(batch.KindRefused)) != 0 {
 		t.Fatalf("one failure on record, no refusal: %d", got)
@@ -349,6 +356,22 @@ func TestAStepThatStopsIsSettledOnRecord(t *testing.T) {
 	if !r.watches.Alive(watchOf(c)) {
 		t.Fatal("its wake is armed, as a key reached it")
 	}
+}
+
+// keyedTerm calls key before every key or line it sends a session.
+type keyedTerm struct {
+	*testkit.World
+	key func()
+}
+
+func (k *keyedTerm) Type(block, text string) error {
+	k.key()
+	return k.World.Type(block, text)
+}
+
+func (k *keyedTerm) Key(block string, keys ...string) error {
+	k.key()
+	return k.World.Key(block, keys...)
 }
 
 // A step garbled in typing is taken back and typed again over whatever the
@@ -384,8 +407,9 @@ func TestATypingFailureAfterTheBoxEmptiedIsAFailure(t *testing.T) {
 	whenCaptured(r, c, func(c *testkit.Claude) bool { return c.Input == "" }, func() { r.w.TypeFails = 1 })
 	_, err := r.d.Send(r.view("T1"), drive.Step{Line: "go on"}, drive.SendOptions{})
 	var f *drive.Failed
-	if !errors.As(err, &f) || !strings.Contains(f.What, "Rex did not type the line into T1") {
-		t.Fatalf("a failure saying what happened: %v", err)
+	if !errors.As(err, &f) || !strings.Contains(f.What, "Rex did not type the line into T1") ||
+		!strings.Contains(err.Error(), `before the step was typed, its input box showed "half a thought"`) {
+		t.Fatalf("a failure saying what happened and what the box showed (review r3, F38): %v", err)
 	}
 	c.Edit(func(c *testkit.Claude) { c.LoseEnter = true })
 	if _, err := r.d.Send(r.view("T1"), drive.Step{Line: "go on"}, drive.SendOptions{}); err == nil {
@@ -428,5 +452,85 @@ func TestAnOlderDrivesClearStartedNoTurn(t *testing.T) {
 	}
 	if after, err := r.d.Metrics(); err != nil || after.Unwatched != before.Unwatched {
 		t.Fatalf("a clear on record is no unwatched turn: %d then %d (%v)", before.Unwatched, after.Unwatched, err)
+	}
+}
+
+// A box that a prompt takes the place of points at the screen, never at the
+// same send again: the prompt still waits for an answer (review r3, F33).
+func TestABoxGoneSaysToLookAtTheScreen(t *testing.T) {
+	r := newRig(t, "none")
+	c := adopted(t, r, "T1")
+	c.Busy("build it")
+	c.Edit(func(c *testkit.Claude) { c.Input = "half a thought" })
+	v := r.view("T1")
+	captures := 0
+	whenCaptured(r, c, func(*testkit.Claude) bool { captures++; return captures == 2 }, func() { c.AskQuietly("make build") })
+	_, err := r.d.Send(v, drive.Step{Line: "review"}, drive.SendOptions{Queue: true})
+	if !isRefused(err) || nextOf(err) != "look at what its screen shows: drive --batch b1 read T1 --screen" {
+		t.Fatalf("nothing was typed, and the screen says what waits: %v", err)
+	}
+}
+
+// A screen that cannot be read at any point before the step is typed leaves
+// the step undelivered or delivered whole: in NORMAL mode, never its letters
+// taken as commands (review r3, F36).
+func TestAnUnreadScreenBeforeTypingNeverGarblesTheStep(t *testing.T) {
+	for n := 2; n <= 6; n++ {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			r := newRig(t, "none")
+			c := adopted(t, r, "T1")
+			c.VimMode()
+			var got []string
+			c.Edit(func(c *testkit.Claude) {
+				c.Normal, c.Input = true, "private"
+				c.Reply = func(c *testkit.Claude, prompt string) { got = append(got, prompt); c.Done("ok") }
+			})
+			v := r.view("T1")
+			captures := 0
+			whenCaptured(r, c, func(*testkit.Claude) bool { captures++; return captures == n }, func() { r.w.CaptureFails = 1 })
+			_, err := r.d.Send(v, drive.Step{Line: "review"}, drive.SendOptions{})
+			if len(got) > 1 || len(got) == 1 && got[0] != "review" || err == nil && len(got) != 1 {
+				t.Fatalf("capture %d failing: the step went whole or not at all: %q %v", n, got, err)
+			}
+		})
+	}
+}
+
+// A box still changing after the most presses drive gives it stops the step
+// before anything is typed, its wake armed and its intent settled, and the
+// draft it held kept off the record (review r3, F31, F37).
+func TestADraftTooLongToEmptyStopsTheStep(t *testing.T) {
+	r := newRig(t, "webhook")
+	hook(t, r)
+	c := adopted(t, r, "T1")
+	long := "private"
+	for i := range 59 {
+		long += fmt.Sprintf("\nline %d", i+2)
+	}
+	c.Edit(func(c *testkit.Claude) { c.Input = long })
+	woken(r, c)
+	var got []string
+	c.Edit(func(c *testkit.Claude) {
+		c.Reply = func(c *testkit.Claude, prompt string) { got = append(got, prompt); c.Done("ok") }
+	})
+	_, err := r.d.Send(r.view("T1"), drive.Step{Line: "review"}, drive.SendOptions{})
+	var f *drive.Failed
+	if !errors.As(err, &f) || !strings.Contains(f.What, "still held text, so nothing was typed") || len(got) != 0 {
+		t.Fatalf("the step stops before typing: %q %v", got, err)
+	}
+	if !strings.Contains(err.Error(), `it holds "… line 4`) {
+		t.Fatalf("the driver hears what it held: %v", err)
+	}
+	for _, e := range r.events(batch.KindFailure) {
+		if strings.Contains(e.Reason, "line 4") || strings.Contains(e.Reason, "line 54") {
+			t.Fatalf("the record keeps no draft: %q", e.Reason)
+		}
+	}
+	evs, _ := r.b.Events()
+	if pending := batch.Unresolved(evs, "T1"); len(pending) != 0 {
+		t.Fatalf("its intent is settled: %+v", pending)
+	}
+	if !r.watches.Alive(watchOf(c)) {
+		t.Fatal("its wake is armed, as keys reached it")
 	}
 }
