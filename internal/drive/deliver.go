@@ -103,12 +103,17 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 	}
 	typedAt := d.now()
 	if err := a.typeInto(keystrokes(line)); err != nil {
-		return "", nil, err
+		return "", nil, a.stop(fmt.Sprintf("Rex did not type the line into %s: %v", o.Label, err))
 	}
 	d.sleep(time.Second)
 	// A prompt or a dialog that came up meanwhile would take the Enter as
-	// its answer.
-	if kind, _, err := a.box(); err == nil && !kind.Box() {
+	// its answer, and a screen that cannot be read may show one.
+	screen, err := d.Term.Capture(block, true)
+	if err != nil {
+		return "", nil, &Failed{What: fmt.Sprintf("typed the line into %s, but its screen could not be read before Enter (%v), so Enter was not pressed", o.Label, err),
+			Next: fmt.Sprintf("look at what it shows (%s); if the line sits in its box, send the step again on the view %s gives, which replaces it", d.run("read", o.Label, "--screen"), d.run("read", o.Label))}
+	}
+	if kind, _ := turn.InputBoxFor(screen, o.Session.Spec().PromptGlyph); !kind.Box() {
 		return "", nil, &Failed{What: fmt.Sprintf("typed the line into %s, but a prompt or a dialog came up where its input box was, so Enter was not pressed", o.Label),
 			Next: "look at what it shows: " + d.run("read", o.Label, "--screen")}
 	}
@@ -184,6 +189,7 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 			Next: fmt.Sprintf("read what it made of it before interrupting anything: %s; only if it works on the wrong thing, interrupt it: %s",
 				d.run("read", o.Label), d.run("respond", viewNow(o), "interrupt"))}
 	}
+	private := ""
 	what := fmt.Sprintf("nothing new reached %s's transcript within %s; the send is recorded as unknown", o.Label, limit)
 	if o.Session.HarnessName() == harness.Codex {
 		// A Codex that writes what drive does not read looks like this too.
@@ -195,10 +201,10 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 	}
 	if screen, err := d.Term.Capture(block, true); err == nil {
 		if k, typed := turn.InputBoxFor(screen, o.Session.Spec().PromptGlyph); k == turn.InputTyped {
-			what += fmt.Sprintf("; its input box holds %q, so Enter may not have reached it", clip(typed, 80))
+			private = fmt.Sprintf("; its input box holds %q, so Enter may not have reached it", clip(typed, 80))
 		}
 	}
-	return batch.SendUnknown, nil, &Failed{What: what,
+	return batch.SendUnknown, nil, &Failed{What: what, private: private,
 		Next: fmt.Sprintf("see whether it arrived (%s shows the newest prompt it received); only if it never did, send the step again on the view %s gives, which replaces a line left in its box", d.run("read", o.Label, "--user"), d.run("read", o.Label))}
 }
 

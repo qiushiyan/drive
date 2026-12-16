@@ -59,8 +59,10 @@ type World struct {
 	// presses, fail, as a busy Rex server sometimes does.
 	StatusFails int
 	KeyFails    int
-	// CaptureFails makes the next screen captures fail, as while Rex is busy.
+	// CaptureFails makes the next screen captures fail, as while Rex is busy;
+	// TypeFails, the next typing.
 	CaptureFails int
+	TypeFails    int
 	// BlocksFail makes the next listings of Rex's blocks fail, as they do
 	// while the Rex server is down.
 	BlocksFail int
@@ -138,6 +140,14 @@ type Claude struct {
 	Screen    string
 	DropHead  int  // characters the next typing loses
 	LoseEnter bool // Enter does not reach the session: the line stays in the box
+	// RedrawLag is how long the box takes to show what was typed into it:
+	// until then the screen draws the box as it was (Claude Code redraws a
+	// moment after a key).
+	RedrawLag time.Duration
+	drawn     struct {
+		input, suggestion string
+		until             time.Time
+	}
 	// TypeGate, when set, holds every Type until it is closed: a send caught mid-delivery.
 	TypeGate chan struct{}
 	Shells   []session.Shell // background jobs it left running
@@ -990,16 +1000,20 @@ func (w *World) Capture(block string, vt bool) (string, error) {
 	if vt {
 		rule, indent = "\x1b[0m\x1b[38;2;169;169;160m────────────\x1b[0m\r\n", "\x1b[2C"
 	}
+	input, suggestion := c.Input, c.Suggestion
+	if c.w.now().Before(c.drawn.until) {
+		input, suggestion = c.drawn.input, c.drawn.suggestion
+	}
 	switch {
-	case c.Input != "" || c.Smear != "":
-		lines := strings.Split(c.Input+c.Smear, "\n")
+	case input != "" || c.Smear != "":
+		lines := strings.Split(input+c.Smear, "\n")
 		box := "❯\u00a0" + lines[0] + "\r\n"
 		if len(lines) > 1 {
 			box += indent + strings.Join(lines[1:], "\r\n"+indent) + "\r\n"
 		}
 		return rule + box + rule + status, nil
-	case c.Suggestion != "" && vt:
-		return rule + "❯\u00a0\x1b[0m\x1b[38;2;107;108;102m" + c.Suggestion + "\x1b[0m\r\n" + rule + status, nil
+	case suggestion != "" && vt:
+		return rule + "❯\u00a0\x1b[0m\x1b[38;2;107;108;102m" + suggestion + "\x1b[0m\r\n" + rule + status, nil
 	default:
 		return rule + "❯\u00a0\r\n" + rule + status, nil
 	}
@@ -1030,7 +1044,14 @@ func (w *World) Type(block, text string) error {
 	if !ok {
 		return fmt.Errorf("no block")
 	}
+	if w.TypeFails > 0 {
+		w.TypeFails--
+		return fmt.Errorf("rex send: connection refused")
+	}
 	c.Typed = append(c.Typed, text)
+	if c.RedrawLag > 0 {
+		c.drawn.input, c.drawn.suggestion, c.drawn.until = c.Input, c.Suggestion, w.now().Add(c.RedrawLag)
+	}
 	if c.Normal {
 		// Letters are commands until one inserts; what follows it is text.
 		i := strings.IndexAny(text, "iaoIAOsSC")

@@ -502,7 +502,7 @@ func (d *Driver) Doorbell(b *batch.Batch) (string, error) {
 			return "", err
 		}
 		if err := a.press("enter"); err != nil {
-			_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block, Reason: clip(firstLine(err.Error()), 200)})
+			_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block, Reason: clip(firstLine(recorded(err)), 200)})
 			return "", err
 		}
 		return "pressed Enter on the line a ring left unsent", nil
@@ -516,7 +516,7 @@ func (d *Driver) Doorbell(b *batch.Batch) (string, error) {
 		return "", err
 	}
 	if _, err := a.deliver(line, false, ""); err != nil {
-		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block, Reason: clip(firstLine(err.Error()), 200)})
+		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block, Reason: clip(firstLine(recorded(err)), 200)})
 		return "", err
 	}
 	return line, nil

@@ -556,7 +556,7 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 				e.Due = lim.Resets // until its limit lifts
 			}
 		}
-		e.Kind, e.Reason = batch.KindFailure, err.Error()
+		e.Kind, e.Reason = batch.KindFailure, recorded(err)
 		record(e)
 	}
 
@@ -570,12 +570,12 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 		record(batch.Event{Kind: batch.KindSend, Outcome: outcome, Mode: p.mode(), Text: p.typed, Path: p.path, Key: p.key, Prompts: a.prompts})
 	}
 	if err != nil {
-		failed(err)
 		// What the box showed goes to the driver, not the record, as it may
-		// be the owner's words.
-		if f, ok := errors.AsType[*Failed](err); ok && a.showed != "" {
-			f.What += fmt.Sprintf("; before the step was typed, its input box showed %q", clip(a.showed, 80))
+		// be the owner's words; a result with an outcome prints it already.
+		if f, ok := errors.AsType[*Failed](err); ok && a.showed != "" && outcome == "" {
+			f.private += fmt.Sprintf("; before the step was typed, its input box showed %q", clip(a.showed, 80))
 		}
+		failed(err)
 		return sent, err
 	}
 	return sent, nil

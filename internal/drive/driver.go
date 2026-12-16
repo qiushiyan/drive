@@ -111,13 +111,27 @@ type Failed struct {
 	Login bool // the session's login or API was the failure, not the delivery
 
 	account string // an account the failure found taking no step: at its usage limit
+	// private follows What for the driver and stays off the batch's record:
+	// what a session's input box showed, which may be the owner's words.
+	private string
 }
 
 func (f *Failed) Error() string {
 	if f.Next == "" {
-		return f.What
+		return f.What + f.private
 	}
-	return f.What + "\nnext: " + f.Next
+	return f.What + f.private + "\nnext: " + f.Next
+}
+
+// recorded is what the batch's record keeps of an error: a failure without
+// its private part.
+func recorded(err error) string {
+	if f, ok := errors.AsType[*Failed](err); ok && f.private != "" {
+		g := *f
+		g.private = ""
+		return g.Error()
+	}
+	return err.Error()
 }
 
 // Time reads the driver's clock, which a test sets: every time drive prints

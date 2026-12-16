@@ -279,9 +279,11 @@ func TestInputBox(t *testing.T) {
 		want InputKind
 		text string
 	}{
-		"two lines":            {"❯\u00a0line one\r\n\x1b[2Cline\x1b[1Ctwo\r", InputTyped, "line one\nline two"},
-		"its first line empty": {"❯\u00a0\r\n\x1b[2Cview the patch\r", InputTyped, "\nview the patch"},
-		"a guess on two rows":  {"❯\u00a0" + grey("yes, and then") + "\r\n\x1b[2C" + grey("open the PR") + "\r", InputSuggestion, "yes, and then\nopen the PR"},
+		"two lines":                    {"❯\u00a0line one\r\n\x1b[2Cline\x1b[1Ctwo\r", InputTyped, "line one\nline two"},
+		"its first line empty":         {"❯\u00a0\r\n\x1b[2Cview the patch\r", InputTyped, "\nview the patch"},
+		"a guess on two rows":          {"❯\u00a0" + grey("yes, and then") + "\r\n\x1b[2C" + grey("open the PR") + "\r", InputSuggestion, "yes, and then\nopen the PR"},
+		"a faint row over a typed one": {"❯\u00a0" + grey("yes, and then") + "\r\n\x1b[2Copen the PR\r", InputTyped, "yes, and then\nopen the PR"},
+		"a line of rules in a draft":   {"❯\u00a0secret\r\n\x1b[2C────\r\n\x1b[2Cmore\r", InputTyped, "secret\n────\nmore"},
 	} {
 		screen := "header\n" + rule + "\n" + c.rows + "\n" + rule + "\n  /work | main\n  -- INSERT --"
 		if got, text := InputBox(screen); got != c.want || text != c.text {

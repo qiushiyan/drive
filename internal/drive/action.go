@@ -26,8 +26,10 @@ type action struct {
 	release func()
 	o       *Observation  // the session as the action read it
 	evs     []batch.Event // the batch's log as of that read
-	touched bool          // the action typed or pressed into the session
+	touched bool          // the action typed or pressed into the session, or opened it: its wake is armed
+	keyed   bool          // a key the action sent reached the session
 	showed  string        // what the input box showed before a step emptied it
+	again   string        // the command that asked, for a stop before any key
 	prompts []string      // the prompts its typing put in the session, by id
 	skill   string        // the skill its line is typed to start, as Codex's $-mention
 }
@@ -218,49 +220,46 @@ func (a *action) typeInto(text string) error {
 	if err := a.d.Term.Type(a.block, text); err != nil {
 		return err
 	}
-	a.touched = true
+	a.touched, a.keyed = true, true
 	return nil
 }
 
 // insert puts a vim-mode input box in INSERT mode before keys meant as
-// text. In NORMAL mode a typed line's letters are commands until one
-// inserts, which turned "Reply with the word ok." into "th the word ok.",
-// and ctrl+u deletes only part of a line (seen live, 2.1.312). A box in
-// INSERT mode with nothing on its status line saying so takes Claude Code's
-// i as text; takeBack takes it back, which a step whose box is emptied next
-// leaves to the emptying.
-func (a *action) insert(takeBack bool) error {
+// text, as screen shows it ("" to read it now). In NORMAL mode a typed
+// line's letters are commands until one inserts, which turned "Reply with
+// the word ok." into "th the word ok.", and ctrl+u deletes only part of a
+// line (seen live, 2.1.312), so a screen that cannot be read types nothing.
+// A box in INSERT mode with nothing on its status line saying so takes
+// Claude Code's i as text, drawn a moment later; takeBack takes it back,
+// which a step whose box is emptied next leaves to the emptying.
+func (a *action) insert(screen string, takeBack bool) error {
 	o := a.o
 	glyph := o.Session.Spec().PromptGlyph
+	if screen == "" {
+		var err error
+		if screen, err = a.d.Term.Capture(o.Session.Block, true); err != nil {
+			return fmt.Errorf("its screen, which says whether its box takes text, could not be read: %w", err)
+		}
+	}
 	switch o.Session.HarnessName() {
 	case harness.Agy:
-		screen, err := a.d.Term.Capture(o.Session.Block, true)
-		if err != nil || !strings.Contains(screen, "-- NORMAL --") {
+		if !strings.Contains(screen, "-- NORMAL --") {
 			return nil
 		}
 		return a.typeInto("i")
 	case harness.Codex:
 		// Codex's footer says which mode its composer is in; an Esc, an
-		// interrupt's included, leaves it in NORMAL (0.177.4), where letters
-		// typed are commands, so an unread screen types nothing.
-		screen, err := a.d.Term.Capture(o.Session.Block, true)
-		if err != nil {
-			return fmt.Errorf("its screen, which says whether its box takes text, could not be read: %w", err)
-		}
+		// interrupt's included, leaves it in NORMAL (0.177.4).
 		if turn.CodexMode(screen) != "NORMAL" {
 			return nil
 		}
 		return a.typeInto("i")
 	}
-	if !session.Vim(o.Session.Config) {
-		return nil
-	}
-	screen, err := a.d.Term.Capture(o.Session.Block, true)
-	if err != nil || turn.VimInsert(screen) {
+	if !session.Vim(o.Session.Config) || turn.VimInsert(screen) {
 		return nil
 	}
 	kind, before := turn.InputBoxFor(screen, glyph)
-	if kind == turn.InputUnknown || kind == turn.InputPrompt {
+	if !kind.Box() {
 		return nil
 	}
 	// A suggestion is not typed text; typing replaces it rather than
@@ -268,10 +267,13 @@ func (a *action) insert(takeBack bool) error {
 	if kind == turn.InputSuggestion {
 		before = ""
 	}
-	if err := a.typeInto("i"); err != nil || !takeBack {
+	if err := a.typeInto("i"); err != nil {
 		return err
 	}
 	a.d.sleep(a.d.poll() / 4)
+	if !takeBack {
+		return nil
+	}
 	if after, err := a.d.Term.Capture(o.Session.Block, true); err == nil {
 		if afterKind, typed := turn.InputBoxFor(after, glyph); afterKind == turn.InputTyped && typed == before+"i" {
 			return a.press("backspace")
@@ -280,93 +282,99 @@ func (a *action) insert(takeBack bool) error {
 	return nil
 }
 
+// maxPresses bounds the emptying of a box: a draft of fifty lines takes a
+// hundred presses.
+const maxPresses = 100
+
 // prepare readies the session's box for a line: in INSERT mode, and, for a
 // step, which replaces whatever its box holds, emptied. Anything else typed
 // (the doorbell) goes only into a box someone may be writing in, so it is
 // typed after what stands there and empties nothing. It puts on the action
-// what the box showed first.
+// what the box showed first, and again, the command that asked, for a stop
+// before any key.
 //
 // ctrl+u deletes what stands before the cursor, so the box is emptied from
 // a line's end, a line at a time: on an empty line it takes the line break
 // before it, and a "?25h" left with the cursor at its start outlived two
-// clears on 10-28. What no key removes, a suggestion drawn with no colours
-// or cells an earlier drawing left on the line, holds nothing a step is
-// typed behind, so the emptying stops once two presses change nothing. A
-// prompt or a dialog that comes up in the box's place stops it there: a
-// line typed and entered into it would answer it. again is the command that
-// asked, for a stop before any key.
+// clears on 10-28. Whether a press did anything is read off the rows the
+// box stands on, blank ones included, which a harness's reading of its text
+// can leave out. What no key removes, a suggestion drawn with no colours or
+// cells an earlier drawing left on the line, holds nothing a step is typed
+// behind, so the emptying stops once two presses change none of those rows.
+// A box still changing after maxPresses stops the step before anything is
+// typed into it. A prompt or a dialog that comes up in the box's place
+// stops it too: a line typed and entered into it would answer it.
 func (a *action) prepare(replace bool, again string) error {
+	a.again = again
 	if !replace {
-		if err := a.insert(true); err != nil {
-			return a.stop(err.Error(), again)
+		if err := a.insert("", true); err != nil {
+			return a.stop(err.Error())
 		}
 		return nil
 	}
-	kind, text, err := a.box()
+	glyph := a.o.Session.Spec().PromptGlyph
+	screen, err := a.d.Term.Capture(a.o.Session.Block, true)
+	if err != nil {
+		return a.stop(fmt.Sprintf("%s's screen could not be read: %v", a.o.Label, err))
+	}
+	kind, text := turn.InputBoxFor(screen, glyph)
 	switch {
-	case err != nil:
-		return a.stop(fmt.Sprintf("%s's screen could not be read: %v", a.o.Label, err), again)
 	case !kind.Box():
 		return a.gone()
 	case kind == turn.InputTyped && a.showed == "":
 		a.showed = text
 	}
-	if err := a.insert(false); err != nil {
-		return a.stop(err.Error(), again)
+	if err := a.insert(screen, false); err != nil {
+		return a.stop(err.Error())
 	}
 	last, still := "", 0
-	for range 20 {
-		kind, text, err := a.box()
+	for presses := 0; ; presses++ {
+		screen, err := a.d.Term.Capture(a.o.Session.Block, true)
+		if err != nil {
+			return a.stop(fmt.Sprintf("%s's screen could not be read: %v", a.o.Label, err))
+		}
+		kind, text := turn.InputBoxFor(screen, glyph)
+		rows := turn.BoxRows(screen, glyph)
 		switch {
-		case err != nil:
-			return a.stop(fmt.Sprintf("%s's screen could not be read: %v", a.o.Label, err), again)
 		case !kind.Box():
 			return a.gone()
 		case kind != turn.InputTyped:
 			return nil
-		case text == last:
+		case presses > 0 && rows == last:
 			if still++; still == 2 {
 				return nil
 			}
 		default:
 			still = 0
 		}
-		last = text
+		if presses == maxPresses {
+			return a.stop(fmt.Sprintf("pressed ctrl+u %d times in %s, and its input box still holds %q, so nothing was typed", maxPresses, a.o.Label, clip(text, 80)))
+		}
+		last = rows
 		if err := a.press("end", "ctrl+u"); err != nil {
-			return a.stop(fmt.Sprintf("Rex did not press ctrl+u in %s: %v", a.o.Label, err), again)
+			return a.stop(fmt.Sprintf("Rex did not press ctrl+u in %s: %v", a.o.Label, err))
 		}
 		a.d.sleep(a.d.poll() / 4)
 	}
-	return nil
-}
-
-// box reads the session's input box from its screen as it stands.
-func (a *action) box() (turn.InputKind, string, error) {
-	screen, err := a.d.Term.Capture(a.o.Session.Block, true)
-	if err != nil {
-		return turn.InputUnknown, "", err
-	}
-	kind, text := turn.InputBoxFor(screen, a.o.Session.Spec().PromptGlyph)
-	return kind, text, nil
 }
 
 // gone stops a step whose box a prompt or a dialog took the place of.
 func (a *action) gone() error {
-	return a.stop(fmt.Sprintf("a prompt or a dialog came up in %s's screen where its input box was", a.o.Label), "")
+	return a.stop(fmt.Sprintf("a prompt or a dialog came up in %s's screen where its input box was", a.o.Label))
 }
 
-// stop ends a step that cannot go on: a refusal while nothing has reached
-// the session, which again tries as it was, and once a key has, a failure
-// saying so, as the box may hold what the keys left.
-func (a *action) stop(what, again string) error {
+// stop ends a step that cannot go on: a refusal while no key has reached
+// the session, which the command that asked tries again as it was, and once
+// one has, a failure saying so, as the box may hold what the keys left.
+func (a *action) stop(what string) error {
 	look := "look at what its screen shows: " + a.d.run("read", a.o.Label, "--screen")
 	switch {
-	case a.touched:
+	case a.keyed:
 		return &Failed{What: what + ", after keys had reached it", Next: look}
-	case again == "":
+	case a.again == "":
 		return &Refused{Reason: what, Next: look}
 	}
-	return &Refused{Reason: what, Next: "nothing was done; try it again: " + again}
+	return &Refused{Reason: what, Next: "nothing was done; try it again: " + a.again}
 }
 
 // interruptKeys are the keys that stop the session's working turn. Codex
@@ -394,7 +402,7 @@ func (a *action) press(keys ...string) error {
 	if err := a.d.Term.Key(a.block, keys...); err != nil {
 		return err
 	}
-	a.touched = true
+	a.touched, a.keyed = true, true
 	return nil
 }
 

@@ -254,7 +254,11 @@ func TestTheWatchdogRingsADriverWhoseWakesWaitWithNoListener(t *testing.T) {
 	t.Run("a garbled ring empties nothing", func(t *testing.T) {
 		r, drv := waiting(t)
 		r.w.Clock.Sleep(3 * time.Minute)
-		drv.Edit(func(c *testkit.Claude) { c.DropHead = 3 })
+		// The garbled turn works on, and the owner starts writing to the driver.
+		drv.Edit(func(c *testkit.Claude) {
+			c.DropHead = 3
+			c.Reply = func(c *testkit.Claude, _ string) { c.Edit(func(c *testkit.Claude) { c.Input = "a new draft" }) }
+		})
 		reports, err := r.d.DueAll()
 		if err != nil {
 			t.Fatal(err)
@@ -268,6 +272,11 @@ func TestTheWatchdogRingsADriverWhoseWakesWaitWithNoListener(t *testing.T) {
 		if slices.Contains(keys, "ctrl+c") || slices.Contains(keys, "ctrl+u") {
 			t.Fatalf("nothing is interrupted or emptied: %v", keys)
 		}
+		drv.Edit(func(c *testkit.Claude) {
+			if c.Input != "a new draft" {
+				t.Fatalf("the owner's draft stands: %q", c.Input)
+			}
+		})
 	})
 	t.Run("never while a listener runs", func(t *testing.T) {
 		r, _ := waiting(t)

@@ -14,6 +14,7 @@ import (
 	"github.com/qiushiyan/drive/internal/drive"
 	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/testkit"
+	"github.com/qiushiyan/drive/internal/turn"
 )
 
 // A Codex session opens through cx, reads idle with no id until its first
@@ -460,6 +461,11 @@ func TestCodexRecoveryNextsRunOnCodex(t *testing.T) {
 	}
 	c := r.w.Session(opened.Block)
 	c.Set("blocked", "permission", "Codex asks to run a command")
+	// Only Claude Code's box, read by the rule above it, reads as no box
+	// under a prompt: Codex's no-box reading stays as read (review r2, F30).
+	if rd, err := r.d.Read("c1", drive.ReadLast, 0); err != nil || rd.Input != turn.InputUnknown {
+		t.Fatalf("a codex prompt's box reads as read: %v %q", err, rd.Input)
+	}
 	_, err = r.d.Send(r.view("c1"), drive.Step{Line: "go on"}, drive.SendOptions{})
 	if !isRefused(err) || !strings.Contains(err.Error(), "read c1 --screen") || strings.Contains(err.Error(), "--pending") {
 		t.Fatalf("a codex prompt's next: %v", err)

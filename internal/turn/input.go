@@ -47,27 +47,75 @@ func InputBoxFor(vt, glyph string) (InputKind, string) {
 	case "›":
 		return codexBox(vt)
 	}
-	line := ""
-	found := false
-	for row := range strings.SplitSeq(vt, "\n") {
-		plain := strings.TrimLeft(csi.ReplaceAllString(row, ""), " \t")
-		if strings.HasPrefix(plain, ">") && (len(plain) == 1 || plain[1] == ' ' || plain[1] == '\r' || strings.Contains(row, "\x1b[1C")) {
-			line, found = row, true
-		}
-	}
-	if !found {
+	rows := strings.Split(vt, "\n")
+	g, end := agySpan(rows)
+	if g < 0 {
 		return InputUnknown, ""
 	}
-	after := strings.SplitN(line, glyph, 2)[1]
-	after = strings.TrimRight(strings.TrimLeft(after, "  "), "\r")
+	after := strings.SplitN(rows[g], glyph, 2)[1]
+	after = strings.TrimRight(strings.TrimLeft(after, "\u00a0 "), "\r")
 	plain := strings.TrimSpace(csi.ReplaceAllString(after, ""))
-	if plain == "" || strings.Trim(plain, "─") == "" {
-		return InputEmpty, ""
+	if strings.Trim(plain, "─") == "" {
+		plain = ""
 	}
-	if dimmed(leadingSGR.FindString(after)) {
+	var more []string
+	for _, row := range rows[g+1 : end] {
+		if line := strings.TrimSpace(csi.ReplaceAllString(row, "")); line != "" {
+			more = append(more, line)
+		}
+	}
+	switch {
+	case plain == "" && len(more) == 0:
+		return InputEmpty, ""
+	case len(more) == 0 && dimmed(leadingSGR.FindString(after)):
 		return InputSuggestion, plain
 	}
-	return InputTyped, plain
+	return InputTyped, strings.Join(append([]string{plain}, more...), "\n")
+}
+
+// BoxRows is the rows a harness's input box stands on, as drawn, blank rows
+// and all: what a key that empties the box changes, "" for no box.
+func BoxRows(vt, glyph string) string {
+	rows := strings.Split(vt, "\n")
+	g, end := boxSpan(rows, glyph)
+	if g < 0 {
+		return ""
+	}
+	return strings.Join(rows[g:end], "\n")
+}
+
+// boxSpan is where a harness's input box stands among a screen's rows: the
+// row its glyph opens and the row after its last; g is -1 for no box.
+func boxSpan(rows []string, glyph string) (g, end int) {
+	switch glyph {
+	case "", "❯":
+		return claudeSpan(rows)
+	case "›":
+		g, bg := codexGlyph(rows)
+		return g, codexEnd(rows, g, bg)
+	}
+	return agySpan(rows)
+}
+
+// agySpan is Antigravity CLI's box: the last row its > opens, down to the
+// rule under it, or that row alone.
+func agySpan(rows []string) (g, end int) {
+	g = -1
+	for i, row := range rows {
+		plain := strings.TrimLeft(csi.ReplaceAllString(row, ""), " \t")
+		if strings.HasPrefix(plain, ">") && (len(plain) == 1 || plain[1] == ' ' || plain[1] == '\r' || strings.Contains(row, "\x1b[1C")) {
+			g = i
+		}
+	}
+	if g < 0 {
+		return -1, 0
+	}
+	for j := g + 1; j < len(rows); j++ {
+		if rule(rows[j]) {
+			return g, j
+		}
+	}
+	return g, g + 1
 }
 
 // claudeBox reads Claude Code's input box: the row its ❯ opens, just below
@@ -90,23 +138,12 @@ func InputBoxFor(vt, glyph string) (InputKind, string) {
 // colours (NO_COLOR) a suggestion is drawn plain and reads as typed.
 func claudeBox(vt string) (InputKind, string) {
 	rows := strings.Split(vt, "\n")
-	g := -1
-	for i, row := range rows {
-		if i > 0 && strings.Contains(row, "❯") && rule(rows[i-1]) {
-			g = i
-		}
-	}
+	g, end := claudeSpan(rows)
 	if g < 0 {
 		return InputUnknown, ""
 	}
 	_, first, _ := strings.Cut(rows[g], "❯")
-	drawn := []string{strings.TrimLeft(first, "\u00a0 ")}
-	for j := g + 1; j < len(rows); j++ {
-		if rule(rows[j]) {
-			drawn = append(drawn, rows[g+1:j]...)
-			break
-		}
-	}
+	drawn := append([]string{strings.TrimLeft(first, "\u00a0 ")}, rows[g+1:end]...)
 	lines := make([]string, len(drawn))
 	for i, row := range drawn {
 		line := csi.ReplaceAllString(spaced(strings.TrimRight(row, "\r")), "")
@@ -124,6 +161,32 @@ func claudeBox(vt string) (InputKind, string) {
 		return InputSuggestion, text
 	}
 	return InputTyped, text
+}
+
+// claudeSpan is Claude Code's box: the last ❯ row just under an edge, down
+// to the edge that closes it, or that row alone when it is off screen.
+func claudeSpan(rows []string) (g, end int) {
+	g = -1
+	for i, row := range rows {
+		if i > 0 && strings.Contains(row, "❯") && edge(rows[i-1]) {
+			g = i
+		}
+	}
+	if g < 0 {
+		return -1, 0
+	}
+	for j := g + 1; j < len(rows); j++ {
+		if edge(rows[j]) {
+			return g, j
+		}
+	}
+	return g, g + 1
+}
+
+// edge says whether a row is the edge of Claude Code's box: a rule from the
+// screen's first column. A draft's own line of ──── stands two columns in.
+func edge(row string) bool {
+	return rule(row) && !strings.HasPrefix(sgr.ReplaceAllString(spaced(row), ""), " ")
 }
 
 var forward = regexp.MustCompile(`\x1b\[([0-9]*)C`)
@@ -235,21 +298,7 @@ func codexBox(vt string) (InputKind, string) {
 	if g < 0 {
 		return InputUnknown, ""
 	}
-	// The draft's further lines: the box's colour while it lasts, or the
-	// rows up to the rule that closes a plain box.
-	var below []string
-	for i, row := range rows[g+1:] {
-		if bg != "" && !strings.Contains(row, bg) {
-			break
-		}
-		if bg == "" && rule(row) {
-			below = rows[g+1 : g+1+i]
-			break
-		}
-		if bg != "" {
-			below = rows[g+1 : g+2+i]
-		}
-	}
+	below := rows[g+1 : codexEnd(rows, g, bg)]
 	_, after, _ := strings.Cut(rows[g], "›")
 	kind, first := InputEmpty, ""
 	if plain := strings.TrimSpace(csi.ReplaceAllString(after, "")); plain != "" {
@@ -275,6 +324,30 @@ func codexBox(vt string) (InputKind, string) {
 		return kind, strings.Join(lines, "\n")
 	}
 	return kind, first
+}
+
+// codexEnd is the row after Codex's box, which opens at row g: the draft's
+// further lines run while the box's colour lasts, or up to the rule that
+// closes a plain box; with no such rule on screen, the box is its first row.
+func codexEnd(rows []string, g int, bg string) int {
+	if g < 0 {
+		return 0
+	}
+	end := g + 1
+	for j := g + 1; j < len(rows); j++ {
+		switch {
+		case bg != "" && !strings.Contains(rows[j], bg):
+			return end
+		case bg != "":
+			end = j + 1
+		case rule(rows[j]):
+			return j
+		}
+	}
+	if bg == "" {
+		return g + 1
+	}
+	return end
 }
 
 // codexGlyph is the row of the › that opens Codex's box, and the box's

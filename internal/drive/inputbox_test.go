@@ -43,8 +43,12 @@ func TestAStepReplacesWhateverTheBoxHolds(t *testing.T) {
 		if doc, _ := json.Marshal(rd.JSON()); !strings.Contains(string(doc), `"input_text":`+strconv.Quote(typed)) {
 			t.Fatalf("and its document gives the text: %s", doc)
 		}
-		if st, err := r.d.Status(false); err != nil || !strings.Contains(st.Text(r.w.Clock.Now()), "T1's "+says) {
+		st, err := r.d.Status(false)
+		if err != nil || !strings.Contains(st.Text(r.w.Clock.Now()), "T1's "+says) {
 			t.Fatalf("status says it too: %v", err)
+		}
+		if doc, _ := json.Marshal(st.JSON()); !strings.Contains(string(doc), `"input_text":`+strconv.Quote(typed)) {
+			t.Fatalf("and its document: %s", doc)
 		}
 		sent, err := r.d.Send(r.view("T1"), drive.Step{Line: "Now cut the release."}, drive.SendOptions{})
 		if err != nil || sent.Outcome != "arrived" || got != "Now cut the release." || sent.Showed != typed {
@@ -93,7 +97,7 @@ func TestAFailedStepSaysWhatItsBoxShowed(t *testing.T) {
 	r.w.OnCapture = typedIn
 	_, err := r.d.Send(r.view("T1"), drive.Step{Line: "go on"}, drive.SendOptions{})
 	var f *drive.Failed
-	if !errors.As(err, &f) || !strings.Contains(f.What, `before the step was typed, its input box showed "half a thought"`) {
+	if !errors.As(err, &f) || !strings.Contains(err.Error(), `before the step was typed, its input box showed "half a thought"`) {
 		t.Fatalf("the failure says what the box showed: %v", err)
 	}
 	for _, e := range r.events("failure") {
