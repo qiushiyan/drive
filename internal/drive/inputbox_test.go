@@ -96,6 +96,11 @@ func TestAFailedStepSaysWhatItsBoxShowed(t *testing.T) {
 	if !errors.As(err, &f) || !strings.Contains(f.What, `before the step was typed, its input box showed "half a thought"`) {
 		t.Fatalf("the failure says what the box showed: %v", err)
 	}
+	for _, e := range r.events("failure") {
+		if strings.Contains(e.Reason, "half a thought") {
+			t.Fatalf("the record keeps no draft, which may be the owner's words: %q", e.Reason)
+		}
+	}
 }
 
 // A screen Rex could not give says nothing of whether it shows a box: the

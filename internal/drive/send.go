@@ -561,9 +561,6 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 	}
 
 	outcome, err := a.deliver(p.typed, true, d.sendCommand(view, p.step, opt))
-	if f, ok := errors.AsType[*Failed](err); ok && a.showed != "" {
-		f.What += fmt.Sprintf("; before the step was typed, its input box showed %q", clip(a.showed, 80))
-	}
 	if berr := a.bind(o); berr != nil && err == nil {
 		err = &Failed{What: fmt.Sprintf("the step reached %s, and the conversation it runs (%s) could not be put on record: %v", o.Label, o.Session.ID, berr),
 			Next: "read it for its view, " + d.run("read", o.Label) + "; the next send, respond or close on that view puts its conversation on record"}
@@ -574,6 +571,11 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 	}
 	if err != nil {
 		failed(err)
+		// What the box showed goes to the driver, not the record, as it may
+		// be the owner's words.
+		if f, ok := errors.AsType[*Failed](err); ok && a.showed != "" {
+			f.What += fmt.Sprintf("; before the step was typed, its input box showed %q", clip(a.showed, 80))
+		}
 		return sent, err
 	}
 	return sent, nil
