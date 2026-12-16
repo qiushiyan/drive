@@ -402,6 +402,10 @@ func refusalKind(reason string) string {
 		return "park with nothing to end it"
 	case strings.Contains(reason, "starts only when typed"):
 		return "typed-only skill in a file"
+	case strings.Contains(reason, "shows no input box"), strings.Contains(reason, "came up in") && strings.Contains(reason, "where its input box was"):
+		return "no input box on screen"
+	case strings.Contains(reason, "screen could not be read"):
+		return "screen unread"
 	case strings.Contains(reason, "typed text"), strings.Contains(reason, "unsent line"):
 		return "typed input present" // an older drive's, which refused over a line in the box
 	default:

@@ -223,6 +223,9 @@ func (d *Driver) ready(o *Observation, opt SendOptions, step Step) error {
 		p := o.Frontier.Newest()
 		return &Refused{Reason: fmt.Sprintf("%s has a prompt it has not answered yet (%s: %s)", o.Label, p.At.In(o.zone()).Format("15:04"), clip(promptText(*p), 80)),
 			Next: "someone already sent its next step; " + d.whenTurnEnds(o)}
+	case o.unread != nil:
+		return &Refused{Reason: fmt.Sprintf("%s's screen could not be read, so whether it shows an input box is unknown: %v", o.Label, o.unread),
+			Next: "nothing was done; try it again: " + d.sendCommand(view, step, opt)}
 	case !o.Input.Box():
 		// Typing lands in whatever the screen shows: a dialog, a view, a shell.
 		return &Refused{Reason: fmt.Sprintf("%s's screen shows no input box to type into", o.Label),

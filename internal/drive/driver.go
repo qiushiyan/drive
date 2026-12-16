@@ -369,6 +369,9 @@ type Observation struct {
 	View     turn.View
 	Input    turn.InputKind
 	Typed    string // the input box's text, typed or suggested
+	// unread is why its screen, and so its box, could not be read: no box
+	// read is no box seen.
+	unread error
 }
 
 // State is where the session's turn stands, in one word.
@@ -589,6 +592,8 @@ func (d *Driver) observeBlock(b *batch.Batch, members []*batch.Member, label, bl
 	o.View = turn.ViewOf(o.Label, s.ID, o.Frontier)
 	if screen, err := d.Term.Capture(block, true); err == nil {
 		o.Input, o.Typed = turn.InputBoxFor(screen, o.Session.Spec().PromptGlyph)
+	} else {
+		o.unread = err
 	}
 	// A prompt draws its options where the box was: behind a ❯ that reads as
 	// typed text, or, as Claude Code's box is read by the rule above it, as

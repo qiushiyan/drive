@@ -98,6 +98,22 @@ func TestAFailedStepSaysWhatItsBoxShowed(t *testing.T) {
 	}
 }
 
+// A screen Rex could not give says nothing of whether it shows a box: the
+// send says it could not read it, never that there is no box.
+func TestAnUnreadScreenIsNotABoxGone(t *testing.T) {
+	r := newRig(t, "none")
+	adopted(t, r, "T1")
+	v := r.view("T1")
+	r.w.CaptureFails = 1
+	_, err := r.d.Send(v, drive.Step{Line: "go on"}, drive.SendOptions{})
+	if !isRefused(err) || !strings.Contains(err.Error(), "screen could not be read") || !strings.Contains(nextOf(err), "try it again: drive --batch b1 send T1@") {
+		t.Fatalf("an unread screen is refused as unread, to try again: %v", err)
+	}
+	if m, err := r.d.Metrics(); err != nil || m.Refusals["screen unread"] != 1 {
+		t.Fatalf("and counted as its own kind: %v %v", m.Refusals, err)
+	}
+}
+
 // Claude Code's box is the ❯ row under a rule. A dialog's chosen option is
 // drawn behind a ❯ too, and a step typed there would pick an option: a new
 // folder's trust dialog (whose Enter on "No, exit" ends Claude Code), a
@@ -113,6 +129,9 @@ func TestAStepIsNeverTypedIntoADialog(t *testing.T) {
 	_, err := r.d.Send(r.view("T1"), drive.Step{Line: "Write the spec."}, drive.SendOptions{})
 	if !isRefused(err) || !strings.Contains(err.Error(), "shows no input box") {
 		t.Fatalf("a dialog is no box to type into: %v", err)
+	}
+	if m, err := r.d.Metrics(); err != nil || m.Refusals["no input box on screen"] != 1 {
+		t.Fatalf("a screen with no box is a refusal of its own kind: %v %v", m.Refusals, err)
 	}
 	c.Edit(func(c *testkit.Claude) {
 		if len(c.Typed) != typed || len(c.Keys) != keys {
