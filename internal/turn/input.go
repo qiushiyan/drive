@@ -142,8 +142,16 @@ func claudeBox(vt string) (InputKind, string) {
 	if g < 0 {
 		return InputUnknown, ""
 	}
-	_, first, _ := strings.Cut(rows[g], "❯")
-	drawn := append([]string{strings.TrimLeft(first, "\u00a0 ")}, rows[g+1:end]...)
+	// A box scrolled past its first lines opens on its edge, which says how
+	// many it hides: what it shows is a draft, its first lines out of view.
+	hidden := scrolled(rows[g])
+	var drawn []string
+	if hidden {
+		drawn = append([]string{""}, rows[g+1:end]...)
+	} else {
+		_, first, _ := strings.Cut(rows[g], "❯")
+		drawn = append([]string{strings.TrimLeft(first, "\u00a0 ")}, rows[g+1:end]...)
+	}
 	lines := make([]string, len(drawn))
 	for i, row := range drawn {
 		line := csi.ReplaceAllString(spaced(strings.TrimRight(row, "\r")), "")
@@ -153,8 +161,13 @@ func claudeBox(vt string) (InputKind, string) {
 		lines[i] = strings.TrimRight(line, " ")
 	}
 	lines[0] = strings.TrimSpace(lines[0])
+	if hidden {
+		lines[0] = "…"
+	}
 	text := strings.Join(lines, "\n")
 	switch {
+	case hidden:
+		return InputTyped, text
 	case text == "":
 		return InputEmpty, "" // a box of blank rows holds their line breaks
 	case faint(strings.Join(drawn, "\n")) && !strings.HasPrefix(text, "/"):
@@ -164,11 +177,17 @@ func claudeBox(vt string) (InputKind, string) {
 }
 
 // claudeSpan is Claude Code's box: the last ❯ row just under an edge, down
-// to the edge that closes it, or that row alone when it is off screen.
+// to the edge that closes it, or that row alone when it is off screen. A
+// draft too long for the box scrolls in it: the ❯ row goes out of view and
+// the top edge says how many lines are above ("─── ↑ 6 more ───", 2.1.348),
+// and the box opens on that edge.
 func claudeSpan(rows []string) (g, end int) {
 	g = -1
 	for i, row := range rows {
-		if i > 0 && strings.Contains(row, "❯") && edge(rows[i-1]) {
+		switch {
+		case scrolled(row) && strings.Contains(row, "↑"):
+			g = i
+		case i > 0 && strings.Contains(row, "❯") && edge(rows[i-1]):
 			g = i
 		}
 	}
@@ -176,11 +195,19 @@ func claudeSpan(rows []string) (g, end int) {
 		return -1, 0
 	}
 	for j := g + 1; j < len(rows); j++ {
-		if edge(rows[j]) {
+		if edge(rows[j]) || scrolled(rows[j]) {
 			return g, j
 		}
 	}
 	return g, g + 1
+}
+
+var scrolledEdge = regexp.MustCompile(`^─+ [↑↓] \d+ more ─+$`)
+
+// scrolled says whether a row is the edge of a box scrolled past some of its
+// lines, saying how many: ↑ above, ↓ below.
+func scrolled(row string) bool {
+	return scrolledEdge.MatchString(strings.TrimSpace(csi.ReplaceAllString(row, "")))
 }
 
 // edge says whether a row is the edge of Claude Code's box: a rule from the

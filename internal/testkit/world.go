@@ -1007,6 +1007,16 @@ func (w *World) Capture(block string, vt bool) (string, error) {
 	switch {
 	case input != "" || c.Smear != "":
 		lines := strings.Split(input+c.Smear, "\n")
+		if len(lines) > shownLines {
+			// A draft too long for the box scrolls in it: its first lines,
+			// the ❯ row's among them, go out of view, and the top edge says
+			// how many (2.1.348).
+			top := fmt.Sprintf("─── ↑ %d more ───\r\n", len(lines)-shownLines)
+			if vt {
+				top = fmt.Sprintf("\x1b[0m\x1b[38;2;169;169;160m───\x1b[0m \x1b[0m\x1b[38;2;107;108;102m↑ %d more\x1b[0m \x1b[0m\x1b[38;2;169;169;160m────────\x1b[0m\r\n", len(lines)-shownLines)
+			}
+			return top + indent + strings.Join(lines[len(lines)-shownLines:], "\r\n"+indent) + "\r\n" + rule + status, nil
+		}
 		box := "❯\u00a0" + lines[0] + "\r\n"
 		if len(lines) > 1 {
 			box += indent + strings.Join(lines[1:], "\r\n"+indent) + "\r\n"
@@ -1018,6 +1028,10 @@ func (w *World) Capture(block string, vt bool) (string, error) {
 		return rule + "❯\u00a0\r\n" + rule + status, nil
 	}
 }
+
+// shownLines is how many lines of a draft Claude Code's box shows before it
+// scrolls, as a 25-row terminal showed it.
+const shownLines = 7
 
 // VimMode turns on the account's vim editor mode, as its settings say.
 func (c *Claude) VimMode() {

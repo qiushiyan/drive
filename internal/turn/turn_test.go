@@ -290,6 +290,16 @@ func TestInputBox(t *testing.T) {
 			t.Errorf("%s: got %s %q, want %s %q", name, got, text, c.want, c.text)
 		}
 	}
+	// A draft too long for the box scrolls in it: the ❯ row goes out of view,
+	// and the top edge says how many lines are above (2.1.348, seen live).
+	scrolledBox := "\x1b[0m\x1b[38;2;169;169;160m───\x1b[0m \x1b[0m\x1b[38;2;107;108;102m↑ 6 more\x1b[0m \x1b[0m\x1b[38;2;169;169;160m──────────\x1b[0m\r\n" +
+		"  line 7 \r\n  ──── \r\n\x1b[2Cmore\x1b[1Cafter\r\n" + rule + "\n  -- INSERT --"
+	if got, text := InputBox("⏺ Done.\n\n" + scrolledBox); got != InputTyped || text != "…\nline 7\n────\nmore after" {
+		t.Errorf("a scrolled box: got %s %q", got, text)
+	}
+	if rows := BoxRows("⏺ Done.\n\n"+scrolledBox, "❯"); !strings.Contains(rows, "↑ 6 more") || !strings.Contains(rows, "more\x1b[1Cafter") {
+		t.Errorf("a scrolled box's rows run from its edge: %q", rows)
+	}
 	// The box is the last ❯ under a rule: one in the scrollback drawn the same
 	// way is not it.
 	if got, text := InputBox(rule + "\n❯\u00a0an old prompt\r\n" + rule + "\n⏺ Done.\n" + rule + "\n❯\u00a0\r\n" + rule); got != InputEmpty || text != "" {
