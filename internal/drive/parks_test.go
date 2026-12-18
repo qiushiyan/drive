@@ -303,6 +303,8 @@ func TestAReplacementParkNeedsItsOwnEnd(t *testing.T) {
 	}
 	if err := r.d.Park(view, "wait for review", time.Time{}); !isRefused(err) {
 		t.Fatalf("park with no deadline, ask or hold: %v", err)
+	} else if !strings.Contains(err.Error(), "stays parked until "+until.In(r.b.Zone()).Format("2006-01-02 15:04")) || !strings.Contains(err.Error(), " --until ") {
+		t.Fatalf("the refusal should identify the surviving deadline: %v", err)
 	}
 	if parks := r.events(batch.KindPark); len(parks) != 1 || !parks[0].Due.Equal(until) {
 		t.Fatal("refusing the replacement must leave the first deadline in place")

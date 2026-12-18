@@ -165,7 +165,7 @@ func (d *Driver) Park(view, reason string, until time.Time) (err error) {
 		return err
 	}
 	if endOf(evs, o.Label, until).none() {
-		return d.unended(o.Label, view, reason)
+		return d.unended(o, view, reason)
 	}
 	if d.Watches != nil {
 		_ = d.Watches.Stop(watchName(b, o.Session.Block))

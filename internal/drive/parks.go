@@ -62,7 +62,15 @@ func endOf(evs []batch.Event, label string, until time.Time) parkEnd {
 
 // unended is the refusal of a park nothing on record ends, naming the three
 // ways a park can end, and close for a session with nothing left to do.
-func (d *Driver) unended(label, view, reason string) *Refused {
+func (d *Driver) unended(o *Observation, view, reason string) *Refused {
+	label := o.Label
+	if m := o.Member; m != nil && m.Stand.Custody == batch.Parked && m.Stand.Until.After(d.now()) {
+		when := m.Stand.Until.In(o.zone()).Format("2006-01-02 15:04")
+		return &Refused{
+			Reason: fmt.Sprintf("%s stays parked until %s. A replacement needs its own deadline, open ask or hold", label, when),
+			Next:   "to change the reason and keep the deadline, run " + d.run("park", view, "--until", when, text(reason)),
+		}
+	}
 	return &Refused{
 		Reason: fmt.Sprintf("nothing on record ends %s's park, so no wake would bring it back: no --until was given, no ask about it is open, and it waits for no hold", label),
 		Next:   d.parkWays(label, view, reason),
