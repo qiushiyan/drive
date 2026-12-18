@@ -1080,6 +1080,13 @@ func TestPageExpiresOnlyAfterFiveDaysWithoutADriver(t *testing.T) {
 	check(srv.URL, true)
 	r.w.Clock.Sleep(5 * 24 * time.Hour)
 	check(srv.URL, false)
+	// Arming a timer is a driver action even without another trace.
+	if err := r.b.Append(batch.Event{At: r.w.Clock.Now(), Kind: batch.KindWatch, Note: "check the build"}); err != nil {
+		t.Fatal(err)
+	}
+	check(srv.URL, true)
+	r.w.Clock.Sleep(5 * 24 * time.Hour)
+	check(srv.URL, false)
 	if _, err := r.d.UseBatch("b1"); err != nil {
 		t.Fatal(err)
 	}

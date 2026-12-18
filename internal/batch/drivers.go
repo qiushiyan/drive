@@ -182,12 +182,6 @@ func (s Store) Current(driver string) (*Batch, error) {
 
 // Live opens every driver's current batch, oldest first.
 func (s Store) Live() ([]*Batch, error) {
-	return s.LiveSince(time.Time{}, "")
-}
-
-// LiveSince keeps live batches selected or driven after cutoff, plus
-// include if it is live. A record we cannot read may still be active.
-func (s Store) LiveSince(cutoff time.Time, include string) ([]*Batch, error) {
 	d, err := s.Drivers()
 	if err != nil {
 		return nil, err
@@ -198,18 +192,23 @@ func (s Store) LiveSince(cutoff time.Time, include string) ([]*Batch, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !cutoff.IsZero() && name != include && !d.selected[driver].After(cutoff) && !b.Meta.Started.After(cutoff) {
-			evs, err := b.Events()
-			if err == nil && !slices.ContainsFunc(evs, func(e Event) bool {
-				return e.At.After(cutoff) && (Heard(e) || Acted(e))
-			}) {
-				continue
-			}
-		}
+		b.selected = d.selected[driver]
 		out = append(out, b)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Started.Before(out[j].Meta.Started) })
 	return out, nil
+}
+
+// QuietSince reports whether a live batch has gone without a selection,
+// driver trace or action since cutoff. A failed read cannot establish that.
+func (b *Batch) QuietSince(cutoff time.Time) bool {
+	if b.selected.After(cutoff) {
+		return false
+	}
+	evs, err := b.Events()
+	return err == nil && !slices.ContainsFunc(evs, func(e Event) bool {
+		return e.At.After(cutoff) && (Heard(e) || Acted(e))
+	})
 }
 
 // WithLive runs fn with the names of the live batches under the store's

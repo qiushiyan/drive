@@ -58,8 +58,9 @@ const (
 
 // Batch is one batch's directory.
 type Batch struct {
-	Meta Meta
-	Dir  string
+	Meta     Meta
+	Dir      string
+	selected time.Time // when Live saw this batch become current
 }
 
 // Store is the directory holding every batch and the lifecycle log naming

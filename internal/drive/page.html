@@ -403,11 +403,11 @@ a.chip { text-decoration: none; }
   var missing = document.querySelector("[data-missing]");
   var tabs = document.querySelectorAll("[data-tab]");
   function route() {
-    var id = decodeURIComponent(location.hash.slice(1));
-    var named = id ? document.getElementById(id) : null;
     // The server cannot see a fragment. Ask for a quiet batch only
     // when following its link, and drop it again on return to All.
     var linked = new URLSearchParams(location.search).get("batch");
+    var id = decodeURIComponent(location.hash.slice(1)) || linked || "";
+    var named = id ? document.getElementById(id) : null;
     var target = id.split("/")[0];
     if (linked && linked !== target) {
       location.replace("/" + location.hash);

@@ -3,6 +3,7 @@ package drive
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -84,11 +85,14 @@ func (p *Page) overviews(linked string) ([]*Overview, error) {
 		}
 		bs = append(bs, b)
 	} else {
-		live, err := p.d.Store.LiveSince(p.d.now().Add(-5*24*time.Hour), linked)
+		live, err := p.d.Store.Live()
 		if err != nil {
 			return nil, err
 		}
-		bs = live
+		cutoff := p.d.now().Add(-5 * 24 * time.Hour)
+		bs = slices.DeleteFunc(live, func(b *batch.Batch) bool {
+			return b.Meta.Name != linked && b.QuietSince(cutoff)
+		})
 	}
 	if len(bs) == 0 {
 		return []*Overview{{Zone: time.Local, At: p.d.now()}}, nil
