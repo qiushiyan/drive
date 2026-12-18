@@ -632,3 +632,31 @@ func TestContractCodex(t *testing.T) {
 	c.run("codex-status", "status", "--quick")
 	c.run("codex-status-json", "status", "--quick", "--json")
 }
+
+func TestBatchCurrentFollowsTheDriverConversation(t *testing.T) {
+	c := newContract(t)
+	drv := c.w.Add("driver")
+	c.app = fakeAs(c.w, drive.Caller{SID: drv.SID, Block: drv.Block, Config: drv.Config})
+	if code, _, errs := cli(c.app, "batch", "new", "night"); code != 0 {
+		t.Fatal(errs)
+	}
+	c.app = fake(c.w) // Rex runs the shortcut outside the driver.
+	check := func(block, want string) {
+		t.Helper()
+		if code, out, errs := cli(c.app, "batch", "current", "--block", block); code != 0 || out != want || errs != "" {
+			t.Fatalf("lookup of %s wants %q, got exit %d, %q, %q", block, want, code, out, errs)
+		}
+	}
+	check(drv.Block, "night\n")
+	c.w.Restore()
+	check(drv.Block, "") // plain shell in the registered block
+	c.w.BackInBlock(drv.Block)
+	other := c.w.Add("reopened")
+	drv.SID, other.SID = other.SID, drv.SID
+	check(drv.Block, "") // reused by another conversation
+	check(other.Block, "night\n")
+	if code, _, errs := cli(c.app, "--batch", "night", "batch", "end"); code != 0 {
+		t.Fatal(errs)
+	}
+	check(other.Block, "")
+}

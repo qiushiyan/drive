@@ -1,0 +1,21 @@
+Usage: drive batch current --block=ID [flags]
+
+Print the live batch name for the driver running in a Rex block. Print nothing and exit 0 if none matches.
+
+Flags:
+      --block=ID       The full Rex block ID of the focused pane (required).
+
+Inherited flags:
+  -h, --help           Show context-sensitive help.
+      --batch=NAME     Act in this batch, as drive prints its name, instead of the driver's current
+                       one. It may stand anywhere on the line.
+      --driver=NAME    Act in the batch this driver drives now; a chat driver's name is its
+                       webhook's. It may stand anywhere on the line.
+
+Exit codes:
+  0    success
+  1    refused: nothing was done; next: says what to run instead
+  2    invalid arguments; nothing was run
+  3    tried and did not end as asked; the message says what did happen
+  4    the session's login was rejected; next: relaunches it on another account, or says to tell the
+       owner

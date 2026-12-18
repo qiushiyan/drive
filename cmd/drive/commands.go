@@ -1102,11 +1102,25 @@ func (c *MetricsCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 }
 
 type BatchCmd struct {
-	Show BatchShowCmd `cmd:"" default:"1" help:"Print the batch: its driver, start, wakes, Rex session, zone, sessions and directory."`
-	New  BatchNewCmd  `cmd:"" help:"Start a batch and make it its driver's current one."`
-	Use  BatchUseCmd  `cmd:"" help:"Make a batch its driver's current one again."`
-	End  BatchEndCmd  `cmd:"" help:"End a batch whose drive is over and whose record the owner has read: its wakes stop and it leaves the owner's page."`
-	List BatchListCmd `cmd:"" help:"List every batch, with its driver, each driver's current one starred."`
+	Current BatchCurrentCmd `cmd:"" help:"Print the live batch name for the driver running in a Rex block. Print nothing and exit 0 if none matches."`
+	Show    BatchShowCmd    `cmd:"" default:"1" help:"Print the batch: its driver, start, wakes, Rex session, zone, sessions and directory."`
+	New     BatchNewCmd     `cmd:"" help:"Start a batch and make it its driver's current one."`
+	Use     BatchUseCmd     `cmd:"" help:"Make a batch its driver's current one again."`
+	End     BatchEndCmd     `cmd:"" help:"End a batch whose drive is over and whose record the owner has read: its wakes stop and it leaves the owner's page."`
+	List    BatchListCmd    `cmd:"" help:"List every batch, with its driver, each driver's current one starred."`
+}
+
+type BatchCurrentCmd struct {
+	Block string `required:"" placeholder:"ID" help:"The full Rex block ID of the focused pane."`
+}
+
+func (c *BatchCurrentCmd) Run(ctx *kong.Context, d *drive.Driver) error {
+	b, err := d.CurrentBatch(c.Block)
+	if err != nil || b == nil {
+		return err
+	}
+	_, err = fmt.Fprintln(ctx.Stdout, b.Meta.Name)
+	return err
 }
 
 type BatchShowCmd struct{}

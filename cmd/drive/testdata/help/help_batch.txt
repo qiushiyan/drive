@@ -10,13 +10,15 @@ Inherited flags:
                        webhook's. It may stand anywhere on the line.
 
 Commands:
-  show          Print the batch: its driver, start, wakes, Rex session, zone, sessions and directory
-                (default).
-  new <name>    Start a batch and make it its driver's current one.
-  use <name>    Make a batch its driver's current one again.
-  end           End a batch whose drive is over and whose record the owner has read: its wakes stop
-                and it leaves the owner's page.
-  list          List every batch, with its driver, each driver's current one starred.
+  current --block=ID    Print the live batch name for the driver running in a Rex block. Print
+                        nothing and exit 0 if none matches.
+  show                  Print the batch: its driver, start, wakes, Rex session, zone, sessions and
+                        directory (default).
+  new <name>            Start a batch and make it its driver's current one.
+  use <name>            Make a batch its driver's current one again.
+  end                   End a batch whose drive is over and whose record the owner has read: its
+                        wakes stop and it leaves the owner's page.
+  list                  List every batch, with its driver, each driver's current one starred.
 
 Exit codes:
   0    success

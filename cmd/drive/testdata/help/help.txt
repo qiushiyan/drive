@@ -91,6 +91,8 @@ Commands:
   page                                Serve the live batches as a web page their owner opens: each
                                       session's goal, where it stands, its pull requests, and what
                                       waits on them.
+  batch current --block=ID            Print the live batch name for the driver running in a Rex
+                                      block. Print nothing and exit 0 if none matches.
   batch show                          Print the batch: its driver, start, wakes, Rex session, zone,
                                       sessions and directory (default of batch).
   batch new <name>                    Start a batch and make it its driver's current one.

@@ -35,19 +35,35 @@ type action struct {
 	skill   string        // the skill its line is typed to start, as Codex's $-mention
 }
 
-// driverHere names the live session batch whose driver runs in block now. A
-// driver is its conversation, wherever its tab was reopened; a block that
-// cannot be read is a driver's when the record says so.
-func (d *Driver) driverHere(block string) *batch.Batch {
+// driverHere follows the running conversation across reopened tabs. An
+// unreadable block leaves the caller to decide whether to trust its record.
+func (d *Driver) driverHere(block string) (*batch.Batch, error) {
 	live, err := d.Store.Live()
 	if err != nil || !slices.ContainsFunc(live, func(b *batch.Batch) bool { return b.Meta.Wake == batch.WakeSession }) {
-		return nil // no Claude Code session drives anything
+		return nil, err
 	}
 	s, err := session.Locate(d.Term, d.Host, block)
-	if err != nil || s.ID == "" {
-		return d.driverBlock(block)
+	if err != nil {
+		return nil, err
 	}
-	return drivenBy(live, s.ID)
+	if s.ID == "" {
+		return nil, session.ErrNoSession
+	}
+	return drivenBy(live, s.ID), nil
+}
+
+// CurrentBatch is the live batch driven from block, or nil when no
+// driver can be identified there. A shortcut never guesses from a tab's
+// previous occupant or leaves a trace of the driver hearing a wake.
+func (d *Driver) CurrentBatch(block string) (*batch.Batch, error) {
+	b, err := d.driverHere(block)
+	if errors.Is(err, session.ErrNoSession) || errors.Is(err, rex.ErrNoBlock) {
+		return nil, nil
+	}
+	if _, unknown := errors.AsType[*session.CodexUnknown](err); unknown {
+		return nil, nil
+	}
+	return b, err
 }
 
 // purpose is what a command takes a session for, which decides the members
@@ -71,7 +87,13 @@ func (d *Driver) admit(b *batch.Batch, label, block, what string, for_ purpose) 
 	if for_ == 0 {
 		return nil, fmt.Errorf("drive was not told what it takes %s for", label)
 	}
-	if in := d.driverHere(block); in != nil {
+	in, err := d.driverHere(block)
+	if err != nil {
+		// Keep a registered driver's block off limits when Rex cannot
+		// confirm what runs there.
+		in = d.driverBlock(block)
+	}
+	if in != nil {
 		return nil, &Refused{Reason: fmt.Sprintf("block %s is the Claude Code session that drives batch %s, and drive types nothing into a driver", rex.Short(block), in.Meta.Name),
 			Next: "act on the sessions it drives instead: " + d.runIn(in.Meta.Name, "status")}
 	}
