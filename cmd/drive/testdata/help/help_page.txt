@@ -2,12 +2,13 @@ Usage: drive page [flags]
 
 Serve the live batches as a web page their owner opens: each session's goal, where it stands, its pull requests, and what waits on them.
 
-Each request reads every live batch, each driver's current one, on one
-page: the questions waiting on the owner first, then each batch under a
-tab named for its project, the Rex session its sessions open in, beside
-All, which lists the sessions waiting on a driver. Each session opens to
-its stages and its history in the batch's record, the driver's notes
-among it, closed sessions and answered questions included. --batch or
+The page hides live batches after five days without driver activity.
+A direct link still opens a quiet live batch. Selecting a batch again
+with batch use brings it back. The page lists questions waiting on the
+owner first, then each batch under a tab named for its project, the Rex
+session its sessions open in. All lists the sessions waiting on a driver.
+Each session opens to its stages and history, including driver notes,
+closed sessions and answered questions. --batch or
 --driver shows one batch instead. It changes nothing. A session's anchor is
 the batch's name and its label, such as #2026-10-27/search, so a link opens
 that batch's tab and the session; #2026-10-27 opens the tab. A read is

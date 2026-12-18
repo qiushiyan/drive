@@ -247,7 +247,7 @@ a.chip { text-decoration: none; }
 {{- end}}
 </header>
 <main>
-<p class="banner" data-missing hidden>The link you followed names nothing live: its batch may have ended. Every live batch is below.</p>
+<p class="banner" data-missing hidden>The link you followed names nothing live on this page. Its batch may have ended.</p>
 {{- if .Empty}}
 <p class="empty">{{.Empty}}</p>
 {{- else}}
@@ -405,7 +405,19 @@ a.chip { text-decoration: none; }
   function route() {
     var id = decodeURIComponent(location.hash.slice(1));
     var named = id ? document.getElementById(id) : null;
-    if (missing) missing.hidden = !id || !!named;
+    // The server cannot see a fragment. Ask for a quiet batch only
+    // when following its link, and drop it again on return to All.
+    var linked = new URLSearchParams(location.search).get("batch");
+    var target = id.split("/")[0];
+    if (linked && linked !== target) {
+      location.replace("/" + location.hash);
+      return;
+    }
+    if (!linked && target && target !== "all" && !document.getElementById(target)) {
+      location.replace("/?batch=" + encodeURIComponent(target) + location.hash);
+      return;
+    }
+    if (missing) missing.hidden = !id || id === "all" || !!named;
     var el = named || all;
     if (all) {
       var holder = el && el.closest("[data-batch]");

@@ -41,7 +41,7 @@ type pageRead struct {
 	ended time.Time // on the driver's clock, which reuse counts from
 }
 
-// NewPage is the page of d's batches: every live one at each visit, or the
+// NewPage is the page of d's batches: recently active ones, or the
 // one --batch or --driver names.
 func NewPage(d *Driver) *Page {
 	return &Page{ReuseFor: 30 * time.Second, Deadline: 20 * time.Second, GiveUpAfter: 2 * time.Minute, d: d, reads: map[string]*pageReads{}}
@@ -57,7 +57,7 @@ func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	ovs, err := p.overviews()
+	ovs, err := p.overviews(r.URL.Query().Get("batch"))
 	if err != nil {
 		http.Error(w, "the batch could not be read: "+err.Error(), http.StatusInternalServerError)
 		return
@@ -68,11 +68,10 @@ func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // overviews reads the batches the page shows: the one --batch or --driver
-// names, else every live batch, since the owner reads every driver's on
-// one page. The batches are resolved once per visit and read at once, each
-// on its own deadline, so one slow or unreadable batch keeps none of the
-// others off the page.
-func (p *Page) overviews() ([]*Overview, error) {
+// names, else recent live batches and the one a direct link names.
+// Batches are resolved once per visit and read at once, each on its own
+// deadline, so one slow batch keeps none of the others off the page.
+func (p *Page) overviews(linked string) ([]*Overview, error) {
 	var bs []*batch.Batch
 	if p.d.BatchName != "" || p.d.DriverName != "" {
 		b, err := p.d.resolve()
@@ -85,7 +84,7 @@ func (p *Page) overviews() ([]*Overview, error) {
 		}
 		bs = append(bs, b)
 	} else {
-		live, err := p.d.Store.Live()
+		live, err := p.d.Store.LiveSince(p.d.now().Add(-5*24*time.Hour), linked)
 		if err != nil {
 			return nil, err
 		}

@@ -39,8 +39,9 @@ type Change struct {
 
 // Drivers is which batch each driver drives, as the lifecycle log stands.
 type Drivers struct {
-	Current map[string]string    // driver to its current batch
-	Ended   map[string]time.Time // batch to when it ended, unless used since
+	selected map[string]time.Time // driver to its latest new or use
+	Current  map[string]string    // driver to its current batch
+	Ended    map[string]time.Time // batch to when it ended, unless used since
 }
 
 // DriverOf is who drives a batch: the name it was started under, else the
@@ -63,7 +64,7 @@ func (s Store) Drivers() (Drivers, error) {
 }
 
 func (s Store) readDrivers() (Drivers, error) {
-	d := Drivers{Current: map[string]string{}, Ended: map[string]time.Time{}}
+	d := Drivers{selected: map[string]time.Time{}, Current: map[string]string{}, Ended: map[string]time.Time{}}
 	data, err := os.ReadFile(s.changesPath())
 	if os.IsNotExist(err) {
 		return d, nil
@@ -83,10 +84,12 @@ func (s Store) readDrivers() (Drivers, error) {
 		switch c.Kind {
 		case ChangeCurrent:
 			d.Current[c.Driver] = c.Batch
+			d.selected[c.Driver] = c.At
 			delete(d.Ended, c.Batch)
 		case ChangeEnded:
 			if d.Current[c.Driver] == c.Batch {
 				delete(d.Current, c.Driver)
+				delete(d.selected, c.Driver)
 			}
 			d.Ended[c.Batch] = c.At
 		}
@@ -179,15 +182,29 @@ func (s Store) Current(driver string) (*Batch, error) {
 
 // Live opens every driver's current batch, oldest first.
 func (s Store) Live() ([]*Batch, error) {
+	return s.LiveSince(time.Time{}, "")
+}
+
+// LiveSince keeps live batches selected or driven after cutoff, plus
+// include if it is live. A record we cannot read may still be active.
+func (s Store) LiveSince(cutoff time.Time, include string) ([]*Batch, error) {
 	d, err := s.Drivers()
 	if err != nil {
 		return nil, err
 	}
 	var out []*Batch
-	for _, name := range d.Current {
+	for driver, name := range d.Current {
 		b, err := s.Get(name)
 		if err != nil {
 			return nil, err
+		}
+		if !cutoff.IsZero() && name != include && !d.selected[driver].After(cutoff) && !b.Meta.Started.After(cutoff) {
+			evs, err := b.Events()
+			if err == nil && !slices.ContainsFunc(evs, func(e Event) bool {
+				return e.At.After(cutoff) && (Heard(e) || Acted(e))
+			}) {
+				continue
+			}
 		}
 		out = append(out, b)
 	}

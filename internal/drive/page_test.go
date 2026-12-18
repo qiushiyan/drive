@@ -1047,3 +1047,45 @@ func TestASessionsHistoryIsReadFromTheLog(t *testing.T) {
 		}
 	}
 }
+
+func TestPageExpiresOnlyAfterFiveDaysWithoutADriver(t *testing.T) {
+	r, prog := pageBatch(t)
+	srv := httptest.NewServer(drive.NewPage(r.d))
+	defer srv.Close()
+	check := func(url string, want bool) {
+		t.Helper()
+		code, _, body := get(t, url)
+		if code != 200 || strings.Contains(body, "Batch b1 · started") != want {
+			t.Fatalf("page %s, want b1 visible %v, got HTTP %d, visible %v", url, want, code, strings.Contains(body, "Batch b1 · started"))
+		}
+	}
+	r.w.Clock.Sleep(5*24*time.Hour - time.Second)
+	check(srv.URL, true)
+	r.w.Clock.Sleep(time.Second)
+	if err := r.b.Append(batch.Event{At: r.w.Clock.Now(), Kind: batch.KindWatch, Session: "P"}); err != nil {
+		t.Fatal(err)
+	}
+	check(srv.URL, false) // even a cached overview leaves at the cutoff
+	reads := prog.reads.Load()
+	r.w.Clock.Sleep(time.Minute)
+	check(srv.URL, false)
+	if prog.reads.Load() != reads {
+		t.Fatal("a hidden batch still costs live session lookups")
+	}
+	check(srv.URL+"?batch=b1", true)
+	check(srv.URL, false)
+	if _, err := r.d.Note("", "resume work"); err != nil {
+		t.Fatal(err)
+	}
+	check(srv.URL, true)
+	r.w.Clock.Sleep(5 * 24 * time.Hour)
+	check(srv.URL, false)
+	if _, err := r.d.UseBatch("b1"); err != nil {
+		t.Fatal(err)
+	}
+	check(srv.URL, true)
+	if _, err := r.d.EndBatch(); err != nil {
+		t.Fatal(err)
+	}
+	check(srv.URL+"?batch=b1", false)
+}

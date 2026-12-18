@@ -206,7 +206,7 @@ func PageHTML(ovs []*Overview, now time.Time) []byte {
 	names := pageNames(shown)
 	switch len(shown) {
 	case 0:
-		v.Empty = "No batch is live."
+		v.Empty = "No recent live batches."
 	case 1:
 		v.Title = "drive · " + names[0]
 	}
