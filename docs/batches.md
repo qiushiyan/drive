@@ -51,7 +51,7 @@ A session's branch and worktree outlive its block. `drive cleanup` judges what e
 
 ## The owner's page
 
-`drive page` shows recent live batches on demand. Five days after the last selection, driver trace or action, a batch drops off All, including its questions. Watchdog traffic cannot keep it there. It stays live and keeps its watches, custody and record. A direct link can still open it. The browser sends the batch name separately when its anchor is missing, since a URL fragment never reaches the server. Only a live batch can come back this way.
+`drive page` shows recent live batches on demand. Five days after the last selection, driver trace or action, a batch drops off All, including its questions. Watchdog traffic cannot keep it there. The footer counts hidden batches. They stay live and keep their watches, custody and records. A direct link can still open a hidden batch. When an anchor is missing, the browser requests the page again with the batch name in the query. The URL fragment never reaches the server. Only a live batch can come back this way.
 
 Rex asks `drive batch current --block ID` for the focused pane's batch. The conversation running there decides, so a reopened driver follows its conversation and a reused pane inherits nothing. An unreadable pane can still be protected from typing by its registration. That registration alone cannot direct a shortcut, and opening the page never acknowledges a wake.
 
