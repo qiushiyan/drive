@@ -15,17 +15,26 @@ import "slices"
 type Registration struct {
 	SID          string
 	RegisteredIn string
+	Handoffs     int // changes of conversation, excluding moves of the same driver
 }
 
 // Driving is the Claude Code session that drives a session batch: its newest
 // registration, which a batch new or a batch use from that session wrote.
 func Driving(evs []Event) (Registration, bool) {
-	for _, ev := range slices.Backward(evs) {
-		if ev.Kind == KindDriver {
-			return Registration{SID: ev.SID, RegisteredIn: ev.Block}, true
+	var reg Registration
+	registered := false
+	for i := range evs {
+		e := &evs[i]
+		if e.Kind != KindDriver {
+			continue
 		}
+		if registered && e.SID != reg.SID {
+			reg.Handoffs++
+		}
+		reg.SID, reg.RegisteredIn = e.SID, e.Block
+		registered = true
 	}
-	return Registration{}, false
+	return reg, registered
 }
 
 // Untaken is every wake left for the batch's listener since it last took
@@ -33,13 +42,15 @@ func Driving(evs []Event) (Registration, bool) {
 // session.
 func Untaken(evs []Event) []Event {
 	var out []Event
-	for _, e := range evs {
-		switch {
-		case e.Kind == KindTaken:
-			out = out[:0]
-		case e.Kind == KindWake && e.Inbox:
-			out = append(out, e)
+	for i := len(evs) - 1; i >= 0; i-- {
+		e := &evs[i]
+		if e.Kind == KindTaken {
+			break
+		}
+		if e.Kind == KindWake && e.Inbox {
+			out = append(out, *e)
 		}
 	}
+	slices.Reverse(out)
 	return out
 }

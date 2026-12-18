@@ -155,6 +155,21 @@ func Heard(e Event) bool {
 	return false
 }
 
+// NeedsSeen coalesces reads within a minute only while the last trace
+// still answers every post. A post can be answered before it returns.
+func NeedsSeen(evs []Event, now time.Time) bool {
+	for _, e := range slices.Backward(evs) {
+		switch e.Kind {
+		case KindPosting, KindWake, KindTold:
+			return true
+		}
+		if Heard(e) {
+			return now.Sub(e.At) >= time.Minute
+		}
+	}
+	return true
+}
+
 // Event is one line of the log. Fields not used by a kind stay empty.
 type Event struct {
 	At      time.Time `json:"at"`
@@ -481,6 +496,7 @@ const HeardWithin = 10 * time.Minute
 // Hearings reads how a batch's wakes are being heard as of now.
 func Hearings(evs []Event, now time.Time) Hearing {
 	var h Hearing
+	var heardAt int // last trace, in the same log order as Post.began
 	posts := Posts(evs)
 	result := map[int]*Post{} // a wake event's position, to the post it ended
 	for i := range posts {
@@ -491,10 +507,11 @@ func Hearings(evs []Event, now time.Time) Hearing {
 	for i, e := range evs {
 		switch {
 		case Heard(e):
+			heardAt = i + 1
 			h.Heard, h.Strikes, h.Since, h.Last = e.At, 0, time.Time{}, time.Time{}
 		case e.Kind == KindWake && e.Via == "":
 			p := result[i+1]
-			if p != nil && p.recorded && !h.Heard.IsZero() && !h.Heard.Before(p.Began) && e.Delivered() {
+			if p != nil && heardAt > p.began && e.Delivered() {
 				continue // a run answered before its post returned
 			}
 			h.Last = e.At

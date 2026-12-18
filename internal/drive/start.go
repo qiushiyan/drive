@@ -242,14 +242,15 @@ func (d *Driver) UseBatch(name string) (*batch.Batch, error) {
 	if b.Meta.Wake == batch.WakeSession && d.Caller.SID != "" && d.Caller.Block != "" {
 		// The session that makes a session batch current drives it from now
 		// on: one relaunched under a new conversation, or another taking over.
-		evs, err := b.Events()
+		// A handoff and the previous listener taking a wake must be ordered.
+		err := b.Locked(func(evs []batch.Event) error {
+			if reg, ok := batch.Driving(evs); ok && reg.SID == d.Caller.SID && reg.RegisteredIn == d.Caller.Block {
+				return nil
+			}
+			return b.Append(d.register())
+		})
 		if err != nil {
 			return nil, err
-		}
-		if reg, ok := batch.Driving(evs); !ok || reg.SID != d.Caller.SID || reg.RegisteredIn != d.Caller.Block {
-			if err := b.Append(d.register()); err != nil {
-				return nil, err
-			}
 		}
 	}
 	return b, nil

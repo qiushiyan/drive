@@ -477,32 +477,51 @@ func TestARingWhoseEnterWasLostIsPressedAgain(t *testing.T) {
 // none of them.
 func TestAListenerStartedWithNothingWaitingIsHeard(t *testing.T) {
 	r, _ := sessionRig(t)
-	c := adopted(t, r, "T1")
-	done(c, "start", "Built it.")
-	if _, err := r.d.Notify(watchOf(c), "T1", time.Second); err != nil {
+	if err := r.d.Ring("", "first"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.d.Listen(); err != nil {
 		t.Fatal(err)
 	}
-	r.w.Clock.Sleep(2 * time.Minute)
-	before := len(r.events(batch.KindSeen))
-	done := make(chan error, 1)
-	go func() { _, err := r.d.Listen(); done <- err }()
-	for range 2000 {
-		if len(r.events(batch.KindSeen)) > before {
-			break
+	// The last trace was only seconds ago, but preceded the wake.
+	r.w.Clock.At(r.w.Clock.Now().Add(time.Second), func() {
+		if err := r.d.Ring("", "second"); err != nil {
+			t.Fatal(err)
 		}
-		time.Sleep(time.Millisecond)
-	}
-	if len(r.events(batch.KindSeen)) == before {
-		t.Fatal("the listener started with nothing waiting leaves the driver's trace")
-	}
-	if err := r.d.Ring("", "end the listener"); err != nil {
+	})
+	if _, err := r.d.Listen(); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-done; err != nil {
+	evs, err := r.b.Events()
+	if err != nil {
 		t.Fatal(err)
+	}
+	posts := batch.Posts(evs)
+	if len(posts) != 2 || posts[0].Heard.IsZero() || !posts[1].Heard.IsZero() {
+		t.Fatalf("restarting the listener answers only the first wake: %+v", posts)
+	}
+}
+
+func TestAReplacementDriverCanListenBeforeTheOldListenerExits(t *testing.T) {
+	r, _ := sessionRig(t)
+	next := *r.d
+	next.Caller = drive.Caller{SID: "replacement", Block: "block:replacement"}
+	r.w.Clock.At(r.w.Clock.Now().Add(time.Second), func() {
+		if _, err := next.UseBatch("b1"); err != nil {
+			t.Fatal(err)
+		}
+		if err := next.Ring("", "check the build"); err != nil {
+			t.Fatal(err)
+		}
+		took, err := next.Listen()
+		if err != nil || !strings.Contains(took.Text(), "check the build") {
+			t.Fatalf("new driver missed the timer: %+v %v", took, err)
+		}
+	})
+	r.w.Clock.At(r.w.Clock.Now().Add(time.Minute), func() { t.Fatal("old listener kept waiting") })
+	took, err := r.d.Listen()
+	if err != nil || took.Ended == "" || len(r.events(batch.KindTaken)) != 1 {
+		t.Fatalf("old listener must retire without taking anything: %+v %v", took, err)
 	}
 }
 
@@ -662,5 +681,73 @@ func TestBatchUseRegistersADriverThatMovedBlocks(t *testing.T) {
 	evs, _ := r.b.Events()
 	if reg, _ := batch.Driving(evs); reg.RegisteredIn != "block:somewhere-else" {
 		t.Fatalf("%+v", reg)
+	}
+}
+
+// Reading the sessions can outlast a handoff. The wake is still in the inbox
+// until the take is committed, and a new driver can listen immediately.
+func TestAHandoffWhileReadingLeavesTheWakeForTheNewListener(t *testing.T) {
+	r, _, _ := waitingWake(t)
+	next := *r.d
+	next.Caller = drive.Caller{SID: "replacement", Block: "block:replacement"}
+	r.w.OnCapture = func() {
+		if _, err := next.UseBatch("b1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old, err := r.d.Listen()
+	if err != nil || old.Ended == "" || len(r.events(batch.KindTaken)) != 0 {
+		t.Fatalf("the old driver took a wake after the handoff: %+v %v", old, err)
+	}
+	took, err := next.Listen()
+	if err != nil || !strings.Contains(took.Text(), "Built it.") {
+		t.Fatalf("new driver missed the reply: %+v %v", took, err)
+	}
+}
+
+// The real pidfile is shared across invocations. The fake's Claim already
+// serializes callers, so it cannot expose a race between Alive and rename.
+func TestSimultaneousListenersClaimOnePidfile(t *testing.T) {
+	r, _ := sessionRig(t)
+	r.d.Watches = drive.Detached{Dir: t.TempDir()}
+	const n = 6
+	start, release := make(chan struct{}), make(chan struct{})
+	waiting := make(chan struct{}, n)
+	results := make(chan error, n)
+	r.d.Sleep = func(time.Duration) {
+		waiting <- struct{}{}
+		<-release
+	}
+	for range n {
+		d := *r.d
+		go func() {
+			<-start
+			_, err := d.Listen()
+			results <- err
+		}()
+	}
+	close(start)
+	claimed := 0
+	for range n {
+		select {
+		case <-waiting:
+			claimed++
+		case err := <-results:
+			if err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	if err := r.d.Store.End("b1", r.w.Clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	for range claimed {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	if claimed != 1 {
+		t.Fatalf("%d listeners waited, want one", claimed)
 	}
 }

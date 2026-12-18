@@ -56,7 +56,6 @@ type Post struct {
 
 	lost         bool // it is over with no result on record
 	shown        bool // no post: its driver was shown the session as it adopted it
-	recorded     bool // its posting is on record
 	began, ended int  // the positions of its two events, counted from 1; ended is 0 while it has none
 }
 
@@ -105,7 +104,7 @@ func Posts(evs []Event) []Post {
 				pending[e.Session] = nil
 			}
 			out = append(out, Post{Session: e.Session, Block: e.Block, Via: e.Via, Why: e.Why, View: e.View, Note: e.Note,
-				Began: e.At, recorded: true, began: i})
+				Began: e.At, began: i})
 			pending[e.Session] = append(pending[e.Session], len(out)-1)
 			newest[e.Session] = len(out) - 1
 		case KindWake:

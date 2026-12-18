@@ -186,3 +186,13 @@ func TestWhatASendsOutcomeSays(t *testing.T) {
 		}
 	}
 }
+
+// Commands in different processes can stamp events before either appends.
+// A trace answers a post only when it follows that post in the log.
+func TestAReadBeforeThePostCannotAnswerItAtTheSameInstant(t *testing.T) {
+	evs := seq(seen(), posting("A", "v1"), wake("A", "v1", 204))
+	evs[0].At = evs[1].At
+	if h := Hearings(evs, t0.Add(time.Hour)); h.Strikes != 1 {
+		t.Fatalf("no trace followed the post: %+v", h)
+	}
+}

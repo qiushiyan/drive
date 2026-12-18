@@ -313,7 +313,6 @@ func stepOfAnswer(evs []batch.Event, answer *batch.Event) string {
 
 // Seen notes that a driver read the batch, which is how a run that changes
 // nothing is heard: a wake that leaves no trace reads as one no run answered.
-// One note a minute is plenty.
 func (d *Driver) Seen() {
 	b, err := d.Batch()
 	if err != nil || !b.Meta.Wakes() {
@@ -323,10 +322,13 @@ func (d *Driver) Seen() {
 	if err != nil || !d.drives(b, evs) {
 		return // a read from any other shell would hide a driver that is not answering
 	}
-	if h := batch.Hearings(evs, d.now()); !h.Heard.IsZero() && d.now().Sub(h.Heard) < time.Minute {
-		return
+	d.seen(b, evs)
+}
+
+func (d *Driver) seen(b *batch.Batch, evs []batch.Event) {
+	if now := d.now(); batch.NeedsSeen(evs, now) {
+		_ = b.Append(batch.Event{At: now, Kind: batch.KindSeen})
 	}
-	_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindSeen})
 }
 
 // Note records something the driver wants the batch to remember.

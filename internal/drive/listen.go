@@ -28,8 +28,15 @@ import (
 // after a Rex restart ended it or a turn that forgot to start it again, the
 // watchdog types one line into the driver's own block (Doorbell).
 
-// listenName is a batch's listener among the watches: one runs at a time.
-func listenName(b *batch.Batch) string { return "drive-" + safeName(b.Meta.Name) + "-listen" }
+// A new driver can listen while the old driver's listener is winding
+// down. Keep the original name until a different conversation takes over.
+func listenName(b *batch.Batch, reg batch.Registration) string {
+	name := "drive-" + safeName(b.Meta.Name) + "-listen"
+	if reg.Handoffs != 0 {
+		name += fmt.Sprintf(".%d", reg.Handoffs)
+	}
+	return name
+}
 
 // Taken is what a listener took: each wake left since the last take, read
 // as it stands now.
@@ -39,7 +46,7 @@ type Taken struct {
 	Zone  *time.Location
 	Woken []Woken // what each wake was about, in the order left, a session once
 	Brief string  // the file a driver reads again once its context lost it, "" when there is none
-	Ended string  // the batch stopped being live while the listener waited: why
+	Ended string  // why this listener is no longer needed
 	// Running says a listener already ran, so this one started nothing and
 	// took nothing.
 	Running bool
@@ -74,28 +81,7 @@ func (d *Driver) Listen() (*Taken, error) {
 		return nil, &Refused{Reason: fmt.Sprintf("batch %s wakes no one (wake: %s)", b.Meta.Name, b.Meta.Wake),
 			Next: "wait for a session yourself, in the background: " + d.run("wait", "LABEL")}
 	}
-	evs, err := b.Events()
-	if err != nil {
-		return nil, err
-	}
-	reg, ok := batch.Driving(evs)
-	switch {
-	case !ok:
-		return nil, &Refused{Reason: fmt.Sprintf("no Claude Code session is on record as batch %s's driver", b.Meta.Name),
-			Next: "make the session that drives it its driver, from that session: " + d.runIn("", "batch", "use", b.Meta.Name)}
-	case d.Caller.SID != reg.SID:
-		where := "which runs nowhere"
-		if at, runs := d.driverAt(reg); runs {
-			where = "in block " + rex.Short(at)
-		}
-		return nil, &Refused{Reason: fmt.Sprintf("only batch %s's driver listens for its wakes: Claude Code session %s, %s", b.Meta.Name, reg.SID, where),
-			Next: "listen from that session; or, if this session drives the batch from now on, make it the driver: " + d.runIn("", "batch", "use", b.Meta.Name)}
-	}
-	if d.Watches == nil {
-		return nil, fmt.Errorf("this driver runs no watches")
-	}
-	name := listenName(b)
-	claimed, err := d.Watches.Claim(name)
+	reg, claimed, err := d.claimListener(b)
 	if err != nil {
 		return nil, err
 	}
@@ -104,12 +90,10 @@ func (d *Driver) Listen() (*Taken, error) {
 		// every turn, and a turn its owner began finds the last still running.
 		return &Taken{Batch: b.Meta.Name, At: d.now(), Zone: b.Zone(), Running: true}, nil
 	}
-	defer d.Watches.Retire(name)
-	if evs, err := b.Events(); err == nil && len(batch.Untaken(evs)) == 0 {
-		// The driver acted on what it took, or found nothing to do: starting
-		// the listener again is its trace. One started while wakes wait has
-		// read none of them yet, so it is heard only by what it runs next.
-		d.Seen()
+	defer d.Watches.Retire(listenName(b, reg))
+	stillDriving := func(evs []batch.Event) bool {
+		now, ok := batch.Driving(evs)
+		return ok && now.SID == reg.SID && now.Handoffs == reg.Handoffs
 	}
 	for {
 		if ended := d.endedWhy(b); ended != "" {
@@ -119,14 +103,18 @@ func (d *Driver) Listen() (*Taken, error) {
 		if err != nil {
 			return nil, err
 		}
+		if !stillDriving(evs) {
+			return &Taken{Batch: b.Meta.Name, At: d.now(), Zone: b.Zone(),
+				Ended: fmt.Sprintf("another session took over batch %s, so this listener stopped", b.Meta.Name)}, nil
+		}
 		if left := batch.Untaken(evs); len(left) > 0 {
 			// Every session is read before the take goes on record, so a
 			// listener killed while it reads has taken nothing: a timer's wake
 			// is never posted again. A wake left meanwhile is read too.
-			t := d.taken(b, left)
+			t := d.taken(b, evs, left)
 			took := false
 			err := b.Locked(func(evs []batch.Event) error {
-				if took = len(batch.Untaken(evs)) == len(left); !took {
+				if took = stillDriving(evs) && len(batch.Untaken(evs)) == len(left); !took {
 					return nil
 				}
 				return b.Append(batch.Event{At: d.now(), Kind: batch.KindTaken})
@@ -140,6 +128,45 @@ func (d *Driver) Listen() (*Taken, error) {
 	}
 }
 
+func (d *Driver) claimListener(b *batch.Batch) (reg batch.Registration, claimed bool, err error) {
+	// Claim checks and writes one pidfile. Serialize those two operations
+	// with other listeners and with a wake being left for this one.
+	var registered bool
+	err = b.Locked(func(evs []batch.Event) error {
+		reg, registered = batch.Driving(evs)
+		if !registered || d.Caller.SID != reg.SID {
+			return nil
+		}
+		if d.Watches == nil {
+			return fmt.Errorf("this driver runs no watches")
+		}
+		var err error
+		claimed, err = d.Watches.Claim(listenName(b, reg))
+		if err == nil && claimed && len(batch.Untaken(evs)) == 0 {
+			// Restarting answers the last take. A listener started with
+			// wakes waiting has read none of them yet.
+			d.seen(b, evs)
+		}
+		return err
+	})
+	if err != nil {
+		return reg, false, err
+	}
+	switch {
+	case !registered:
+		return reg, false, &Refused{Reason: fmt.Sprintf("no Claude Code session is on record as batch %s's driver", b.Meta.Name),
+			Next: "make the session that drives it its driver, from that session: " + d.runIn("", "batch", "use", b.Meta.Name)}
+	case d.Caller.SID != reg.SID:
+		where := "which runs nowhere"
+		if at, runs := d.driverAt(reg); runs {
+			where = "in block " + rex.Short(at)
+		}
+		return reg, false, &Refused{Reason: fmt.Sprintf("only batch %s's driver listens for its wakes: Claude Code session %s, %s", b.Meta.Name, reg.SID, where),
+			Next: "listen from that session; or, if this session drives the batch from now on, make it the driver: " + d.runIn("", "batch", "use", b.Meta.Name)}
+	}
+	return reg, claimed, nil
+}
+
 // endedWhy says why b stopped being live, "" while it is.
 func (d *Driver) endedWhy(b *batch.Batch) string {
 	live, err := d.Store.Live()
@@ -151,16 +178,15 @@ func (d *Driver) endedWhy(b *batch.Batch) string {
 			return ""
 		}
 	}
-	return fmt.Sprintf("batch %s is no longer live: it ended, or a new batch of its driver's replaced it", b.Meta.Name)
+	return fmt.Sprintf("batch %s is no longer live: it ended, or a new batch of its driver's replaced it; no listener is needed for it", b.Meta.Name)
 }
 
 // taken reads what each wake is about, as it stands now: a session's turn,
 // its reply and what claude-steps shows of it, a timer's note, the watchdog's
 // lines. A session woken twice is read once.
-func (d *Driver) taken(b *batch.Batch, wakes []batch.Event) *Taken {
+func (d *Driver) taken(b *batch.Batch, evs, wakes []batch.Event) *Taken {
 	t := &Taken{Batch: b.Meta.Name, At: d.now(), Zone: b.Zone(), Brief: d.sessionBrief(),
 		Next: "act on each, then listen again, in the background: " + d.run("listen")}
-	evs, _ := b.Events()
 	members := batch.Members(evs)
 	seen := map[string]bool{}
 	var sids []string
@@ -285,11 +311,10 @@ func (t *Taken) Text() string {
 	if t.Running {
 		return fmt.Sprintf("a listener already runs for batch %s, so none was started: it ends with the next wake and prints it\n", t.Batch)
 	}
-	var out strings.Builder
 	if t.Ended != "" {
-		fmt.Fprintf(&out, "%s; no listener is needed for it\n", t.Ended)
-		return out.String()
+		return t.Ended + "\n"
 	}
+	var out strings.Builder
 	for _, w := range t.Woken {
 		out.WriteString(w.text(t.Zone, t.At))
 	}
@@ -452,7 +477,7 @@ const doorbellAfter = 2 * time.Minute
 // driver's own session, idle, with nothing typed in its box. It says what it
 // rang, "" when it rang nothing.
 func (d *Driver) Doorbell(b *batch.Batch) (string, error) {
-	if b.Meta.Wake != batch.WakeSession || d.Watches == nil || d.Watches.Alive(listenName(b)) {
+	if b.Meta.Wake != batch.WakeSession || d.Watches == nil {
 		return "", nil
 	}
 	evs, err := b.Events()
@@ -464,7 +489,7 @@ func (d *Driver) Doorbell(b *batch.Batch) (string, error) {
 		return "", nil
 	}
 	reg, ok := batch.Driving(evs)
-	if !ok {
+	if !ok || d.Watches.Alive(listenName(b, reg)) {
 		return "", nil
 	}
 	for _, e := range slices.Backward(evs) {
@@ -544,7 +569,11 @@ func ringable(o *Observation) bool {
 // stalled keeps only wakes that waited past the doorbell's delay, as the
 // owner's page says nothing of a driver between its wake and its listener.
 func (d *Driver) listenerLine(b *batch.Batch, evs []batch.Event, zone *time.Location, stalled bool) string {
-	if b.Meta.Wake != batch.WakeSession || d.Watches == nil || d.Watches.Alive(listenName(b)) {
+	if b.Meta.Wake != batch.WakeSession || d.Watches == nil {
+		return ""
+	}
+	reg, _ := batch.Driving(evs)
+	if d.Watches.Alive(listenName(b, reg)) {
 		return ""
 	}
 	untaken := batch.Untaken(evs)
