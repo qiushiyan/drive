@@ -1,0 +1,57 @@
+# Drive maintenance evidence
+
+## 2026-12-18
+
+### What changed for drivers
+
+**A quick restart of `drive listen` answers the wake it follows.** On December 14 a driver took two wakes and restarted its listener about four seconds after each take. The next recorded driver traces came 20m24s and 15m36s after delivery. Both gaps crossed the ten-minute threshold for an unanswered wake. The previous trace was less than a minute old in each case, so the old reader suppressed the restart. Twelve of 1,665 primary inbox deliveries had a trace that recent. Only two had both a take and a gap that long before the next recorded trace. No claim about paid runs saved.
+
+In `ad5d7f2` a fresh post ends the window for combining reads. In the two-timer replay neither post had a trace before the fix. After it, the restart answers the first and taking the second leaves it unanswered. A separate replay of a read and a later post with the same timestamp changed from zero strikes to one. Log order now settles that case for pacing as it does for the session's wake.
+
+**One driver takes each wake.** Five indexed tool results mentioned an already-running listener. Simultaneous starts were a separate stress test. Run three real `drive listen` processes together against an empty private session batch, sample after 320 ms, then stop only those children. Across ten trials at `c9bc279`, 21 processes waited and nine failed renaming the shared temporary pidfile. At `08537d5`, exactly one waited per trial, 20 reported an existing listener and none failed. Ten race-enabled repeats of the six-caller Go test also passed.
+
+A handoff during a read let the old driver take the reply. A replacement driver starting immediately could also miss a timer because the previous listener still held the name. Both failed on the baseline in the fake terminal. Both passed after `ad5d7f2`. Claims, handoffs and takes share the batch lock. A change of conversation distinguishes listeners. Moving the same conversation keeps its listener. The log format, original listener name before any handoff and older watch command lines remain valid. A listener already running an old executable keeps its old behavior until it exits.
+
+**A new park cannot erase its only deadline.** Of 395 parks, 64 replaced parks. Three dropped a deadline. One on December 6 had neither an open ask nor a hold and dropped a check due at 05:34 UTC. Replaying `drive park S6@… --until 1h 'check the build'` followed by an untimed park on the same view returned success twice. After `6698dd8` the second is refused, leaving the original deadline. Opening an ask first permits the change and the previous deadline stays quiet.
+
+**The watchdog checks the whole reminder before Enter.** Four doorbell records motivated testing this recovery path. In the fake terminal, a draft starting with `[drive]`, an edited reminder and a draft substituted while the watchdog typed all received Enter. The substituted words also reached the failure log. In `2505be5` the watchdog leaves those drafts alone, checks whether a listener has started and still submits an intact wrapped reminder after a lost Enter. No live draft incident was established. Rex capture and key delivery are separate operations. A change after the final capture can still race Enter. A garbled turn is reported without interrupting the driver or clearing the box.
+
+### Decision on clipped reads
+
+**Keep the current text format for now.** The alternative in `prototype/counted-read` (`9fbbf9d`) puts the same line count and long-output ranges as `listen` above every text read. It changes 23 text fixtures, leaves JSON alone and passed uncached `make check` in 49.2 s. No driver instructions changed.
+
+Of 171 calls classified as reads, 43 included a head filter and 48 a tail filter as their first recognized filter. In the narrower sample of simple single reads with a numeric limit, optional column cut and a complete indexed result, three of 15 head outputs filled the limit without a view. None of 21 tails filled it. The next matched call after each of those three heads sent a step to **a different session**. That is weak evidence for changing the first line every caller sees.
+
+With a question at the end of a 44-line result, `drive read a00001 | head -8` showed neither question nor view on either build. The prototype warned that 44 lines followed. For 1,504 lines it named ranges 2–1044 and 1045–1505. It does not recover text already discarded by a pipe. Reconsider if a clipped read leads to a missed question or a repeat read of the same turn. Compare whether drivers read the saved ranges and answer the question. If such cases stay scarce, keep the existing output.
+
+### For the next pass
+
+**Use sample.** Read-only snapshot of 19,069 events from 32 Mini 2 batches, plus Obelisk from December 1 through December 18 at 10:25 UTC. Matched driver conversations registered in logs over 100 events. Counted the first recognizable drive command per shell tool call, including after a directory change and with a leading batch selector. This yields 3,270 calls across 12 drivers, including 1,021 listens (717 implicit batch), 705 records, 487 sends and 262 status calls. The next matched call in the same session after a listen was a record 355 times, a send 184 times and status 110 times. Shell wrappers, compounds and background starts limit inference about outcomes. Mini answered the initial sweep. Mac was unreachable. Mini 2 reported 1,365 Claude root warnings, so the sample is incomplete. No project names, private messages or session IDs are needed to repeat the measurement.
+
+**Performance.** Go 1.27.4, darwin/arm64. Alternate fresh processes in both orders on the same private copy of a 2,139-event log with a registered test driver and one pending timer. Reset before every run. Twenty measured calls per build after warmup, median and min–max in milliseconds. This times command startup and timer delivery without a live Rex or remote progress lookup.
+
+| Command | c9bc279 | 08537d5 |
+| --- | ---: | ---: |
+| `drive --help` | 8.02 (7.46–8.77) | 8.24 (7.53–8.86) |
+| `drive listen` | 19.00 (17.93–43.93) | 18.52 (17.94–63.07) |
+| `drive --batch b1 listen` | 18.65 (17.65–19.89) | 17.81 (16.91–21.39) |
+
+The ranges overlap. No startup optimization or persistent cache justified. The listener reuses its event snapshot for rendering and stops looking back for wakes at the last take.
+
+**Checks and test audit.** `GOFLAGS=-count=1 make check` passed in 52.9 s on main, including vet, empty fix diff, race tests and formatting. Top-level tests from `go test -list '^Test' ./...` went from 438 to 443. Production +231/−166 lines, tests +180/−42. Focused audit of listener, park, wake and delivery risks. Ten hand mutations in a scratch clone, zero survivors.
+
+| Deliberate break | Guard that failed |
+| --- | --- |
+| Borrow the old park deadline | `TestAReplacementParkNeedsItsOwnEnd` |
+| Suppress a fast restart across a post | `TestAListenerStartedWithNothingWaitingIsHeard` |
+| Credit a preceding read at equal time | `TestAReadBeforeThePostCannotAnswerItAtTheSameInstant` |
+| Skip the ownership check at take | `TestAHandoffWhileReadingLeavesTheWakeForTheNewListener` |
+| Ignore arrivals during a read | `TestAWakeLeftWhileAListenerReadsIsTakenWithTheRest` |
+| Reuse the previous driver's listener name | `TestAReplacementDriverCanListenBeforeTheOldListenerExits` |
+| Accept the prefix alone | `TestARingWhoseEnterWasLostIsPressedAgain` |
+| Skip pre-Enter validation or ignore a new listener, separately | `TestTheWatchdogRingsADriverWhoseWakesWaitWithNoListener` |
+| Count taking a wake as answering it | `TestASessionDriversWakeWaitsForItsListenerWhichTakingDoesNotHear` |
+
+Kept the arrival-during-read and take-without-hearing guards. Repaired the restart test that slept past the entire fault window and the draft test that discarded Enter. Kept the garbled ring regression by introducing the loss after the last look. No whole tests deleted. `deadcode` went from 95 to 93, with `-test` from one to zero. Removed the orphaned notice-era terminal double, the test-only Claude input wrapper and the unused event classification that disagreed with metrics. Kept 92 testkit functions and the custody enumeration used by two packages to catch a missing state. The documentation pass corrected the metrics reader and back-off description in `docs/batches.md`.
+
+**Other choices.** Of 154 status calls containing a sed pipe, 132 came from one driver. Keep compact blocks. Of 19 results mentioning a stale view, 14 reported a new prompt and five more writing. None of the eight immediately following send calls named the stale label. Keep the view check and avoid automatic retries. `go list -m -u all` showed Kong 1.17.0 and repr 0.5.4. The Kong changes inspected did not address a demonstrated drive failure and repr is outside the command's dependency graph. No module changes. No vulnerability scan, live batch actions, install or review in this pass.
