@@ -19,6 +19,7 @@ import (
 // template only lays it out and its script only moves between batches.
 
 type pageView struct {
+	Quiet   string // what the activity filter left off the page
 	Title   string
 	Read    string // when the page's batches were read
 	Several bool   // several batches, each a tab, with All beside them
@@ -195,7 +196,16 @@ func (ov *Overview) HTML(now time.Time) []byte { return PageHTML([]*Overview{ov}
 // each batch a tab when there are several. An Overview with no batch is a
 // page with nothing to show.
 func PageHTML(ovs []*Overview, now time.Time) []byte {
+	return pageHTML(ovs, now, 0)
+}
+
+func pageHTML(ovs []*Overview, now time.Time, quiet int) []byte {
 	v := pageView{Title: "drive"}
+	if quiet == 1 {
+		v.Quiet = "1 live batch hidden after five quiet days."
+	} else if quiet > 1 {
+		v.Quiet = fmt.Sprintf("%d live batches hidden after five quiet days.", quiet)
+	}
 	var shown []*Overview
 	for _, ov := range ovs {
 		if ov.Batch != nil {

@@ -1066,6 +1066,9 @@ func TestPageExpiresOnlyAfterFiveDaysWithoutADriver(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(srv.URL, false) // even a cached overview leaves at the cutoff
+	if _, _, body := get(t, srv.URL); !strings.Contains(body, "1 live batch hidden after five quiet days.") {
+		t.Fatal("the page should distinguish a hidden batch from an ended one")
+	}
 	reads := prog.reads.Load()
 	r.w.Clock.Sleep(time.Minute)
 	check(srv.URL, false)

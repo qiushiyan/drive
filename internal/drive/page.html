@@ -387,7 +387,7 @@ a.chip { text-decoration: none; }
 </section>
 {{- end}}
 {{- end}}
-<footer>Reload to read it again; a read is reused for 30 seconds. Coming back after a minute away reads it again.</footer>
+<footer>{{with .Quiet}}{{.}} {{end}}Reload to read it again; a read is reused for 30 seconds. Coming back after a minute away reads it again.</footer>
 </main>
 </div>
 <script>

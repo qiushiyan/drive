@@ -58,44 +58,46 @@ func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	ovs, err := p.overviews(r.URL.Query().Get("batch"))
+	ovs, quiet, err := p.overviews(r.URL.Query().Get("batch"))
 	if err != nil {
 		http.Error(w, "the batch could not be read: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store") // a reload asks again, and is answered within ReuseFor
-	_, _ = w.Write(PageHTML(ovs, p.d.now()))
+	_, _ = w.Write(pageHTML(ovs, p.d.now(), quiet))
 }
 
 // overviews reads the batches the page shows: the one --batch or --driver
 // names, else recent live batches and the one a direct link names.
 // Batches are resolved once per visit and read at once, each on its own
 // deadline, so one slow batch keeps none of the others off the page.
-func (p *Page) overviews(linked string) ([]*Overview, error) {
+func (p *Page) overviews(linked string) ([]*Overview, int, error) {
 	var bs []*batch.Batch
+	var quiet int
 	if p.d.BatchName != "" || p.d.DriverName != "" {
 		b, err := p.d.resolve()
 		if errors.Is(err, batch.ErrNoBatch) {
 			ov, err := p.d.Overview(false)
-			return []*Overview{ov}, err
+			return []*Overview{ov}, 0, err
 		}
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		bs = append(bs, b)
 	} else {
 		live, err := p.d.Store.Live()
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		cutoff := p.d.now().Add(-5 * 24 * time.Hour)
 		bs = slices.DeleteFunc(live, func(b *batch.Batch) bool {
 			return b.Meta.Name != linked && b.QuietSince(cutoff)
 		})
+		quiet = len(live) - len(bs)
 	}
 	if len(bs) == 0 {
-		return []*Overview{{Zone: time.Local, At: p.d.now()}}, nil
+		return []*Overview{{Zone: time.Local, At: p.d.now()}}, quiet, nil
 	}
 	ovs := make([]*Overview, len(bs))
 	var wg sync.WaitGroup
@@ -109,7 +111,7 @@ func (p *Page) overviews(linked string) ([]*Overview, error) {
 		})
 	}
 	wg.Wait()
-	return ovs, nil
+	return ovs, quiet, nil
 }
 
 // overview is b's last read if it is fresh, else what a read gives within
