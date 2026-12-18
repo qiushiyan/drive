@@ -648,6 +648,11 @@ func TestBatchCurrentFollowsTheDriverConversation(t *testing.T) {
 		}
 	}
 	check(drv.Block, "night\n")
+	check("block:00000000-0000-0000-0000-000000000000", "")
+	cx := c.w.AddCodex("worker")
+	cx.Busy("investigate")
+	cx.Untellable = true
+	check(cx.Block, "")
 	c.w.Restore()
 	check(drv.Block, "") // plain shell in the registered block
 	c.w.BackInBlock(drv.Block)
