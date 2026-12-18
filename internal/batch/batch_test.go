@@ -170,7 +170,7 @@ func TestDerivedViews(t *testing.T) {
 	if h := Holds(freed); len(h) != 0 {
 		t.Fatalf("freed, release is no one's: %+v", h)
 	}
-	if !Heard(free) || !ByDriver(free) || Acted(free) {
+	if !Heard(free) || Acted(free) {
 		t.Fatal("a free shows a driver ran, and changes no session")
 	}
 	again := append(freed,

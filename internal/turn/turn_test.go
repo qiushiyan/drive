@@ -267,7 +267,7 @@ func TestInputBox(t *testing.T) {
 	}
 	for _, c := range cases {
 		screen := "header\n" + rule + "\n" + c.row + "\n" + rule + "\nfooter"
-		if got, text := InputBox(screen); got != c.want || text != c.text {
+		if got, text := InputBoxFor(screen, "❯"); got != c.want || text != c.text {
 			t.Errorf("%s: got %s %q, want %s %q", c.name, got, text, c.want, c.text)
 		}
 	}
@@ -286,7 +286,7 @@ func TestInputBox(t *testing.T) {
 		"a line of rules in a draft":   {"❯\u00a0secret\r\n\x1b[2C────\r\n\x1b[2Cmore\r", InputTyped, "secret\n────\nmore"},
 	} {
 		screen := "header\n" + rule + "\n" + c.rows + "\n" + rule + "\n  /work | main\n  -- INSERT --"
-		if got, text := InputBox(screen); got != c.want || text != c.text {
+		if got, text := InputBoxFor(screen, "❯"); got != c.want || text != c.text {
 			t.Errorf("%s: got %s %q, want %s %q", name, got, text, c.want, c.text)
 		}
 	}
@@ -294,7 +294,7 @@ func TestInputBox(t *testing.T) {
 	// and the top edge says how many lines are above (2.1.348, seen live).
 	scrolledBox := "\x1b[0m\x1b[38;2;169;169;160m───\x1b[0m \x1b[0m\x1b[38;2;107;108;102m↑ 6 more\x1b[0m \x1b[0m\x1b[38;2;169;169;160m──────────\x1b[0m\r\n" +
 		"  line 7 \r\n  ──── \r\n\x1b[2Cmore\x1b[1Cafter\r\n" + rule + "\n  -- INSERT --"
-	if got, text := InputBox("⏺ Done.\n\n" + scrolledBox); got != InputTyped || text != "…\nline 7\n────\nmore after" {
+	if got, text := InputBoxFor("⏺ Done.\n\n"+scrolledBox, "❯"); got != InputTyped || text != "…\nline 7\n────\nmore after" {
 		t.Errorf("a scrolled box: got %s %q", got, text)
 	}
 	if rows := BoxRows("⏺ Done.\n\n"+scrolledBox, "❯"); !strings.Contains(rows, "↑ 6 more") || !strings.Contains(rows, "more\x1b[1Cafter") {
@@ -302,7 +302,7 @@ func TestInputBox(t *testing.T) {
 	}
 	// The box is the last ❯ under a rule: one in the scrollback drawn the same
 	// way is not it.
-	if got, text := InputBox(rule + "\n❯\u00a0an old prompt\r\n" + rule + "\n⏺ Done.\n" + rule + "\n❯\u00a0\r\n" + rule); got != InputEmpty || text != "" {
+	if got, text := InputBoxFor(rule+"\n❯\u00a0an old prompt\r\n"+rule+"\n⏺ Done.\n"+rule+"\n❯\u00a0\r\n"+rule, "❯"); got != InputEmpty || text != "" {
 		t.Errorf("the last box is read: got %s %q", got, text)
 	}
 	// A ❯ with no rule above it is no box: a dialog's chosen option, a
@@ -314,7 +314,7 @@ func TestInputBox(t *testing.T) {
 		"a shell":          "\ue725 scaling/sharepoint\n\x1b[0m\x1b[38;2;30;117;79m❯\x1b[0m \r",
 		"nothing":          "no prompt here",
 	} {
-		if got, _ := InputBox(screen); got != InputUnknown {
+		if got, _ := InputBoxFor(screen, "❯"); got != InputUnknown {
 			t.Errorf("%s: got %s, want %s", name, got, InputUnknown)
 		}
 	}

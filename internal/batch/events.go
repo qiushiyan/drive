@@ -109,24 +109,10 @@ func Unable(evs []Event, now time.Time) map[string]time.Time {
 	return out
 }
 
-// ByDriver says a driver's command wrote e: a step or its intent, a prompt
-// answered, an open or its intent, a park, a close, a hold freed, a wake or
-// timer armed, or a refusal. A watch writes its posts, its wakes, a watch
-// that ended without one and the notes of commands run after a wake, so
-// none of those is a driver's.
-func ByDriver(e Event) bool { return byDriver[e.Kind] }
-
-var byDriver = map[string]bool{
-	KindSendIntent: true, KindSend: true, KindRespond: true, KindPark: true, KindYield: true, KindAdopt: true,
-	KindClose: true, KindWatch: true, KindRefused: true, KindOpenIntent: true, KindOpen: true,
-	KindFree: true,
-}
-
 // Acted says a driver's command changed a session, or set a timer: a step
 // that reached it or may have, a prompt answered, an open that started its
-// Claude Code, an adoption, a park or a close. What only shows a command
-// ran is ByDriver's: an intent whose action may have failed, a refusal, or a
-// wake armed, which a driver's scheduled watchdog does when no run acts.
+// Claude Code, an adoption, a park or a close. Heard records a driver's trace even for
+// a refusal or an intent. The watchdog can arm a wake on its own.
 func Acted(e Event) bool {
 	switch e.Kind {
 	case KindSend:

@@ -33,11 +33,6 @@ func VimInsert(vt string) bool {
 	return strings.Contains(sgr.ReplaceAllString(vt, ""), "-- INSERT --")
 }
 
-// InputBox reads Claude Code's input box from a VT screen capture.
-func InputBox(vt string) (InputKind, string) {
-	return InputBoxFor(vt, "❯")
-}
-
 // InputBoxFor reads a harness's input box from a VT screen capture, keyed by
 // its prompt glyph ("❯" for Claude Code, ">" for Antigravity CLI).
 func InputBoxFor(vt, glyph string) (InputKind, string) {

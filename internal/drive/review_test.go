@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -99,21 +98,6 @@ func TestALostEnterIsNotTakenForAnArrival(t *testing.T) {
 	if m.Unknown != 1 {
 		t.Fatalf("metrics count it: %+v", m.Unknown)
 	}
-}
-
-// dyingTerm ends the driver's run the moment it would type line, as a shell
-// that timed out in the notice's turn kills it: what it deferred runs, as
-// the lock's release does when a process dies, and nothing else.
-type dyingTerm struct {
-	*testkit.World
-	line string
-}
-
-func (d *dyingTerm) Type(block, text string) error {
-	if text == d.line {
-		runtime.Goexit()
-	}
-	return d.World.Type(block, text)
 }
 
 // A line Claude Code would not record as typed goes as a file, which it
