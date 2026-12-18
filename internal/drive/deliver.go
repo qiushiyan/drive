@@ -30,7 +30,7 @@ func (a *action) deliver(line string, replace bool, again string) (string, error
 	if err := a.prepare(replace, again); err != nil {
 		return "", err
 	}
-	outcome, got, err := a.typeAndConfirm(line)
+	outcome, got, err := a.typeAndConfirm(line, replace)
 	if err != nil || got == nil {
 		return outcome, err
 	}
@@ -77,7 +77,7 @@ func (a *action) deliver(line string, replace bool, again string) (string, error
 	if o.Session.Spec().PadOnRetry && skill.Command(line) == "" {
 		retype = pad + line
 	}
-	outcome, got, err = a.typeAndConfirm(retype)
+	outcome, got, err = a.typeAndConfirm(retype, true)
 	if err != nil {
 		return outcome, err
 	}
@@ -88,11 +88,35 @@ func (a *action) deliver(line string, replace bool, again string) (string, error
 	return batch.SendRecovered, nil
 }
 
+// submit checks the box again just before Enter. A dialog that came up
+// during typing could take Enter as its answer.
+func (a *action) submit(line string, replace bool) error {
+	if !replace {
+		return a.submitRing(line)
+	}
+	d, o := a.d, a.o
+	block := o.Session.Block
+	screen, err := d.Term.Capture(block, true)
+	if err != nil {
+		return &Failed{What: fmt.Sprintf("typed the line into %s, but its screen could not be read before Enter (%v), so Enter was not pressed", o.Label, err),
+			Next: fmt.Sprintf("look at what it shows (%s); if the line sits in its box, send the step again on the view %s gives, which replaces it", d.run("read", o.Label, "--screen"), d.run("read", o.Label))}
+	}
+	if kind, _ := turn.InputBoxFor(screen, o.Session.Spec().PromptGlyph); !kind.Box() {
+		return &Failed{What: fmt.Sprintf("typed the line into %s, but a prompt or a dialog came up where its input box was, so Enter was not pressed", o.Label),
+			Next: "look at what it shows: " + d.run("read", o.Label, "--screen")}
+	}
+	if err := a.press("enter"); err != nil {
+		return &Failed{What: fmt.Sprintf("typed the line into %s, but Rex did not press Enter: %v", o.Label, err),
+			Next: fmt.Sprintf("the line sits in its input box, which a step replaces: send the step again on the view %s gives", d.run("read", o.Label))}
+	}
+	return nil
+}
+
 // typeAndConfirm types a line and waits for a prompt the session did not
 // have before: the line, the outcome; the line with its head lost, the
 // prompt that arrived. A prompt it already had, however recent and alike, is
 // never taken for this one.
-func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
+func (a *action) typeAndConfirm(line string, replace bool) (string, *turn.Prompt, error) {
 	d, o := a.d, a.o
 	block := o.Session.Block
 	before := ""
@@ -106,20 +130,8 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 		return "", nil, a.stop(fmt.Sprintf("Rex did not type the line into %s: %v", o.Label, err))
 	}
 	d.sleep(time.Second)
-	// A prompt or a dialog that came up meanwhile would take the Enter as
-	// its answer, and a screen that cannot be read may show one.
-	screen, err := d.Term.Capture(block, true)
-	if err != nil {
-		return "", nil, &Failed{What: fmt.Sprintf("typed the line into %s, but its screen could not be read before Enter (%v), so Enter was not pressed", o.Label, err),
-			Next: fmt.Sprintf("look at what it shows (%s); if the line sits in its box, send the step again on the view %s gives, which replaces it", d.run("read", o.Label, "--screen"), d.run("read", o.Label))}
-	}
-	if kind, _ := turn.InputBoxFor(screen, o.Session.Spec().PromptGlyph); !kind.Box() {
-		return "", nil, &Failed{What: fmt.Sprintf("typed the line into %s, but a prompt or a dialog came up where its input box was, so Enter was not pressed", o.Label),
-			Next: "look at what it shows: " + d.run("read", o.Label, "--screen")}
-	}
-	if err := a.press("enter"); err != nil {
-		return "", nil, &Failed{What: fmt.Sprintf("typed the line into %s, but Rex did not press Enter: %v", o.Label, err),
-			Next: fmt.Sprintf("the line sits in its input box, which a step replaces: send the step again on the view %s gives", d.run("read", o.Label))}
+	if err := a.submit(line, replace); err != nil {
+		return "", nil, err
 	}
 	want := strings.TrimSpace(line)
 	limit := time.Minute
@@ -185,6 +197,10 @@ func (a *action) typeAndConfirm(line string) (string, *turn.Prompt, error) {
 		}
 		// Something reached the session, the line among it or not: a send
 		// that reached it, so a hold it took stands while that turn runs.
+		if !replace {
+			return batch.SendOther, nil, &Failed{What: "the driver received something other than the doorbell line",
+				Next: "check the driver's window before sending anything"}
+		}
 		return batch.SendOther, nil, &Failed{What: fmt.Sprintf("%s received %q where %q was typed", o.Label, clip(strings.TrimSpace(p.Text), 120), clip(want, 120)),
 			Next: fmt.Sprintf("read what it made of it before interrupting anything: %s; only if it works on the wrong thing, interrupt it: %s",
 				d.run("read", o.Label), d.run("respond", viewNow(o), "interrupt"))}

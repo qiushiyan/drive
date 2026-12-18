@@ -236,7 +236,7 @@ func TestTheWatchdogRingsADriverWhoseWakesWaitWithNoListener(t *testing.T) {
 		r, drv := waiting(t)
 		r.w.Clock.Sleep(3 * time.Minute)
 		// A draft's first row can be empty, the rest below it (review r1, F2).
-		for _, draft := range []string{"half a message to the driver", "\nhalf a message to the driver"} {
+		for _, draft := range []string{"half a message to the driver", "\nhalf a message to the driver", "[drive] a note of my own"} {
 			drv.Edit(func(c *testkit.Claude) { c.Input = draft })
 			if got := ring(r); got != "" {
 				t.Fatalf("the owner may be typing to the driver (%q): %q", draft, got)
@@ -256,9 +256,16 @@ func TestTheWatchdogRingsADriverWhoseWakesWaitWithNoListener(t *testing.T) {
 		r.w.Clock.Sleep(3 * time.Minute)
 		// The garbled turn works on, and the owner starts writing to the driver.
 		drv.Edit(func(c *testkit.Claude) {
-			c.DropHead = 3
 			c.Reply = func(c *testkit.Claude, _ string) { c.Edit(func(c *testkit.Claude) { c.Input = "a new draft" }) }
 		})
+		// The line loses its start after the last look, as Enter lands.
+		r.d.Term = &keyedTerm{World: r.w, key: func() {
+			drv.Edit(func(c *testkit.Claude) {
+				if strings.HasPrefix(c.Input, "[drive]") {
+					c.Input = "\n" + c.Input[3:]
+				}
+			})
+		}}
 		reports, err := r.d.DueAll()
 		if err != nil {
 			t.Fatal(err)
@@ -284,12 +291,14 @@ func TestTheWatchdogRingsADriverWhoseWakesWaitWithNoListener(t *testing.T) {
 	t.Run("a lost ring keeps the box off the record", func(t *testing.T) {
 		r, drv := waiting(t)
 		r.w.Clock.Sleep(3 * time.Minute)
-		drv.Edit(func(c *testkit.Claude) { c.LoseEnter = true })
 		whenCaptured(r, drv, func(c *testkit.Claude) bool { return strings.HasPrefix(c.Input, "[drive]") }, func() {
 			drv.Edit(func(c *testkit.Claude) { c.Input = "a note of the owner's" })
 		})
 		if _, err := r.d.DueAll(); err != nil {
 			t.Fatal(err)
+		}
+		if _, keys := drv.Seen(); slices.Contains(keys, "enter") {
+			t.Errorf("the ring submitted the owner's draft: %v", keys)
 		}
 		told := r.events(batch.KindTold)
 		if len(told) == 0 {
@@ -299,6 +308,18 @@ func TestTheWatchdogRingsADriverWhoseWakesWaitWithNoListener(t *testing.T) {
 			if strings.Contains(e.Reason, "a note of the owner's") || strings.Contains(e.Reason, "its input box holds") {
 				t.Fatalf("the record keeps no box text: %q", e.Reason)
 			}
+		}
+	})
+	t.Run("a listener starts as the ring is typed", func(t *testing.T) {
+		r, drv, _ := waitingWake(t)
+		r.d.Term = &keyedTerm{World: r.w, key: func() {
+			_, _ = r.watches.Claim(listenWatch)
+		}}
+		if _, err := r.d.Doorbell(r.b); err == nil {
+			t.Fatal("the ring should stop once a listener runs")
+		}
+		if typed, keys := drv.Seen(); len(typed) == 0 || slices.Contains(keys, "enter") {
+			t.Fatalf("the line should be left unsent: %v %v", typed, keys)
 		}
 	})
 	t.Run("never while a listener runs", func(t *testing.T) {
@@ -463,6 +484,15 @@ func TestARingWhoseEnterWasLostIsPressedAgain(t *testing.T) {
 	if len(failed) != 2 || failed[1].Reason == "" {
 		t.Fatalf("the failure is on record: %+v", failed)
 	}
+	var line string
+	drv.Edit(func(c *testkit.Claude) {
+		line = c.Input
+		c.Input += " and my own words"
+	})
+	if got, err := r.d.Doorbell(r.b); err != nil || got != "" {
+		t.Fatalf("a ring edited by its owner stays unsent: %q %v", got, err)
+	}
+	drv.Edit(func(c *testkit.Claude) { c.Input = strings.Replace(line, "no listener", "no\nlistener", 1) })
 	got, err := r.d.Doorbell(r.b)
 	if err != nil || !strings.Contains(got, "pressed Enter") {
 		t.Fatalf("the unsent ring is sent: %q %v", got, err)

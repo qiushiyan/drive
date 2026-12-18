@@ -226,7 +226,7 @@ func (a *action) typeInto(text string) error {
 }
 
 // insert puts a vim-mode input box in INSERT mode before keys meant as
-// text, as screen shows it ("" to read it now). In NORMAL mode a typed
+// text, as screen shows it. In NORMAL mode a typed
 // line's letters are commands until one inserts, which turned "Reply with
 // the word ok." into "th the word ok.", and ctrl+u deletes only part of a
 // line (seen live, 2.1.312), so a screen that cannot be read types nothing.
@@ -236,12 +236,6 @@ func (a *action) typeInto(text string) error {
 func (a *action) insert(screen string, takeBack bool) error {
 	o := a.o
 	glyph := o.Session.Spec().PromptGlyph
-	if screen == "" {
-		var err error
-		if screen, err = a.d.Term.Capture(o.Session.Block, true); err != nil {
-			return fmt.Errorf("its screen, which says whether its box takes text, could not be read: %w", err)
-		}
-	}
 	switch o.Session.HarnessName() {
 	case harness.Agy:
 		if !strings.Contains(screen, "-- NORMAL --") {
@@ -307,12 +301,6 @@ const maxPresses = 100
 // stops it too: a line typed and entered into it would answer it.
 func (a *action) prepare(replace bool, again string) error {
 	a.again = again
-	if !replace {
-		if err := a.insert("", true); err != nil {
-			return a.stop(err.Error())
-		}
-		return nil
-	}
 	glyph := a.o.Session.Spec().PromptGlyph
 	screen, err := a.d.Term.Capture(a.o.Session.Block, true)
 	if err != nil {
@@ -322,11 +310,16 @@ func (a *action) prepare(replace bool, again string) error {
 	switch {
 	case !kind.Box():
 		return a.gone()
+	case !replace && kind == turn.InputTyped:
+		return a.stop("the driver has a draft, so the doorbell was not typed")
 	case kind == turn.InputTyped && a.showed == "":
 		a.showed = text
 	}
-	if err := a.insert(screen, false); err != nil {
+	if err := a.insert(screen, !replace); err != nil {
 		return a.stop(err.Error())
+	}
+	if !replace {
+		return nil
 	}
 	last, still := "", 0
 	for presses := 0; ; presses++ {

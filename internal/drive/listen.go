@@ -460,12 +460,8 @@ func indented(lines string) string {
 // doorbellLine is what the watchdog types into a session driver's block when
 // wakes wait and no listener runs.
 func (d *Driver) doorbellLine(b *batch.Batch) string {
-	return fmt.Sprintf(doorbellHead+" Wakes wait for you in batch %s and no listener runs: start one in the background (%s), then act on what it prints.", b.Meta.Name, d.run("listen"))
+	return fmt.Sprintf("[drive] Wakes wait for you in batch %s and no listener runs: start one in the background (%s), then act on what it prints.", b.Meta.Name, d.runIn(b.Meta.Name, "listen"))
 }
-
-// doorbellHead opens the doorbell's line, which tells drive's own unsent
-// line from one someone typed.
-const doorbellHead = "[drive]"
 
 // doorbellAfter is how long a wake waits untaken before the doorbell rings:
 // a driver's turn that ends starts its listener within a minute.
@@ -484,16 +480,11 @@ func (d *Driver) Doorbell(b *batch.Batch) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	untaken := batch.Untaken(evs)
-	if len(untaken) == 0 || d.now().Sub(untaken[0].At) < doorbellAfter {
-		return "", nil
-	}
-	reg, ok := batch.Driving(evs)
-	if !ok || d.Watches.Alive(listenName(b, reg)) {
+	reg, ok := d.needsRing(b, evs)
+	if !ok {
 		return "", nil
 	}
 	for _, e := range slices.Backward(evs) {
-
 		if batch.Heard(e) {
 			break // the driver ran since the last ring
 		}
@@ -512,47 +503,63 @@ func (d *Driver) Doorbell(b *batch.Batch) (string, error) {
 	if err != nil {
 		return "", nil // someone acts on the block; the next watchdog run looks again
 	}
-	a := &action{d: d, block: block, release: release, label: "driver " + rex.Short(block)}
+	a := &action{d: d, b: b, block: block, release: release, label: "driver " + rex.Short(block)}
 	defer a.release()
 	o, err := d.observeBlock(nil, nil, a.label, block)
-	switch {
-	case err != nil:
-		return "", nil // the driver is not there to ring
-	case o.Session.ID != reg.SID:
-		return "", nil // another conversation runs in its block now
-	case o.Input == turn.InputTyped && strings.HasPrefix(strings.TrimSpace(o.Typed), doorbellHead):
-		// A ring whose Enter was lost left its own line in the box.
-		a.o = o
-		if err := b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block}); err != nil {
-			return "", err
-		}
-		if err := a.press("enter"); err != nil {
-			_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block, Reason: clip(firstLine(recorded(err)), 200)})
-			return "", err
-		}
-		return "pressed Enter on the line a ring left unsent", nil
-	case !ringable(o):
-		return "", nil // it works, waits on someone, or shows something other than an empty box
+	line := d.doorbellLine(b)
+	if err != nil || o.Session.ID != reg.SID || !ringable(o, line) {
+		return "", nil
 	}
 	a.o = o
-	line := d.doorbellLine(b)
 	// On record before the typing, as the driver can answer before it returns.
 	if err := b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block}); err != nil {
 		return "", err
 	}
-	if _, err := a.deliver(line, false, ""); err != nil {
+	if o.Input == turn.InputTyped {
+		// A ring whose Enter was lost left its own line in the box.
+		err = a.submitRing(line)
+		line = "pressed Enter on the line a ring left unsent"
+	} else {
+		_, err = a.deliver(line, false, "")
+	}
+	if err != nil {
 		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block, Reason: clip(firstLine(recorded(err)), 200)})
 		return "", err
 	}
 	return line, nil
 }
 
-// ringable says the driver's session can take a typed line: its turn is
-// over, on no prompt, with an empty box. A turn an API error or an interrupt
-// ended is the ordinary way a wake turn dies without starting its listener,
-// a Rex restart's interrupt among them; a rejected login or a usage limit
-// moves only once someone acts on it.
-func ringable(o *Observation) bool {
+// needsRing identifies the driver whose wakes still wait for a listener.
+func (d *Driver) needsRing(b *batch.Batch, evs []batch.Event) (batch.Registration, bool) {
+	left := batch.Untaken(evs)
+	reg, ok := batch.Driving(evs)
+	return reg, ok && len(left) > 0 && d.now().Sub(left[0].At) >= doorbellAfter && !d.Watches.Alive(listenName(b, reg))
+}
+
+// submitRing checks both a new ring and one left unsent. The owner may
+// have edited the line, taken a turn or handed the batch to another driver.
+func (a *action) submitRing(line string) error {
+	const next = "check the driver's window before sending anything"
+	evs, err := a.b.Events()
+	if err != nil {
+		return &Failed{What: fmt.Sprintf("could not check the waiting wakes (%v), so Enter was not pressed", err), Next: next}
+	}
+	if reg, ok := a.d.needsRing(a.b, evs); !ok || reg.SID != a.o.Session.ID {
+		return &Failed{What: "the driver or its waiting wakes changed, so the doorbell line was left unsent", Next: next}
+	}
+	o, err := a.d.observeBlock(nil, nil, a.label, a.block)
+	if err != nil || o.Session.ID != a.o.Session.ID || o.Input != turn.InputTyped || !ringable(o, line) {
+		return &Failed{What: "could not confirm the driver was idle with just the doorbell line in its box, so Enter was not pressed", Next: next}
+	}
+	if err := a.press("enter"); err != nil {
+		return &Failed{What: fmt.Sprintf("Rex could not press Enter on the doorbell line (%v)", err), Next: next}
+	}
+	return nil
+}
+
+// A driver stopped by an interrupt or API error may need a ring. A
+// rejected login or a usage limit moves only once someone acts on it.
+func ringable(o *Observation, line string) bool {
 	state := o.State()
 	switch {
 	case state == Working || state.blocked():
@@ -560,7 +567,19 @@ func ringable(o *Observation) bool {
 	case o.Frontier.Error != nil && o.Frontier.Error.Limit:
 		return false
 	}
-	return o.Input == turn.InputEmpty || o.Input == turn.InputSuggestion // typing lands in whatever the screen shows
+	if o.Input == turn.InputTyped {
+		// A narrow window wraps the line at a space or inside a word.
+		// Only a complete ring for this batch is ours to submit.
+		for row := range strings.SplitSeq(o.Typed, "\n") {
+			var ok bool
+			if line, ok = strings.CutPrefix(line, row); !ok || row == "" {
+				return false
+			}
+			line = strings.TrimPrefix(line, " ")
+		}
+		return line == ""
+	}
+	return o.Input == turn.InputEmpty || o.Input == turn.InputSuggestion
 }
 
 // listenerLine says a session batch's driver has no listener running, and
