@@ -12,6 +12,7 @@
 
 - **Acting on one session** (where a turn stands, views, the lock, who has a session, delivery and its failures, what a driver reads and the command line, the fake world): `docs/sessions.md`
 - **The batch record** (drivers and their batches, intents and settling, holds, the owner's records and each session's goal, what closed sessions leave, metrics, the owner's page, wakes and their pacing, a Rex restart, the machine sampler): `docs/batches.md`
+- **Maintenance baselines and decisions** (measured agent use, reproductions and rejected ideas): `EVIDENCE.md`
 - **Trying a change with a real bot** (drive and the skill end to end, a dogfood batch on Mini 2): `~/dotfiles/claude/.claude/skills/drive-session/DOGFOOD.md`
 
 ## Rules that keep it correct
