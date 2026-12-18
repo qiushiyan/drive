@@ -291,3 +291,30 @@ func TestDueSaysWhatToRunAboutAParkWhoseTimeHasCome(t *testing.T) {
 		t.Fatalf("its line gives the read to decide from: %+v %v", later, err)
 	}
 }
+
+// Replacing a timed park must not borrow the deadline it would erase.
+func TestAReplacementParkNeedsItsOwnEnd(t *testing.T) {
+	r := newRig(t, "webhook")
+	adopted(t, r, "S6")
+	view := r.view("S6")
+	until := r.w.Clock.Now().Add(time.Hour)
+	if err := r.d.Park(view, "check the build", until); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.d.Park(view, "wait for review", time.Time{}); !isRefused(err) {
+		t.Fatalf("park with no deadline, ask or hold: %v", err)
+	}
+	if parks := r.events(batch.KindPark); len(parks) != 1 || !parks[0].Due.Equal(until) {
+		t.Fatal("refusing the replacement must leave the first deadline in place")
+	}
+	if _, err := r.d.Ask("S6", "Ship?", "yes", "wait for review", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.d.Park(view, "wait for review", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	r.w.Clock.Sleep(2 * time.Hour)
+	if row, needs := statusOf(t, r, "S6"); len(needs) != 0 || !strings.Contains(row.Watch, "A1") {
+		t.Fatalf("the ask replaced the deadline: %q %v", row.Watch, needs)
+	}
+}

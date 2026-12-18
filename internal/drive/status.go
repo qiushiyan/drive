@@ -497,7 +497,7 @@ func (d *Driver) memberRows(b *batch.Batch, evs []batch.Event, members []*batch.
 			}
 			var end parkEnd
 			if m.Stand.Custody == batch.Parked {
-				end = endOf(evs, m, time.Time{})
+				end = endOf(evs, m.Label, m.Stand.Until)
 			}
 			r.Wake = d.wakeOf(b, m, r, hearing, zone, free[m.Label], end)
 			rows[i] = r

@@ -42,21 +42,18 @@ func (e parkEnd) words(zone *time.Location) string {
 	return strings.Join(out, ", ")
 }
 
-// endOf reads what ends m's park from the record; until stands in for the
-// park's own time when a park is being decided.
-func endOf(evs []batch.Event, m *batch.Member, until time.Time) parkEnd {
+// endOf combines a park's own deadline with the asks and hold on its label.
+// A new park replaces the previous one, including its deadline.
+func endOf(evs []batch.Event, label string, until time.Time) parkEnd {
 	e := parkEnd{Until: until}
-	if e.Until.IsZero() {
-		e.Until = m.Stand.Until
-	}
 	_, asks, _ := batch.Records(evs)
 	for _, a := range asks {
-		if a.Answer == nil && a.Session == m.Label {
+		if a.Answer == nil && a.Session == label {
 			e.Asks = append(e.Asks, a.ID)
 		}
 	}
 	for _, w := range batch.Waiting(evs) {
-		if w.Session == m.Label {
+		if w.Session == label {
 			e.Hold = w.Hold
 		}
 	}
@@ -186,7 +183,7 @@ func (d *Driver) LeftParked(ask string) string {
 			continue
 		}
 		m := batch.Find(batch.Members(evs), a.Session)
-		if m == nil || m.Closed || m.Stand.Custody != batch.Parked || !endOf(evs, m, time.Time{}).none() {
+		if m == nil || m.Closed || m.Stand.Custody != batch.Parked || !endOf(evs, m.Label, m.Stand.Until).none() {
 			return ""
 		}
 		// A parked session has not moved since, as a rule, so the park's own

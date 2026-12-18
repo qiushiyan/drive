@@ -164,7 +164,7 @@ func (d *Driver) Park(view, reason string, until time.Time) (err error) {
 	if err != nil {
 		return err
 	}
-	if endOf(evs, o.Member, until).none() {
+	if endOf(evs, o.Label, until).none() {
 		return d.unended(o.Label, view, reason)
 	}
 	if d.Watches != nil {
