@@ -560,7 +560,7 @@ func (a *action) send(p *plan, opt SendOptions, view string) (*Sent, error) {
 		record(e)
 	}
 
-	outcome, err := a.deliver(p.typed, true, d.sendCommand(view, p.step, opt))
+	outcome, err := a.deliver(p.typed, d.sendCommand(view, p.step, opt))
 	if berr := a.bind(o); berr != nil && err == nil {
 		err = &Failed{What: fmt.Sprintf("the step reached %s, and the conversation it runs (%s) could not be put on record: %v", o.Label, o.Session.ID, berr),
 			Next: "read it for its view, " + d.run("read", o.Label) + "; the next send, respond or close on that view puts its conversation on record"}

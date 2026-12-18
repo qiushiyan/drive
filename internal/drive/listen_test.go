@@ -248,6 +248,15 @@ func TestTheWatchdogRingsADriverWhoseWakesWaitWithNoListener(t *testing.T) {
 			t.Fatalf("a driver mid-turn starts its listener when the turn ends: %q", got)
 		}
 	})
+	t.Run("lost opening keystrokes still deliver a complete reminder", func(t *testing.T) {
+		r, drv := waiting(t)
+		r.w.Clock.Sleep(3 * time.Minute)
+		drv.Edit(func(c *testkit.Claude) { c.DropHead = 3 })
+		got, err := r.d.Doorbell(r.b)
+		if err != nil || !strings.HasPrefix(got, "[drive] Wakes wait") {
+			t.Fatalf("the reminder must arrive whole despite head loss: %q %v", got, err)
+		}
+	})
 	// A garbled ring is reported, never taken back: the interrupt and the
 	// emptying after it would reach a box the owner may be writing in by then
 	// (review r1, F3).
@@ -261,8 +270,8 @@ func TestTheWatchdogRingsADriverWhoseWakesWaitWithNoListener(t *testing.T) {
 		// The line loses its start after the last look, as Enter lands.
 		r.d.Term = &keyedTerm{World: r.w, key: func() {
 			drv.Edit(func(c *testkit.Claude) {
-				if strings.HasPrefix(c.Input, "[drive]") {
-					c.Input = "\n" + c.Input[3:]
+				if strings.HasPrefix(strings.TrimSpace(c.Input), "[drive]") {
+					c.Input = "\n" + strings.TrimSpace(c.Input)[3:]
 				}
 			})
 		}}
@@ -291,7 +300,7 @@ func TestTheWatchdogRingsADriverWhoseWakesWaitWithNoListener(t *testing.T) {
 	t.Run("a lost ring keeps the box off the record", func(t *testing.T) {
 		r, drv := waiting(t)
 		r.w.Clock.Sleep(3 * time.Minute)
-		whenCaptured(r, drv, func(c *testkit.Claude) bool { return strings.HasPrefix(c.Input, "[drive]") }, func() {
+		whenCaptured(r, drv, func(c *testkit.Claude) bool { return strings.HasPrefix(strings.TrimSpace(c.Input), "[drive]") }, func() {
 			drv.Edit(func(c *testkit.Claude) { c.Input = "a note of the owner's" })
 		})
 		if _, err := r.d.DueAll(); err != nil {
@@ -726,7 +735,7 @@ func TestAHandoffWhileReadingLeavesTheWakeForTheNewListener(t *testing.T) {
 		}
 	}
 	old, err := r.d.Listen()
-	if err != nil || old.Ended == "" || len(r.events(batch.KindTaken)) != 0 {
+	if err != nil || !strings.Contains(old.Text(), "do not restart") || len(r.events(batch.KindTaken)) != 0 {
 		t.Fatalf("the old driver took a wake after the handoff: %+v %v", old, err)
 	}
 	took, err := next.Listen()

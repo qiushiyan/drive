@@ -15,9 +15,8 @@ import (
 
 const pad = "        "
 
-// deliver types a line, submits it and confirms from the transcript that it
-// arrived whole; replace says it is a step, which replaces whatever the box
-// holds (prepare), and again is the command that sent it. Typing sometimes
+// deliver replaces the box with a step and confirms its arrival in the
+// transcript. Again is the command that sent it. Typing sometimes
 // drops a line's first characters, which come back as a line break; a
 // step's garbled turn is then taken back and the line typed again behind
 // eight spaces, which absorb the loss and change nothing a session reads. A
@@ -25,18 +24,14 @@ const pad = "        "
 // again as it is. Taking a turn back and emptying the box after it is a
 // step's alone: a line that is no step reports the garbled turn and leaves
 // the box to whoever writes in it.
-func (a *action) deliver(line string, replace bool, again string) (string, error) {
+func (a *action) deliver(line, again string) (string, error) {
 	d, o := a.d, a.o
-	if err := a.prepare(replace, again); err != nil {
+	if err := a.prepare(again); err != nil {
 		return "", err
 	}
-	outcome, got, err := a.typeAndConfirm(line, replace)
+	outcome, got, err := a.typeStep(line)
 	if err != nil || got == nil {
 		return outcome, err
-	}
-	if !replace {
-		return batch.SendGarbled, &Failed{What: fmt.Sprintf("%s received the line without its start (%q)", o.Label, clip(got.Text, 120)),
-			Next: fmt.Sprintf("read what it made of it: %s", d.run("read", o.Label))}
 	}
 	// Take the garbled turn back only while it is the one running: Ctrl+C
 	// stops whatever turn is, and once that turn ended its work is done.
@@ -70,14 +65,14 @@ func (a *action) deliver(line string, replace bool, again string) (string, error
 			Next: fmt.Sprintf("read what it made of it (%s); interrupt it if it works on the wrong thing: %s", d.run("read", o.Label), d.run("respond", viewNow(o), "interrupt"))}
 	}
 	// The interrupt can leave the garbled line in the box.
-	if err := a.prepare(true, again); err != nil {
+	if err := a.prepare(again); err != nil {
 		return batch.SendGarbled, err
 	}
 	retype := line
 	if o.Session.Spec().PadOnRetry && skill.Command(line) == "" {
 		retype = pad + line
 	}
-	outcome, got, err = a.typeAndConfirm(retype, true)
+	outcome, got, err = a.typeStep(retype)
 	if err != nil {
 		return outcome, err
 	}
@@ -88,12 +83,21 @@ func (a *action) deliver(line string, replace bool, again string) (string, error
 	return batch.SendRecovered, nil
 }
 
-// submit checks the box again just before Enter. A dialog that came up
-// during typing could take Enter as its answer.
-func (a *action) submit(line string, replace bool) error {
-	if !replace {
-		return a.submitRing(line)
+func (a *action) typeStep(line string) (string, *turn.Prompt, error) {
+	outcome, p, err := a.typeAndConfirm(line, a.submitStep)
+	if outcome == batch.SendOther {
+		d, o := a.d, a.o
+		want := strings.TrimSpace(line)
+		return batch.SendOther, nil, &Failed{What: fmt.Sprintf("%s received %q where %q was typed", o.Label, clip(strings.TrimSpace(p.Text), 120), clip(want, 120)),
+			Next: fmt.Sprintf("read what it made of it before interrupting anything: %s; only if it works on the wrong thing, interrupt it: %s",
+				d.run("read", o.Label), d.run("respond", viewNow(o), "interrupt"))}
 	}
+	return outcome, p, err
+}
+
+// submitStep checks the box again just before Enter. A dialog that came up
+// during typing could take Enter as its answer.
+func (a *action) submitStep() error {
 	d, o := a.d, a.o
 	block := o.Session.Block
 	screen, err := d.Term.Capture(block, true)
@@ -114,9 +118,10 @@ func (a *action) submit(line string, replace bool) error {
 
 // typeAndConfirm types a line and waits for a prompt the session did not
 // have before: the line, the outcome; the line with its head lost, the
-// prompt that arrived. A prompt it already had, however recent and alike, is
+// prompt that arrived. SendOther returns the unexpected prompt to the caller
+// to decide what can be reported. A prompt it already had, however recent and alike, is
 // never taken for this one.
-func (a *action) typeAndConfirm(line string, replace bool) (string, *turn.Prompt, error) {
+func (a *action) typeAndConfirm(line string, submit func() error) (string, *turn.Prompt, error) {
 	d, o := a.d, a.o
 	block := o.Session.Block
 	before := ""
@@ -130,7 +135,7 @@ func (a *action) typeAndConfirm(line string, replace bool) (string, *turn.Prompt
 		return "", nil, a.stop(fmt.Sprintf("Rex did not type the line into %s: %v", o.Label, err))
 	}
 	d.sleep(time.Second)
-	if err := a.submit(line, replace); err != nil {
+	if err := submit(); err != nil {
 		return "", nil, err
 	}
 	want := strings.TrimSpace(line)
@@ -197,13 +202,7 @@ func (a *action) typeAndConfirm(line string, replace bool) (string, *turn.Prompt
 		}
 		// Something reached the session, the line among it or not: a send
 		// that reached it, so a hold it took stands while that turn runs.
-		if !replace {
-			return batch.SendOther, nil, &Failed{What: "the driver received something other than the doorbell line",
-				Next: "check the driver's window before sending anything"}
-		}
-		return batch.SendOther, nil, &Failed{What: fmt.Sprintf("%s received %q where %q was typed", o.Label, clip(strings.TrimSpace(p.Text), 120), clip(want, 120)),
-			Next: fmt.Sprintf("read what it made of it before interrupting anything: %s; only if it works on the wrong thing, interrupt it: %s",
-				d.run("read", o.Label), d.run("respond", viewNow(o), "interrupt"))}
+		return batch.SendOther, p, nil
 	}
 	private := ""
 	what := fmt.Sprintf("nothing new reached %s's transcript within %s; the send is recorded as unknown", o.Label, limit)

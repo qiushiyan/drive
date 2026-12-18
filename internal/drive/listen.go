@@ -105,7 +105,7 @@ func (d *Driver) Listen() (*Taken, error) {
 		}
 		if !stillDriving(evs) {
 			return &Taken{Batch: b.Meta.Name, At: d.now(), Zone: b.Zone(),
-				Ended: fmt.Sprintf("another session took over batch %s, so this listener stopped", b.Meta.Name)}, nil
+				Ended: fmt.Sprintf("another session took over batch %s. This listener stopped. You no longer drive this batch, so do not restart the listener here", b.Meta.Name)}, nil
 		}
 		if left := batch.Untaken(evs); len(left) > 0 {
 			// Every session is read before the take goes on record, so a
@@ -520,13 +520,38 @@ func (d *Driver) Doorbell(b *batch.Batch) (string, error) {
 		err = a.submitRing(line)
 		line = "pressed Enter on the line a ring left unsent"
 	} else {
-		_, err = a.deliver(line, false, "")
+		err = a.typeRing(line)
 	}
 	if err != nil {
 		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindTold, Outcome: batch.NoticeDoorbell, Block: block, Reason: clip(firstLine(recorded(err)), 200)})
 		return "", err
 	}
 	return line, nil
+}
+
+// typeRing never clears a draft or interrupts a turn to recover a lost
+// prefix. Pad the first attempt so dropped keystrokes cost only spaces.
+func (a *action) typeRing(line string) error {
+	screen, kind, _, err := a.box()
+	if err != nil {
+		return err
+	}
+	if kind == turn.InputTyped {
+		return a.stop("the driver has a draft, so the doorbell was not typed")
+	}
+	if err := a.insert(screen, true); err != nil {
+		return a.stop(err.Error())
+	}
+	outcome, got, err := a.typeAndConfirm(pad+line, func() error { return a.submitRing(line) })
+	if err != nil || got == nil {
+		return err
+	}
+	if outcome == batch.SendOther {
+		return &Failed{What: "the driver received something other than the doorbell line",
+			Next: "check the driver's window before sending anything"}
+	}
+	return &Failed{What: "the driver received the doorbell line without its start",
+		Next: "check the driver's window before sending anything"}
 }
 
 // needsRing identifies the driver whose wakes still wait for a listener.
@@ -570,7 +595,8 @@ func ringable(o *Observation, line string) bool {
 	if o.Input == turn.InputTyped {
 		// A narrow window wraps the line at a space or inside a word.
 		// Only a complete ring for this batch is ours to submit.
-		for row := range strings.SplitSeq(o.Typed, "\n") {
+		// A lost head can leave a line break before the remaining padding.
+		for row := range strings.SplitSeq(strings.TrimLeft(o.Typed, " \n"), "\n") {
 			var ok bool
 			if line, ok = strings.CutPrefix(line, row); !ok || row == "" {
 				return false

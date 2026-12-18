@@ -303,12 +303,21 @@ func (a *action) insert(screen string, takeBack bool) error {
 // hundred presses.
 const maxPresses = 100
 
-// prepare readies the session's box for a line: in INSERT mode, and, for a
-// step, which replaces whatever its box holds, emptied. Anything else typed
-// (the doorbell) goes only into a box someone may be writing in, so it is
-// typed after what stands there and empties nothing. It puts on the action
-// what the box showed first, and again, the command that asked, for a stop
-// before any key.
+// box reads the input immediately before switching modes or typing.
+func (a *action) box() (screen string, kind turn.InputKind, text string, err error) {
+	screen, err = a.d.Term.Capture(a.o.Session.Block, true)
+	if err != nil {
+		return "", "", "", a.stop(fmt.Sprintf("%s's screen could not be read: %v", a.o.Label, err))
+	}
+	kind, text = turn.InputBoxFor(screen, a.o.Session.Spec().PromptGlyph)
+	if !kind.Box() {
+		return "", "", "", a.gone()
+	}
+	return screen, kind, text, nil
+}
+
+// prepare enters INSERT mode and clears the box for a step. Keep the
+// initial draft and the command that asked for it if the send stops.
 //
 // ctrl+u deletes what stands before the cursor, so the box is emptied from
 // a line's end, a line at a time: on an empty line it takes the line break
@@ -321,39 +330,26 @@ const maxPresses = 100
 // A box still changing after maxPresses stops the step before anything is
 // typed into it. A prompt or a dialog that comes up in the box's place
 // stops it too: a line typed and entered into it would answer it.
-func (a *action) prepare(replace bool, again string) error {
+func (a *action) prepare(again string) error {
 	a.again = again
-	glyph := a.o.Session.Spec().PromptGlyph
-	screen, err := a.d.Term.Capture(a.o.Session.Block, true)
+	screen, kind, text, err := a.box()
 	if err != nil {
-		return a.stop(fmt.Sprintf("%s's screen could not be read: %v", a.o.Label, err))
+		return err
 	}
-	kind, text := turn.InputBoxFor(screen, glyph)
-	switch {
-	case !kind.Box():
-		return a.gone()
-	case !replace && kind == turn.InputTyped:
-		return a.stop("the driver has a draft, so the doorbell was not typed")
-	case kind == turn.InputTyped && a.showed == "":
+	if kind == turn.InputTyped && a.showed == "" {
 		a.showed = text
 	}
-	if err := a.insert(screen, !replace); err != nil {
+	if err := a.insert(screen, false); err != nil {
 		return a.stop(err.Error())
-	}
-	if !replace {
-		return nil
 	}
 	last, still := "", 0
 	for presses := 0; ; presses++ {
-		screen, err := a.d.Term.Capture(a.o.Session.Block, true)
+		screen, kind, text, err := a.box()
 		if err != nil {
-			return a.stop(fmt.Sprintf("%s's screen could not be read: %v", a.o.Label, err))
+			return err
 		}
-		kind, text := turn.InputBoxFor(screen, glyph)
-		rows := turn.BoxRows(screen, glyph)
+		rows := turn.BoxRows(screen, a.o.Session.Spec().PromptGlyph)
 		switch {
-		case !kind.Box():
-			return a.gone()
 		case kind != turn.InputTyped:
 			return nil
 		case presses > 0 && rows == last:
