@@ -660,7 +660,7 @@ func TestADriverReopenedElsewhereStillDrives(t *testing.T) {
 		}
 		n.Done("handled")
 		rang, err := r.d.Doorbell(r.b)
-		if typed, _ := n.Seen(); err != nil || rang == "" || len(typed) != 1 || typed[0] != rang {
+		if typed, _ := n.Seen(); err != nil || rang == "" || len(typed) != 1 || strings.TrimLeft(typed[0], " ") != rang {
 			t.Fatalf("it is rung where it runs: %q %v %q", rang, err, typed)
 		}
 		if told := r.events(batch.KindTold); len(told) != 1 || told[0].Block != n.Block {

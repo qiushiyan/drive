@@ -116,3 +116,24 @@ func TestAgyAsSessionDriverAndListenExplicitNote(t *testing.T) {
 		t.Fatalf("listen output should explicitly note no claude-steps on agy:\n%s", out)
 	}
 }
+
+func TestAnAgyDriverReceivesTheReminderWithoutClaudePadding(t *testing.T) {
+	r := newRig(t, "none")
+	drv := r.w.AddAgy("driver")
+	drv.Prompt("start batch")
+	drv.Done("ready")
+	r.d.Caller = drive.Caller{SID: drv.SID, Block: drv.Block, Config: drv.Config, Harness: harness.Agy}
+	started, err := r.d.StartBatch(drive.BatchOptions{Name: "agy-batch", Wake: "session"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.d.Ring("", "check the build"); err != nil {
+		t.Fatal(err)
+	}
+	r.w.Clock.Sleep(3 * time.Minute)
+	line, err := r.d.Doorbell(started.Batch)
+	typed, _ := drv.Seen()
+	if err != nil || line == "" || !slices.Contains(typed, line) {
+		t.Fatalf("wanted the exact reminder %q, typed %q: %v", line, typed, err)
+	}
+}

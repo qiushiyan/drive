@@ -530,7 +530,7 @@ func (d *Driver) Doorbell(b *batch.Batch) (string, error) {
 }
 
 // typeRing never clears a draft or interrupts a turn to recover a lost
-// prefix. Pad the first attempt so dropped keystrokes cost only spaces.
+// prefix. Where a retry would be padded, protect the first attempt instead.
 func (a *action) typeRing(line string) error {
 	screen, kind, _, err := a.box()
 	if err != nil {
@@ -542,7 +542,11 @@ func (a *action) typeRing(line string) error {
 	if err := a.insert(screen, true); err != nil {
 		return a.stop(err.Error())
 	}
-	outcome, got, err := a.typeAndConfirm(pad+line, func() error { return a.submitRing(line) })
+	typed := line
+	if a.o.Session.Spec().PadOnRetry {
+		typed = pad + line
+	}
+	outcome, got, err := a.typeAndConfirm(typed, func() error { return a.submitRing(line) })
 	if err != nil || got == nil {
 		return err
 	}

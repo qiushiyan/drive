@@ -199,8 +199,8 @@ func (s Store) Live() ([]*Batch, error) {
 	return out, nil
 }
 
-// QuietSince reports whether a live batch has gone without a selection,
-// driver trace or action since cutoff. A failed read cannot establish that.
+// QuietSince is for a batch returned by Live, which includes the latest
+// selection time. A failed read cannot establish inactivity.
 func (b *Batch) QuietSince(cutoff time.Time) bool {
 	if b.selected.After(cutoff) {
 		return false

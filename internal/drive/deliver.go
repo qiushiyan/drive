@@ -21,9 +21,7 @@ const pad = "        "
 // step's garbled turn is then taken back and the line typed again behind
 // eight spaces, which absorb the loss and change nothing a session reads. A
 // slash command is never padded: behind spaces it is words, so it is typed
-// again as it is. Taking a turn back and emptying the box after it is a
-// step's alone: a line that is no step reports the garbled turn and leaves
-// the box to whoever writes in it.
+// again as it is.
 func (a *action) deliver(line, again string) (string, error) {
 	d, o := a.d, a.o
 	if err := a.prepare(again); err != nil {
