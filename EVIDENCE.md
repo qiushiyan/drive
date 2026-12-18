@@ -16,6 +16,16 @@ A handoff during a read let the old driver take the reply. A replacement driver 
 
 **The watchdog checks the whole reminder before Enter.** Four doorbell records motivated testing this recovery path. In the fake terminal, a draft starting with `[drive]`, an edited reminder and a draft substituted while the watchdog typed all received Enter. The substituted words also reached the failure log. In `2505be5` the watchdog leaves those drafts alone, checks whether a listener has started and still submits an intact wrapped reminder after a lost Enter. No live draft incident was established. Rex capture and key delivery are separate operations. A change after the final capture can still race Enter. A garbled turn is reported without interrupting the driver or clearing the box.
 
+### Follow-up after review
+
+**Five quiet days hide a live batch from All.** A batch created on December 11 last logged activity on December 12 at 15:27 UTC and was still shown on December 18. With the reviewed build installed on December 18, the local and tailnet responses each had All and two recent tabs. The older batch was absent. The footer counted the hidden batch. Opening the page left it live. A webhook driver's reads count as activity, including reads from an ordinary shell that Drive cannot distinguish from the bot.
+
+**Browser check.** With a recent and a quiet live batch on the same host, open `/#all`, then the recent batch's fragment, then the quiet batch's fragment. In Chromium the active tab followed all three. The quiet link reloaded with its batch name in the query. Selecting All dropped the query and the quiet batch. Back and Forward restored the corresponding tabs. On the final install we repeated the navigation through All and checked that a bare `/?batch=NAME` stayed on its tab. Removing both redirects in a scratch tree left the Go page tests green. They exercise HTTP selection, not fragment navigation. Repeat the browser check after changes to the router.
+
+**Rex and the watchdog.** The installed `drive batch current --block ID` printed the expected batch and a newline for a live driver. A worker and a missing block each produced zero bytes. All three exited 0 with empty stderr. Removing each no-match branch separately broke the expanded CLI test for a missing block and an ambiguous Codex pane respectively. In the fake terminal, losing three initial keystrokes stalled a reminder before Enter. Claude Code now receives the complete reminder through that loss. Antigravity receives the original line without padding. A loss beyond the padding that changes the reminder still leaves it unsent.
+
+**Listener lock.** In a scratch copy of `eda892c`, replacing the claim's locked read with an ordinary events read failed `go test -race -count=30 -run '^TestSimultaneousListenersClaimOnePidfile$' ./internal/drive` in 30 of 30 runs. With the lock, all 30 passed. The reviewed code passed uncached `make check` with 446 top-level tests. The earlier maintenance figures below precede the page and shortcut work.
+
 ### Decision on clipped reads
 
 **Keep the current text format for now.** The alternative in `prototype/counted-read` (`9fbbf9d`) puts the same line count and long-output ranges as `listen` above every text read. It changes 23 text fixtures, leaves JSON alone and passed uncached `make check` in 49.2 s. No driver instructions changed.
