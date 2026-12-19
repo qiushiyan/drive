@@ -2,6 +2,14 @@
 
 ## 2026-12-19
 
+### A worker resumes before its driver listens
+
+Of 27 listener results that only reported a session working again, 26 had a task notification within three seconds of the post. In one case the job disappeared at 11:35:40. The listener saw work at 11:35:45 and the worker finished at 11:36:11. The watchdog restored the watch at 11:39:32. The next post came at 11:40:35.
+
+At `f338526`, replaying the gap in the fake terminal posted the waiting reply 31 seconds before the decision. With `ebcfc02` the watch posts once after the decision stays quiet. When work resumes even later, the listener restores the watch and keeps waiting unless something else needs the driver. The replay also covers a job that never resumes, a failed restoration and a concurrent timer. A separate case at `ba87333` keeps a carried decision when its carrier resumes.
+
+In 75 verified decision briefs, 38 had sends between recording the question and presenting the brief. Eight of the nine slow briefs included sends. One compaction confirmation took 88 seconds. This supports putting decisions before unrelated work. The listener replay measures wake behavior only. To judge the reporting change, compare record-to-message delays and messages per group of decisions in driver transcripts. A log entry alone cannot establish when the owner saw the question.
+
 ### Reading a rewound Codex thread
 
 **Decision: cut a rewound thread where each file's first row places it.** Every Codex rollout row carries an `ordinal`, its place in the thread's history. Across all 592 rollouts on Mini 2 (Codex 0.166.0 to 0.179.0), ordinals ran without a gap within every file. Each of the six continuations from 0.177.3 to 0.178.0 started at the ordinal that its session header's count of kept rows named. The one 0.179.0 continuation, a rewind to the first prompt after a content-filter refusal, carried no such count and started at ordinal 0. The earlier reader cut by that count, and refused the thread, which left the session unreachable for reads and sends. At `cdafc0c` the seven real rewound threads read the same prompts, replies and states as at `3854a73`. No 0.179.0 rewind to a later prompt, and no thread with two continuations, has been seen yet.
