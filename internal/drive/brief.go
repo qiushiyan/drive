@@ -47,11 +47,13 @@ func (d *Driver) Brief(ids []string) (string, error) {
 	}
 	now, zone := d.now(), b.Zone()
 	members := batch.Members(evs)
-	var full, reminders strings.Builder
+	var full, reminders, replied strings.Builder
 	fmt.Fprintf(&full, "Needs you · %s\n", b.Meta.Name)
 	for _, a := range open {
 		head := askHead(a, batch.Find(members, a.Session), now, zone)
-		if len(ids) == 0 || slices.Contains(ids, a.ID) {
+		if a.Said != nil && !slices.Contains(ids, a.ID) {
+			replied.WriteString(reminder(a, head)) // the owner's part is done
+		} else if len(ids) == 0 || slices.Contains(ids, a.ID) {
 			fmt.Fprintf(&full, "\n%s\n%s\n", head, a.Question)
 			if a.Recommendation != "" {
 				fmt.Fprintf(&full, "Recommended — %s\n", a.Recommendation)
@@ -65,10 +67,18 @@ func (d *Driver) Brief(ids []string) (string, error) {
 		full.WriteString("\n" + stillOpenHead + "\n")
 		full.WriteString(reminders.String())
 	}
+	if replied.Len() > 0 {
+		full.WriteString("\n" + repliedHead + "\n")
+		full.WriteString(replied.String())
+	}
 	return full.String(), nil
 }
 
 const stillOpenHead = "Still open · what happens while you decide"
+
+// repliedHead is over the open asks the owner replied to on the page, which
+// wait on their driver to settle and no longer on the owner.
+const repliedHead = "You replied on the page · the driver settles these"
 
 // Remaining is what an answer leaves the owner, a line per open ask: a
 // driver relays it in one line rather than printing a brief again.
@@ -88,10 +98,21 @@ func (d *Driver) Remaining() string {
 	}
 	now, zone := d.now(), b.Zone()
 	members := batch.Members(evs)
-	var out strings.Builder
-	out.WriteString(stillOpenHead + "\n")
+	var waits, replied strings.Builder
 	for _, a := range open {
-		out.WriteString(reminder(a, askHead(a, batch.Find(members, a.Session), now, zone)))
+		line := reminder(a, askHead(a, batch.Find(members, a.Session), now, zone))
+		if a.Said != nil {
+			replied.WriteString(line)
+		} else {
+			waits.WriteString(line)
+		}
+	}
+	var out strings.Builder
+	if waits.Len() > 0 {
+		out.WriteString(stillOpenHead + "\n" + waits.String())
+	}
+	if replied.Len() > 0 {
+		out.WriteString(repliedHead + "\n" + replied.String())
 	}
 	return out.String()
 }

@@ -297,8 +297,14 @@ func TestAnOpenAskWithAReplyReadsAsTheDriversToSettle(t *testing.T) {
 		t.Fatalf("its session's wake says whose the ask is now: %v\n%s", err, took.Text())
 	}
 	brief, err := r.d.Brief(nil)
-	if err != nil || !strings.Contains(brief, "A1 · T1 · ") || !strings.Contains(brief, "you replied on the page") {
-		t.Fatalf("the brief says the owner replied: %v\n%s", err, brief)
+	open, settles, ok := strings.Cut(brief, "You replied on the page · the driver settles these\n")
+	if err != nil || !ok || !strings.Contains(settles, "A1 · T1 · ") || strings.Contains(open, "Merge before the audit?") || !strings.Contains(open, "Still waiting on you?") {
+		t.Fatalf("the brief sets what the owner replied to apart from what waits on them: %v\n%s", err, brief)
+	}
+	left := r.d.Remaining()
+	waits, settles, ok := strings.Cut(left, "You replied on the page · the driver settles these\n")
+	if !ok || !strings.Contains(waits, "Still open · what happens while you decide\nA4 ") || strings.Contains(waits, "A1 ") || !strings.Contains(settles, "A1 ") {
+		t.Fatalf("what an answer leaves says whose each open ask is:\n%s", left)
 	}
 	m, err := r.d.Metrics()
 	if err != nil {
