@@ -117,8 +117,22 @@ func (d *Driver) repliesText(b *batch.Batch, evs, rs []batch.Event) string {
 		if i > 0 {
 			out.WriteString("  ")
 		}
-		fmt.Fprintf(&out, "the owner replied on the page at %s (%s%s), %s. Read every answer before acting on any:\n",
-			r.At.In(zone).Format("15:04"), r.ID, by(r.Source), plural(len(r.Answers), "answer"))
+		// An answer to an ask the owner replied to before changes a decision
+		// its driver may have read, or planned from: it says so, by the ask.
+		earlier := map[string]batch.Event{}
+		var changes []string
+		for _, s := range r.Answers {
+			if prior, ok := replyBefore(evs, r, s.Ask); ok {
+				earlier[s.Ask] = prior
+				changes = append(changes, s.Ask)
+			}
+		}
+		changing := ""
+		if len(changes) > 0 {
+			changing = ", changing their earlier reply to " + strings.Join(changes, ", ")
+		}
+		fmt.Fprintf(&out, "the owner replied on the page at %s (%s%s), %s%s. Read every answer before acting on any:\n",
+			r.At.In(zone).Format("15:04"), r.ID, by(r.Source), plural(len(r.Answers), "answer"), changing)
 		for _, s := range r.Answers {
 			a := byID[s.Ask]
 			if a == nil {
@@ -129,6 +143,13 @@ func (d *Driver) repliesText(b *batch.Batch, evs, rs []batch.Event) string {
 				fmt.Fprintf(&out, "    recommended: %s\n", oneLine(a.Recommendation))
 			}
 			fmt.Fprintf(&out, "    the owner: %s\n", indentRest(saidWords(s), "      "))
+			if prior, ok := earlier[s.Ask]; ok {
+				for _, was := range prior.Answers {
+					if was.Ask == s.Ask {
+						fmt.Fprintf(&out, "    this changes their reply of %s (%s), which said: %s\n", prior.At.In(zone).Format("15:04"), prior.ID, indentRest(saidWords(was), "      "))
+					}
+				}
+			}
 			switch {
 			case a.Answer != nil:
 				fmt.Fprintf(&out, "    no longer open: settled at %s (%s)\n", a.Answer.At.In(zone).Format("15:04"), a.Answer.Took)
@@ -155,6 +176,24 @@ func (d *Driver) repliesText(b *batch.Batch, evs, rs []batch.Event) string {
 			d.run("record", "answer", example, "--source", "WORDS", "--took", "recommended", text("…")))
 	}
 	return strings.TrimSuffix(out.String(), "\n")
+}
+
+// replyBefore is the newest reply ahead of r in the log that answered ask.
+func replyBefore(evs []batch.Event, r batch.Event, ask string) (batch.Event, bool) {
+	var prior batch.Event
+	found := false
+	for _, e := range evs {
+		if e.Kind != batch.KindReply {
+			continue
+		}
+		if e.ID == r.ID {
+			break
+		}
+		if slices.ContainsFunc(e.Answers, func(s batch.Said) bool { return s.Ask == ask }) {
+			prior, found = e, true
+		}
+	}
+	return prior, found
 }
 
 func by(who string) string {

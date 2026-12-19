@@ -27,7 +27,8 @@ type pageView struct {
 	Read    string // when the page's batches were read
 	Several bool   // several batches, each a tab, with All beside them
 	Tabs    []tabView
-	Asks    []askView  // every open ask of every batch shown, each once
+	Asks    []askView  // every open ask of every batch shown that waits on the owner, each once
+	Replied []askView  // the open asks the owner replied to, which wait on their drivers
 	Key     string     // decisionKey of the questions shown, which a visible page compares
 	Waiting []waitView // the sessions waiting on their driver, every batch's
 	Batches []batchView
@@ -283,7 +284,11 @@ func (v *pageView) questions(ovs []*Overview, now time.Time, form *PageForm) ([]
 			if v.Several {
 				av.BatchTitle = names[i]
 			}
-			v.Asks = append(v.Asks, av)
+			if a.Said != nil {
+				v.Replied = append(v.Replied, av)
+			} else {
+				v.Asks = append(v.Asks, av)
+			}
 		}
 	}
 	return shown, names

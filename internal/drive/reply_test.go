@@ -136,6 +136,10 @@ func TestALaterReplyReplacesAnEarlierAnswerAndBothArriveTogether(t *testing.T) {
 		!strings.Contains(second, "the owner: Merge now after all.\n") || strings.Contains(second, "replaced by") {
 		t.Fatalf("both replies, the earlier answer marked replaced:\n%s", text)
 	}
+	if !strings.Contains(second, "1 answer, changing their earlier reply to A1. Read every answer") ||
+		!strings.Contains(second, "    this changes their reply of ") || !strings.Contains(second, "(R1), which said: took the recommendation\n") {
+		t.Fatalf("a changed reply says which ask it changes and what stood before:\n%s", text)
+	}
 	if strings.Count(text, "next for the reply:") != 1 {
 		t.Fatalf("one next for the whole of it:\n%s", text)
 	}
@@ -144,6 +148,14 @@ func TestALaterReplyReplacesAnEarlierAnswerAndBothArriveTogether(t *testing.T) {
 	}
 	if takes := r.events(batch.KindTaken); len(takes) != 1 || takes[0].Ref != "R2" {
 		t.Fatalf("one take, naming the newest reply: %+v", takes)
+	}
+	// A change to a reply the driver already read says so too.
+	if _, err := r.d.Reply(owner, []drive.PageAnswer{asked(t, r, "A2", "No, tomorrow.", false)}); err != nil {
+		t.Fatal(err)
+	}
+	took, err = r.d.Listen()
+	if err != nil || !strings.Contains(took.Text(), "changing their earlier reply to A2") || !strings.Contains(took.Text(), "(R1), which said: Yes.\n") {
+		t.Fatalf("a change to a reply already read: %v\n%s", err, took.Text())
 	}
 }
 
@@ -421,6 +433,9 @@ func TestOnlyTheOwnersOwnFormWritesThroughThePage(t *testing.T) {
 		t.Fatalf("the owner's whole form is taken as one reply: %d %+v", code, rows)
 	}
 	_, page = request(t, "GET", srv.URL, owner, nil, nil)
+	if !strings.Contains(page, "Nothing waits on you.</p>") || strings.Contains(page, `data-none hidden`) || !strings.Contains(page, `<details class="replied-asks" data-replied><summary>Replied, waiting on the driver <span class="n" data-replied-n>2</span>`) {
+		t.Fatal("asks the owner replied to sit folded below, and nothing reads as waiting on them")
+	}
 	for _, want := range []string{"Replied ", "waiting for the driver&#39;s listener", `<p class="ask-said">Yes.</p>`, "Change your reply"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("the page shows the reply and where it is, missing %q", want)

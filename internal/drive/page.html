@@ -106,6 +106,9 @@ footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
 .ask-grid dd { margin-top: 4px; font-size: 14.5px; overflow-wrap: anywhere; }
 .ask-grid .rec dd { font-weight: 600; color: var(--you); }
 .ask.replied { border-color: var(--line-2); }
+.replied-asks { margin-top: 14px; }
+.replied-asks > summary { font-size: 13.5px; font-weight: 600; color: var(--muted); cursor: pointer; padding: 6px 0; }
+.replied-asks[open] > summary { margin-bottom: 8px; }
 .ask-receipt { font-size: 13px; color: var(--work); }
 .ask-said { font-size: 14.5px; padding-left: 12px; border-left: 3px solid var(--line-2); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 72ch; }
 .ask-form { display: flex; flex-direction: column; gap: 8px; }
@@ -409,33 +412,20 @@ a.chip { text-decoration: none; }
 </div>
 {{define "decisions"}}<div class="asks">
 {{- range .Asks}}
-<article class="ask{{if .Receipt}} replied{{end}}" id="{{.Anchor}}" data-batch="{{.Batch}}">
-<p class="ask-head"><span class="ask-id">{{.ID}}</span>{{with .BatchTitle}}<span class="bt">{{.}}</span>{{end}}{{if .Card}}<a href="{{.Card}}">{{.Session}}</a>{{else if .Session}}<span>{{.Session}} · reload for session details</span>{{else}}<span>the whole batch</span>{{end}}<span>{{.Asked}}</span></p>
-{{- with .Goal}}
-<p class="ask-goal">{{.}}</p>
-{{- end}}
-<p class="ask-q">{{.Question}}</p>
-<dl class="ask-grid">{{with .Recommendation}}<div class="rec"><dt>Recommended</dt><dd>{{.}}</dd></div>{{end}}<div><dt>If nobody answers</dt><dd>{{.IfUnanswered}}{{range .Since}}<span class="since">{{.}}</span>{{end}}</dd></div></dl>
-{{- with .Receipt}}
-<p class="ask-receipt">{{.}}</p>
-{{- end}}
-{{- with .Said}}
-<p class="ask-said">{{.}}</p>
-{{- end}}
-{{- with .Form}}
-{{if .Amend}}<details class="ask-form"><summary>Change your reply</summary>{{else}}<div class="ask-form">{{end}}
-<input type="hidden" name="ver:{{.Name}}" value="{{.Version}}">
-{{- if .CanRecommend}}
-<label class="ask-rec"><input type="checkbox" name="rec:{{.Name}}"{{if .Recommended}} checked{{end}}> Take the recommendation</label>
-{{- end}}
-<textarea name="words:{{.Name}}" rows="2"{{if and (not .Amend) (not .Recommended)}} required{{end}}{{if not .Amend}} data-required{{end}} aria-label="Your answer to {{.ID}}" placeholder="{{if .CanRecommend}}Your answer, or anything to add to the recommendation{{else}}Your answer{{end}}">{{.Words}}</textarea>
-{{if .Amend}}</details>{{else}}</div>{{end}}
-{{- end}}
-</article>
+{{template "ask" .}}
 {{- end}}
 </div>
 <p class="empty" data-none{{if .Asks}} hidden{{end}}>Nothing waits on you.</p>
 <p class="empty" data-none-here hidden>Nothing in this batch waits on you. <a href="#all">Questions wait in other batches.</a></p>
+{{- with .Replied}}
+<details class="replied-asks" data-replied><summary>Replied, waiting on the driver <span class="n" data-replied-n>{{len .}}</span></summary>
+<div class="asks">
+{{- range .}}
+{{template "ask" .}}
+{{- end}}
+</div>
+</details>
+{{- end}}
 {{end}}
 <script>
 // The page is whole without this script, every batch one after another.
@@ -488,7 +478,7 @@ a.chip { text-decoration: none; }
       try { v = localStorage.getItem(k); } catch (e) {}
       if (f.type === "checkbox") { if (v && !f.checked) f.checked = true; }
       else if (v && !f.value) f.value = v;
-      if (f.value && f.closest("details")) f.closest("details").open = true;
+      if (f.type !== "checkbox" && f.value) for (var d = f.parentElement; d; d = d.parentElement) if (d.tagName === "DETAILS") d.open = true;
       keep(f);
       // A ticked recommendation is an answer, so its words are optional.
       if (f.type === "checkbox") {
@@ -510,19 +500,26 @@ a.chip { text-decoration: none; }
   function filterAsks(batch) {
     if (!decisions) return;
     var asks = decisions.querySelectorAll(".ask");
-    var shown = 0;
+    var shown = 0, replied = 0, all = asks.length;
     asks.forEach(function (a) {
       a.hidden = !!batch && a.dataset.batch !== batch;
-      if (!a.hidden) shown++;
+      // One the owner replied to waits on its driver, folded below.
+      if (a.classList.contains("replied")) { all--; if (!a.hidden) replied++; }
+      else if (!a.hidden) shown++;
       // A field under another tab is not submitted from this one.
       a.querySelectorAll("input, textarea").forEach(function (f) { f.disabled = a.hidden; });
     });
+    var folded = decisions.querySelector("[data-replied]");
+    if (folded) {
+      folded.hidden = replied === 0;
+      folded.querySelector("[data-replied-n]").textContent = replied;
+    }
     if (answers) {
       answers.elements.scope.value = batch || "";
-      answers.querySelector(".send").hidden = shown === 0;
+      answers.querySelector(".send").hidden = shown + replied === 0;
     }
-    decisions.querySelector("[data-none]").hidden = shown > 0 || (!!batch && asks.length > 0);
-    decisions.querySelector("[data-none-here]").hidden = !batch || shown > 0 || asks.length === 0;
+    decisions.querySelector("[data-none]").hidden = shown > 0 || (!!batch && all > 0);
+    decisions.querySelector("[data-none-here]").hidden = !batch || shown > 0 || all === 0;
   }
   var missing = document.querySelector("[data-missing]");
   var tabs = document.querySelectorAll("[data-tab]");
@@ -608,4 +605,27 @@ a.chip { text-decoration: none; }
 </script>
 </body>
 </html>
+{{define "ask"}}<article class="ask{{if .Receipt}} replied{{end}}" id="{{.Anchor}}" data-batch="{{.Batch}}">
+<p class="ask-head"><span class="ask-id">{{.ID}}</span>{{with .BatchTitle}}<span class="bt">{{.}}</span>{{end}}{{if .Card}}<a href="{{.Card}}">{{.Session}}</a>{{else if .Session}}<span>{{.Session}} · reload for session details</span>{{else}}<span>the whole batch</span>{{end}}<span>{{.Asked}}</span></p>
+{{- with .Goal}}
+<p class="ask-goal">{{.}}</p>
+{{- end}}
+<p class="ask-q">{{.Question}}</p>
+<dl class="ask-grid">{{with .Recommendation}}<div class="rec"><dt>Recommended</dt><dd>{{.}}</dd></div>{{end}}<div><dt>If nobody answers</dt><dd>{{.IfUnanswered}}{{range .Since}}<span class="since">{{.}}</span>{{end}}</dd></div></dl>
+{{- with .Receipt}}
+<p class="ask-receipt">{{.}}</p>
+{{- end}}
+{{- with .Said}}
+<p class="ask-said">{{.}}</p>
+{{- end}}
+{{- with .Form}}
+{{if .Amend}}<details class="ask-form"><summary>Change your reply</summary>{{else}}<div class="ask-form">{{end}}
+<input type="hidden" name="ver:{{.Name}}" value="{{.Version}}">
+{{- if .CanRecommend}}
+<label class="ask-rec"><input type="checkbox" name="rec:{{.Name}}"{{if .Recommended}} checked{{end}}> Take the recommendation</label>
+{{- end}}
+<textarea name="words:{{.Name}}" rows="2"{{if and (not .Amend) (not .Recommended)}} required{{end}}{{if not .Amend}} data-required{{end}} aria-label="Your answer to {{.ID}}" placeholder="{{if .CanRecommend}}Your answer, or anything to add to the recommendation{{else}}Your answer{{end}}">{{.Words}}</textarea>
+{{if .Amend}}</details>{{else}}</div>{{end}}
+{{- end}}
+</article>{{end}}
 {{define "entry"}}<li class="st-{{.Kind}}"><time>{{.When}}</time><span class="pt"></span><span class="what"><span class="kind">{{.Head}}</span>{{if .Note}}<span class="note">{{.Text}}</span>{{else}}{{with .Text}} {{.}}{{end}}{{end}}</span></li>{{end}}
