@@ -117,7 +117,10 @@ details.ask-form[open] > summary { margin-bottom: 8px; }
 .ask-form textarea:focus-visible { outline: 2px solid var(--you-mark); outline-offset: 1px; }
 .send { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; font-size: 13px; color: var(--muted); }
 .send button { padding: 10px 18px; border: 0; border-radius: 8px; background: var(--ink); color: var(--surface); font: 600 15px var(--sans); cursor: pointer; }
-.send button:disabled { opacity: .45; cursor: default; }
+.send button:disabled { opacity: .6; cursor: progress; }
+.send button[aria-busy=true]::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .send button[aria-busy=true]::before { animation-duration: 2s; } }
 .banner.ok { background: var(--work-bg); color: var(--work); }
 
 .bay { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
@@ -449,6 +452,23 @@ a.chip { text-decoration: none; }
     if (answers && answers.hasAttribute("data-posted")) location.replace("/" + location.hash);
     else location.reload();
   }
+  // A submission over the tailnet takes a moment: the button says it is on
+  // its way and takes no second press. The fields stay enabled, since a
+  // disabled field is not submitted. A page restored by Back is usable again.
+  if (answers) (function () {
+    var button = answers.querySelector(".send button"), label = button.textContent;
+    answers.addEventListener("submit", function (e) {
+      if (button.disabled) { e.preventDefault(); return; }
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "Sending…";
+    });
+    window.addEventListener("pageshow", function () {
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+      button.textContent = label;
+    });
+  })();
   // What the owner has written and not sent is kept in this browser, under
   // the question as it stood when they wrote, since the page reloads after
   // a minute away. A question that changed starts empty.
