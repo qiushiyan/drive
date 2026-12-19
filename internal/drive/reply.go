@@ -3,6 +3,7 @@ package drive
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -25,7 +26,8 @@ const replyLimit = 8000
 // Reply records what the owner submitted on the page for this batch, as one
 // row, and leaves it for the driver's listener. Every answer is checked
 // against the log under the batch's lock first, so a question that changed
-// since the page was drawn refuses the whole submission and records nothing.
+// since the page was drawn, or an open one with no reply left blank, refuses
+// the whole submission and records nothing.
 // It closes no ask: what the owner's words decide, and the step they lead
 // to, is the driver's to record.
 func (d *Driver) Reply(by string, answers []PageAnswer) (string, error) {
@@ -69,6 +71,13 @@ func (d *Driver) Reply(by string, answers []PageAnswer) (string, error) {
 				changed = append(changed, fmt.Sprintf("the answer to %s is over %d characters", a.ID, replyLimit))
 			}
 			row.Answers = append(row.Answers, in.Said)
+		}
+		// The page asks for every open question at once, so the driver gets
+		// the owner's whole mind in one reply: one left blank refuses the lot.
+		for _, a := range asks {
+			if a.Answer == nil && a.Said == nil && !slices.ContainsFunc(answers, func(in PageAnswer) bool { return in.Ask == a.ID }) {
+				changed = append(changed, a.ID+" is left blank, and every open question of the batch is answered together")
+			}
 		}
 		if len(changed) > 0 {
 			return &Refused{Reason: "nothing was sent: " + strings.Join(changed, "; ")}

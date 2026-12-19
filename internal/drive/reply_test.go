@@ -151,7 +151,7 @@ func TestALaterReplyReplacesAnEarlierAnswerAndBothArriveTogether(t *testing.T) {
 // and names no reply, so the reply still waits for one that prints it.
 func TestATakeThatNamesNoReplyLeavesItWaiting(t *testing.T) {
 	r := replyRig(t)
-	if _, err := r.d.Reply(owner, []drive.PageAnswer{asked(t, r, "A2", "Yes.", false)}); err != nil {
+	if _, err := r.d.Reply(owner, []drive.PageAnswer{asked(t, r, "A1", "", true), asked(t, r, "A2", "Yes.", false)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.b.Append(batch.Event{At: r.w.Clock.Now(), Kind: batch.KindTaken}); err != nil {
@@ -189,13 +189,16 @@ func TestAReplyToAQuestionThatChangedRecordsNothing(t *testing.T) {
 			}
 		}, nil, "A1 was settled at "},
 		{"replied to from another tab", func(r *rig) {
-			if _, err := r.d.Reply(owner, []drive.PageAnswer{asked(r.t, r, "A1", "No.", false)}); err != nil {
+			if _, err := r.d.Reply(owner, []drive.PageAnswer{asked(r.t, r, "A1", "No.", false), asked(r.t, r, "A2", "No.", false)}); err != nil {
 				r.t.Fatal(err)
 			}
 		}, nil, "A1 has a reply sent at "},
 		{"a recommendation that is not there", func(*rig) {}, func(r *rig, t *testing.T) []drive.PageAnswer {
 			return []drive.PageAnswer{asked(t, r, "A2", "", true)}
 		}, "A2 has no recommendation to take"},
+		{"an open question left blank", func(*rig) {}, func(r *rig, t *testing.T) []drive.PageAnswer {
+			return []drive.PageAnswer{asked(t, r, "A2", "Yes.", false)}
+		}, "A1 is left blank"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := replyRig(t)
@@ -254,7 +257,13 @@ func TestAnAskIsNotSettledPastAnUnreadReply(t *testing.T) {
 // one that still waits on them.
 func TestAnOpenAskWithAReplyReadsAsTheDriversToSettle(t *testing.T) {
 	r := replyRig(t)
-	if _, err := r.d.Reply(owner, []drive.PageAnswer{asked(t, r, "A1", "Merge it.", false)}); err != nil {
+	if _, err := r.d.Ask("", "Rotate the keys?", "", "they stay", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.d.Reply(owner, []drive.PageAnswer{asked(t, r, "A1", "Merge it.", false), asked(t, r, "A2", "Yes.", false), asked(t, r, "A3", "Yes.", false)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.d.Ask("", "Still waiting on you?", "", "it waits", ""); err != nil {
 		t.Fatal(err)
 	}
 	st, err := r.d.Status(false)
@@ -353,6 +362,9 @@ func TestOnlyTheOwnersOwnFormWritesThroughThePage(t *testing.T) {
 	_, page := request(t, "GET", srv.URL, owner, nil, nil)
 	form := formOf(t, page)
 	form.Set("words:b1/A2", "Yes.")
+	blank := url.Values{}
+	maps.Copy(blank, form)
+	form.Set("rec:b1/A1", "on")
 
 	if _, read := request(t, "GET", srv.URL, "", nil, nil); strings.Contains(read, "<form") || strings.Contains(read, "<textarea") {
 		t.Fatal("a reader who is not the owner is shown no form")
@@ -399,10 +411,14 @@ func TestOnlyTheOwnersOwnFormWritesThroughThePage(t *testing.T) {
 		})
 	}
 
+	if code, body := request(t, "POST", srv.URL+"/answers", owner, blank, nil); code != http.StatusConflict || !strings.Contains(body, "A1 is left blank") ||
+		!strings.Contains(body, ">Yes.</textarea>") || len(r.events(batch.KindReply)) != 0 {
+		t.Fatalf("a form with an open question left blank sends nothing and keeps what was written: %d", code)
+	}
 	code, _ := request(t, "POST", srv.URL+"/answers", owner, form, map[string]string{"Sec-Fetch-Site": "same-origin"})
 	rows := r.events(batch.KindReply)
-	if code != http.StatusSeeOther || len(rows) != 1 || rows[0].Source != owner || len(rows[0].Answers) != 1 || rows[0].Answers[0].Ask != "A2" {
-		t.Fatalf("the owner's form is taken, blank questions left out: %d %+v", code, rows)
+	if code != http.StatusSeeOther || len(rows) != 1 || rows[0].Source != owner || len(rows[0].Answers) != 2 || rows[0].Answers[0].Ask != "A1" {
+		t.Fatalf("the owner's whole form is taken as one reply: %d %+v", code, rows)
 	}
 	_, page = request(t, "GET", srv.URL, owner, nil, nil)
 	for _, want := range []string{"Replied ", "waiting for the driver&#39;s listener", `<p class="ask-said">Yes.</p>`, "Change your reply"} {

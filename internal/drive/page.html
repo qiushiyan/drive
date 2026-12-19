@@ -275,7 +275,7 @@ a.chip { text-decoration: none; }
 <form method="post" action="/answers" id="answers"{{if .Posted}} data-posted{{end}}>
 <input type="hidden" name="scope" value="">
 <div id="decisions">{{template "decisions" .}}</div>
-<p class="send"><button type="submit">Send answers</button><span>Everything you wrote goes to each batch's driver as one reply. A question left blank is not sent.</span></p>
+<p class="send"><button type="submit">Send answers</button><span>Every question needs an answer: tick its recommendation or write one. Each batch's driver gets them all as one reply.</span></p>
 </form>
 {{- else}}
 <div id="decisions">{{template "decisions" .}}</div>
@@ -425,7 +425,7 @@ a.chip { text-decoration: none; }
 {{- if .CanRecommend}}
 <label class="ask-rec"><input type="checkbox" name="rec:{{.Name}}"{{if .Recommended}} checked{{end}}> Take the recommendation</label>
 {{- end}}
-<textarea name="words:{{.Name}}" rows="2" aria-label="Your answer to {{.ID}}" placeholder="{{if .CanRecommend}}Your answer, or anything to add to the recommendation{{else}}Your answer{{end}}">{{.Words}}</textarea>
+<textarea name="words:{{.Name}}" rows="2"{{if and (not .Amend) (not .Recommended)}} required{{end}}{{if not .Amend}} data-required{{end}} aria-label="Your answer to {{.ID}}" placeholder="{{if .CanRecommend}}Your answer, or anything to add to the recommendation{{else}}Your answer{{end}}">{{.Words}}</textarea>
 {{if .Amend}}</details>{{else}}</div>{{end}}
 {{- end}}
 </article>
@@ -470,6 +470,13 @@ a.chip { text-decoration: none; }
       else if (v && !f.value) f.value = v;
       if (f.value && f.closest("details")) f.closest("details").open = true;
       keep(f);
+      // A ticked recommendation is an answer, so its words are optional.
+      if (f.type === "checkbox") {
+        var words = answers.elements["words:" + f.name.slice(4)];
+        var need = function () { if (words.hasAttribute("data-required")) words.required = !f.checked; };
+        need();
+        f.addEventListener("change", need);
+      }
       f.addEventListener("input", function () { keep(f); });
       f.addEventListener("change", function () { keep(f); });
     });
