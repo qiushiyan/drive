@@ -483,22 +483,16 @@ const HeardWithin = 10 * time.Minute
 func Hearings(evs []Event, now time.Time) Hearing {
 	var h Hearing
 	var heardAt int // last trace, in the same log order as Post.began
-	posts := Posts(evs)
-	result := map[int]*Post{} // a wake event's position, to the post it ended
-	for i := range posts {
-		if p := &posts[i]; !p.Pending() {
-			result[p.ended] = p
-		}
-	}
+	result := WakeResults(evs)
 	for i, e := range evs {
 		switch {
 		case Heard(e):
 			heardAt = i + 1
 			h.Heard, h.Strikes, h.Since, h.Last = e.At, 0, time.Time{}, time.Time{}
 		case e.Kind == KindWake && e.Via == "":
-			p := result[i+1]
+			p := result[i]
 			if p != nil && (p.Resumed || heardAt > p.began && e.Delivered()) {
-				continue // a run answered before its post returned
+				continue // no run needed, or it answered before the post returned
 			}
 			h.Last = e.At
 			if e.Delivered() && e.Why == "" {

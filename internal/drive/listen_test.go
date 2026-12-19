@@ -841,6 +841,9 @@ func TestListenerKeepsWatchingAResumedSession(t *testing.T) {
 	if h := batch.Hearings(evs, r.w.Clock.Now().Add(batch.HeardWithin)); h.Strikes != 1 {
 		t.Fatalf("only one driver run expected: %+v", h)
 	}
+	if m, err := r.d.Metrics(); err != nil || m.Wakes != 1 || m.WakesUntraced != 1 {
+		t.Fatalf("a resumed turn cost no driver run: %+v %v", m, err)
+	}
 }
 
 func TestResumedSessionDoesNotHideATimerOrWatchFailure(t *testing.T) {
@@ -908,5 +911,21 @@ func TestBusyWatchChecksActivityUntilItNeedsAFullRead(t *testing.T) {
 		if e.Reply != "Release today?" || r.w.Clock.Now().Sub(start) > 75*time.Second+drive.WakeQuiet+10*time.Second {
 			t.Fatalf("codex=%v, late or incorrect wake: %+v", codex, e)
 		}
+	}
+}
+
+func TestAResumedCarrierStillDeliversTheOtherDecision(t *testing.T) {
+	r, _ := sessionRig(t)
+	a, b := adopted(t, r, "A"), adopted(t, r, "B")
+	done(a, "check", "Waiting.")
+	done(b, "build", "Which release?")
+	if e := watch(t, r, a, "A"); len(e.Also) != 1 {
+		t.Fatal("expected B to share A's wake")
+	}
+	a.TaskNotification()
+	r.w.Clock.At(r.w.Clock.Now().Add(time.Minute), func() { t.Fatal("B should go through immediately") })
+	took, err := r.d.Listen()
+	if err != nil || len(took.Woken) != 1 || !strings.Contains(took.Text(), "Which release?") || !r.watches.Alive(watchOf(a)) {
+		t.Fatalf("only B needs a decision: %+v %v", took, err)
 	}
 }

@@ -135,7 +135,8 @@ func (m *Metrics) asks(evs []batch.Event) {
 // batch that wakes its driver, the turns left unwatched.
 func (m *Metrics) actions(evs []batch.Event, wakes bool) {
 	unwatched := map[string]int{} // a session's steps that no wake, park or close has followed yet
-	for _, e := range evs {
+	results := batch.WakeResults(evs)
+	for i, e := range evs {
 		switch e.Kind {
 		case batch.KindSend:
 			if batch.OldNotice(e) {
@@ -175,7 +176,10 @@ func (m *Metrics) actions(evs []batch.Event, wakes bool) {
 		case batch.KindFailure:
 			m.Failures = append(m.Failures, e.Session+": "+clip(e.Reason, 120))
 		case batch.KindWake:
-			if e.Delivered() && e.Session == "" && e.Why != "" {
+			if p := results[i]; p != nil && p.Resumed {
+				continue // the listener stayed on the job and woke no driver
+			}
+			if e.Delivered() && e.Why != "" {
 				m.ByWhy[e.Why]++
 			}
 			if e.Session == "" { // a timer
@@ -191,24 +195,19 @@ func (m *Metrics) actions(evs []batch.Event, wakes bool) {
 				continue
 			}
 			unwatched[e.Session] = 0
+			if e.Via != "" {
+				m.Carried++
+			} else {
+				m.Wakes++
+			}
 		}
 	}
 	// What each wake drew is its post's to say: a driver's trace or action
 	// from when the post began, since a run can act before its post returns,
 	// until the session's next post began.
-	for _, p := range batch.Posts(evs) {
-		if p.Session == "" || !p.Delivered() || p.Resumed {
-			continue
-		}
-		if p.Why != "" {
-			m.ByWhy[p.Why]++
-		}
-		if p.Via != "" {
-			m.Carried++
-		} else {
-			m.Wakes++
-		}
+	for _, p := range results {
 		switch {
+		case p.Session == "" || !p.Delivered() || p.Resumed:
 		case !p.Acted.IsZero():
 			m.WakesActedOn++
 		case !p.Heard.IsZero():

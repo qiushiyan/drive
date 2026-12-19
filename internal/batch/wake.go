@@ -150,6 +150,19 @@ func Posts(evs []Event) []Post {
 	return out
 }
 
+// WakeResults pairs each wake event's index in evs with its post.
+// A lost post ended without a result and owns no wake event.
+func WakeResults(evs []Event) map[int]*Post {
+	posts := Posts(evs)
+	result := make(map[int]*Post, len(posts))
+	for i := range posts {
+		if p := &posts[i]; !p.Pending() && !p.Lost() {
+			result[p.ended-1] = p
+		}
+	}
+	return result
+}
+
 func orOf(a, b string) string {
 	if a != "" {
 		return a
