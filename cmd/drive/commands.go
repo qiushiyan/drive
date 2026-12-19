@@ -1046,10 +1046,10 @@ closed sessions and answered questions. --batch or
 the batch's name and its label, such as #2026-10-27/search, so a link opens
 that batch's tab and the session. #2026-10-27 opens the tab.
 
-While visible, the page checks recorded questions every five seconds.
-Reload for session and pull request details. These reads are reused for
-30 seconds. After 20 seconds the page shows the batch record while the
-live read finishes.
+While visible, the page checks the record every five seconds and says
+when the open questions changed; a reload shows them. A read of the
+sessions and pull requests is reused for 30 seconds. After 20 seconds the
+page shows the batch record while the live read finishes.
 
 It runs until stopped, and exits once the drive binary it runs is
 replaced, so a supervisor such as launchd restarts it on the new one. It

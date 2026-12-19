@@ -2,6 +2,7 @@ package drive
 
 import (
 	"bytes"
+	"crypto/sha256"
 	_ "embed"
 	"fmt"
 	"html/template"
@@ -16,19 +17,20 @@ import (
 
 // What the page prints, for the owner on a phone: the words are theirs, not
 // a driver's. Every fact is in the view below, worded in Go, so the
-// template lays it out and the script refreshes the open questions.
+// template lays it out and the script only moves between batches and says
+// when the open questions changed.
 
 type pageView struct {
-	Quiet     string // what the activity filter left off the page
-	Title     string
-	Read      string // when the page's batches were read
-	Several   bool   // several batches, each a tab, with All beside them
-	Tabs      []tabView
-	Decisions []healthView // per-batch decision totals read with the open questions
-	Asks      []askView    // every open ask of every batch shown, each once
-	Waiting   []waitView   // the sessions waiting on their driver, every batch's
-	Batches   []batchView
-	Empty     string // what to say when there is nothing to show
+	Quiet   string // what the activity filter left off the page
+	Title   string
+	Read    string // when the page's batches were read
+	Several bool   // several batches, each a tab, with All beside them
+	Tabs    []tabView
+	Asks    []askView  // every open ask of every batch shown, each once
+	Key     string     // decisionKey of the questions shown, which a visible page compares
+	Waiting []waitView // the sessions waiting on their driver, every batch's
+	Batches []batchView
+	Empty   string // what to say when there is nothing to show
 }
 
 // tabView is a batch's tab, or All's.
@@ -50,8 +52,7 @@ type segView struct {
 
 type healthView struct {
 	Title, Value, Sub string
-	DecisionBatch     string // nonempty for the summary refreshed with the questions
-	Alert             bool   // something the owner should look at
+	Alert             bool // something the owner should look at
 }
 
 // batchView is one batch's section of the page.
@@ -210,8 +211,8 @@ func (v *pageView) questions(ovs []*Overview, now time.Time) ([]*Overview, []str
 	}
 	v.Several = len(shown) > 1
 	names := pageNames(shown)
+	v.Key = decisionKey(shown)
 	for i, ov := range shown {
-		v.Decisions = append(v.Decisions, decisionHealth(ov))
 		for _, a := range ov.Asks {
 			av := askOf(ov, a, now)
 			if v.Several {
@@ -223,12 +224,21 @@ func (v *pageView) questions(ovs []*Overview, now time.Time) ([]*Overview, []str
 	return shown, names
 }
 
-func decisionsHTML(ovs []*Overview, now time.Time) ([]byte, error) {
-	var v pageView
-	v.questions(ovs, now)
-	var out bytes.Buffer
-	err := pageTemplate.ExecuteTemplate(&out, "decisions", v)
-	return out.Bytes(), err
+// decisionKey names the open questions of the batches shown, each by where
+// it waits and when it last stood, so a visible page can tell they changed
+// without being drawn again: the page's own words, such as "asked 3m ago",
+// change every minute with nothing new to read.
+func decisionKey(ovs []*Overview) string {
+	h := sha256.New()
+	for _, ov := range ovs {
+		if ov.Batch == nil {
+			continue
+		}
+		for _, a := range ov.Asks {
+			fmt.Fprintf(h, "%s\x00%s\x00%s\x00%d\n", ov.Batch.Name, a.ID, a.Session, a.Stood().UnixNano())
+		}
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))[:16]
 }
 
 func pageHTML(ovs []*Overview, now time.Time, quiet int) []byte {
@@ -256,7 +266,6 @@ func pageHTML(ovs []*Overview, now time.Time, quiet int) []byte {
 	}
 	for i, ov := range shown {
 		bv := batchOf(ov, names[i], now)
-		bv.Health = append(bv.Health, v.Decisions[i])
 		for _, g := range bv.Groups {
 			if g.Title != GroupPrompt && g.Title != GroupNext {
 				continue
@@ -593,13 +602,11 @@ func healthOf(ov *Overview, now time.Time) []healthView {
 		}
 		prs.Sub = strings.Join(sub, ", ")
 	}
-	out = append(out, prs)
-
-	return out
+	return append(out, prs, decisionHealth(ov))
 }
 
 func decisionHealth(ov *Overview) healthView {
-	decided := healthView{Title: "Your decisions", Value: "None asked yet", DecisionBatch: ov.Batch.Name}
+	decided := healthView{Title: "Your decisions", Value: "None asked yet"}
 	if ov.recordUnread {
 		decided.Value, decided.Alert = "Not read now", true
 		decided.Sub = "the record could not be read, so its questions are as last read"

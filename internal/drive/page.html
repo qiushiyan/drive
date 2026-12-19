@@ -89,7 +89,7 @@ footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
 .sec-h .n { color: var(--muted); }
 #checked { font-weight: 400; text-transform: none; letter-spacing: normal; }
 #checked.stale { color: var(--alert); }
-.chips:empty { display: none; }
+.banner button { margin-left: 6px; padding: 2px 10px; border: 1px solid currentColor; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .empty { font-size: 14.5px; color: var(--muted); }
 
 .asks { display: flex; flex-direction: column; gap: 12px; }
@@ -251,12 +251,13 @@ a.chip { text-decoration: none; }
 </header>
 <main>
 <p class="banner" data-missing hidden>The link you followed names nothing live on this page. Its batch may have ended.</p>
-<section class="sec st-you" id="needs-you">
+<section class="sec st-you" id="needs-you" data-key="{{.Key}}">
 <h2 class="sec-h">Needs you <span class="n" id="checked"></span></h2>
+<p class="banner" data-changed hidden>The questions changed since this read.<button type="button">Reload</button></p>
 <div id="decisions">{{template "decisions" .}}</div>
 </section>
 {{- if .Empty}}
-<p class="empty" data-empty>{{.Empty}}</p>
+<p class="empty">{{.Empty}}</p>
 {{- else}}
 {{- if .Several}}
 <section id="all" data-view>
@@ -284,7 +285,7 @@ a.chip { text-decoration: none; }
 {{- with .Live}}
 <p class="banner">{{.}}</p>
 {{- end}}
-<ul>{{range .Health}}{{template "summary" .}}{{end}}</ul>
+<ul>{{range .Health}}<li>{{.Title}}: <b>{{.Value}}</b>{{with .Sub}}, {{.}}{{end}}</li>{{end}}</ul>
 </a>
 {{- end}}
 </div>
@@ -305,7 +306,7 @@ a.chip { text-decoration: none; }
 {{- with .Read}}
 <p class="read">{{.}}</p>
 {{- end}}
-<dl class="health">{{range .Health}}{{template "detail" .}}{{end}}</dl>
+<dl class="health">{{range .Health}}<div{{if .Alert}} class="alert"{{end}}><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Sub}}<small>{{.}}</small>{{end}}</dd></div>{{end}}</dl>
 {{- with .Segs}}
 <div><span class="bar" aria-hidden="true">{{range .}}<span class="st-{{.Kind}}" style="flex-grow: {{.N}}"></span>{{end}}</span><ul class="legend">{{range .}}<li class="st-{{.Kind}}"><b>{{.N}}</b> {{.Title}}</li>{{end}}</ul></div>
 {{- end}}
@@ -326,7 +327,7 @@ a.chip { text-decoration: none; }
 {{- with .Why}}<span class="why">{{.}}</span>{{end}}
 {{- range .Since}}<span class="since">{{.}}</span>{{end}}
 {{- if .Goal}}<span class="goal clamp">{{.Goal}}</span>{{else}}<span class="goal none">No goal recorded.</span>{{end}}
-<span class="chips">{{range .Alerts}}<span class="chip alert">{{.}}</span>{{end}}{{range .Asks}}<a class="chip ask" href="{{.Href}}">Waits on you: {{.ID}}</a>{{end}}{{range .PRs}}<a class="chip pr pr-{{.Kind}}" href="{{.URL}}">{{.Text}}{{with .State}} <span class="pr-st">{{.}}</span>{{end}}</a>{{end}}{{range .Chips}}<span class="chip">{{.}}</span>{{end}}</span></span>
+{{- if or .Asks .Alerts .PRs .Chips}}<span class="chips">{{range .Alerts}}<span class="chip alert">{{.}}</span>{{end}}{{range .Asks}}<a class="chip ask" href="{{.Href}}">Waits on you: {{.ID}}</a>{{end}}{{range .PRs}}<a class="chip pr pr-{{.Kind}}" href="{{.URL}}">{{.Text}}{{with .State}} <span class="pr-st">{{.}}</span>{{end}}</a>{{end}}{{range .Chips}}<span class="chip">{{.}}</span>{{end}}</span>{{end}}</span>
 <svg class="chev" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg></summary>
 <div class="strip-body">
 {{- with .Facts}}
@@ -375,16 +376,10 @@ a.chip { text-decoration: none; }
 </section>
 {{- end}}
 {{- end}}
-<footer>{{with .Quiet}}{{.}} {{end}}Questions refresh every five seconds while visible. Reload for session and pull request details, cached for 30 seconds.</footer>
+<footer>{{with .Quiet}}{{.}} {{end}}While visible, the page checks every five seconds whether the questions changed. A reload reuses a read of the sessions for 30 seconds.</footer>
 </main>
 </div>
-{{define "summary"}}<li{{with .DecisionBatch}} data-summary="{{.}}"{{end}}>{{.Title}}: <b>{{.Value}}</b>{{with .Sub}}, {{.}}{{end}}</li>{{end}}
-{{define "detail"}}<div{{with .DecisionBatch}} data-summary="{{.}}"{{end}}{{if .Alert}} class="alert"{{end}}><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Sub}}<small>{{.}}</small>{{end}}</dd></div>{{end}}
-{{define "decisions"}}
-{{- range .Decisions}}
-<template data-totals="{{.DecisionBatch}}">{{template "summary" .}}{{template "detail" .}}</template>
-{{- end}}
-<div class="asks">
+{{define "decisions"}}<div class="asks">
 {{- range .Asks}}
 <article class="ask" id="{{.Anchor}}" data-batch="{{.Batch}}">
 <p class="ask-head"><span class="ask-id">{{.ID}}</span>{{with .BatchTitle}}<span class="bt">{{.}}</span>{{end}}{{if .Card}}<a href="{{.Card}}">{{.Session}}</a>{{else if .Session}}<span>{{.Session}} · reload for session details</span>{{else}}<span>the whole batch</span>{{end}}<span>{{.Asked}}</span></p>
@@ -407,9 +402,7 @@ a.chip { text-decoration: none; }
   var all = document.getElementById("all");
   var views = document.querySelectorAll("[data-view]");
   var decisions = document.getElementById("decisions");
-  var selected = "";
   function filterAsks(batch) {
-    selected = batch;
     if (!decisions) return;
     var asks = decisions.querySelectorAll(".ask");
     var shown = 0;
@@ -461,93 +454,31 @@ a.chip { text-decoration: none; }
   window.addEventListener("popstate", route);
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
   route();
-  // Refresh only recorded questions. Routing here would open a session
-  // and scroll to its anchor on every change.
-  function updateLinks() {
-    var asks = decisions.querySelectorAll(".ask");
-    var empty = document.querySelector("[data-empty]");
-    if (empty && asks.length) empty.textContent = "Reload for the new sessions.";
-    tabs.forEach(function (tab) {
-      var n = Array.from(asks).filter(function (a) { return tab.dataset.tab === "all" || a.dataset.batch === tab.dataset.tab; }).length;
-      var badge = tab.querySelector(".count");
-      if (!badge && n) {
-        badge = document.createElement("span");
-        badge.className = "count";
-        badge.title = "questions waiting on you";
-        tab.querySelector(".tab-name").after(badge);
-      }
-      if (badge && n) badge.textContent = n;
-      else if (badge) badge.remove();
-    });
-    decisions.querySelectorAll("[data-totals]").forEach(function (record) {
-      document.querySelectorAll("[data-summary]").forEach(function (row) {
-        if (row.dataset.summary === record.dataset.totals) {
-          row.replaceWith(record.content.querySelector(row.localName).cloneNode(true));
-        }
-      });
-    });
-    document.querySelectorAll(".chip.ask").forEach(function (chip) { chip.remove(); });
-    asks.forEach(function (a) {
-      var link = a.querySelector(".ask-head a");
-      if (!link) return;
-      var strip = document.getElementById(decodeURIComponent(link.hash.slice(1)));
-      if (!strip || !strip.matches(".strip")) {
-        link.replaceWith(link.textContent + " · reload for session details");
-        return;
-      }
-      var chip = document.createElement("a");
-      chip.className = "chip ask";
-      chip.setAttribute("href", "#" + a.id);
-      chip.textContent = "Waits on you: " + a.querySelector(".ask-id").textContent;
-      strip.querySelector(".chips").append(chip);
-    });
-  }
+  // While visible, ask whether the open questions changed and say so. The
+  // page never draws itself again on its own, so what its owner reads
+  // stays where it is until they reload.
+  var needs = document.getElementById("needs-you");
+  var changed = document.querySelector("[data-changed]");
   var checked = document.getElementById("checked");
-  var previous = decisions && decisions.innerHTML;
   var pending = false;
-  async function refresh() {
-    if (!decisions || document.hidden || pending) return;
+  changed.querySelector("button").addEventListener("click", function () { location.reload(); });
+  async function check() {
+    if (document.hidden || pending || !changed.hidden) return;
     pending = true;
     try {
       var response = await fetch("/decisions" + location.search, {signal: AbortSignal.timeout(10000)});
       if (!response.ok) throw Error();
-      var html = await response.text();
-      if (document.hidden) return;
-      if (html !== previous) {
-        var fragment = document.createElement("template");
-        fragment.innerHTML = html;
-        if (!fragment.content.querySelector("[data-none]")) throw Error();
-        var active = document.activeElement;
-        var anchor = active && active.closest("#decisions .ask");
-        if (decisions.contains(getSelection().anchorNode) && !getSelection().isCollapsed) return;
-        // A badge higher up may appear or disappear too. Keep the
-        // first visible strip in place while its owner reads it.
-        var reading = decisions.getBoundingClientRect().bottom < 0 &&
-          Array.from(document.querySelectorAll(".strip, .bcard, .row")).find(function (item) {
-            var rect = item.getBoundingClientRect();
-            return rect.bottom > 0 && rect.top < innerHeight;
-          });
-        var top = reading && reading.getBoundingClientRect().top;
-        decisions.replaceChildren(fragment.content);
-        filterAsks(selected);
-        updateLinks();
-        if (anchor && document.getElementById(anchor.id)) {
-          var link = document.getElementById(anchor.id).querySelector("a");
-          if (link) link.focus({preventScroll: true});
-        }
-        if (reading) window.scrollBy(0, reading.getBoundingClientRect().top - top);
-        previous = html;
-      }
+      if (await response.text() !== needs.dataset.key) changed.hidden = false;
       checked.textContent = "Checked " + new Date().toLocaleTimeString();
       checked.classList.remove("stale");
     } catch (error) {
-      checked.textContent = "Refresh failed · showing last read";
+      checked.textContent = "Could not check for new questions";
       checked.classList.add("stale");
     } finally {
       pending = false;
     }
   }
-  setInterval(refresh, 5000);
+  setInterval(check, 5000);
   // A page its owner left for over a minute is read again when they come
   // back, never while they read nor after a glance at another app.
   var hiddenAt = 0;
@@ -555,7 +486,7 @@ a.chip { text-decoration: none; }
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "hidden") hiddenAt = Date.now();
     else if (away()) location.reload();
-    else { hiddenAt = 0; refresh(); }
+    else { hiddenAt = 0; check(); }
   });
   window.addEventListener("pagehide", function () { hiddenAt = hiddenAt || Date.now(); });
   window.addEventListener("pageshow", function (e) { if (e.persisted && away()) location.reload(); });

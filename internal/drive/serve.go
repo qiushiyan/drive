@@ -2,6 +2,7 @@ package drive
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"sync"
@@ -64,17 +65,14 @@ func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the batch could not be read: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store") // a reload asks again, and is answered within ReuseFor
 	if onlyAsks {
-		out, err := decisionsHTML(ovs, p.d.now())
-		if err != nil {
-			http.Error(w, "the decisions could not be read", http.StatusInternalServerError)
-			return
-		}
-		_, _ = w.Write(out)
+		// What a visible page compares with the key it was drawn with.
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, decisionKey(ovs))
 		return
 	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(pageHTML(ovs, p.d.now(), quiet))
 }
 

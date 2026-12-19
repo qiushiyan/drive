@@ -558,17 +558,20 @@ func TestThePageShowsEveryDriversBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(log, 0o644)
-	if code, _, body := get(t, srv.URL); code != 200 || !strings.Contains(body, "Not read live: its record could not be read") ||
+	code, _, body := get(t, srv.URL)
+	if code != 200 || !strings.Contains(body, "Not read live: its record could not be read") ||
 		!strings.Contains(body, `<span class="tab-name">itell</span><span class="count" title="questions waiting on you">1</span><span class="warn" title="not read live">!</span>`) ||
 		!strings.Contains(body, "What follows is its last read, from ") ||
 		!strings.Contains(body, "Build the importer.") {
 		t.Fatalf("an unreadable batch keeps none of the others off the page: %d\n%s", code, body)
 	}
-	// A refresh fails no other batch either, and keeps the unreadable one's
-	// questions as last read: an empty list would say nothing waits.
-	if code, _, frag := get(t, srv.URL+"/decisions"); code != 200 || !strings.Contains(frag, "Merge before the baseline?") ||
-		!strings.Contains(frag, "Take the payment milestone first?") || !strings.Contains(frag, "Not read now") {
-		t.Fatalf("one unreadable record stops no refresh: %d\n%s", code, frag)
+	// Its questions stay as last read, since an empty list would say
+	// nothing waits, and asking whether they changed fails for no batch.
+	if !strings.Contains(body, "Take the payment milestone first?") || !strings.Contains(body, "Not read now") {
+		t.Fatalf("the unreadable batch's questions as last read:\n%s", body)
+	}
+	if code, _, key := get(t, srv.URL+"/decisions"); code != 200 || key != keyOf(t, body) {
+		t.Fatalf("one unreadable record keeps no page from checking: %d %q", code, key)
 	}
 	os.Chmod(log, 0o644)
 
@@ -1107,46 +1110,78 @@ func TestPageExpiresOnlyAfterFiveDaysWithoutADriver(t *testing.T) {
 	check(srv.URL+"?batch=b1", false)
 }
 
-func TestDecisionsFollowTheRecordWithoutReadingSessions(t *testing.T) {
+// keyOf is the decision key a page was drawn with.
+func keyOf(t *testing.T, page string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(page, `id="needs-you" data-key="`)
+	key, _, _ := strings.Cut(rest, `"`)
+	if !ok || key == "" {
+		t.Fatalf("the page carries no decision key:\n%s", page)
+	}
+	return key
+}
+
+// A visible page asks whether the open questions changed, and says so
+// rather than drawing itself again: the answer reads only the record, so
+// it costs no session or pull request lookup, and minutes passing change
+// nothing in it, as "asked 3m ago" would.
+func TestAVisiblePageLearnsTheQuestionsChangedFromTheRecordAlone(t *testing.T) {
 	r, prog := pageBatch(t)
-	reads, prs := prog.reads.Load(), prog.prReads.Load()
 	srv := httptest.NewServer(drive.NewPage(r.d))
 	defer srv.Close()
-	fragment := srv.URL + "/decisions"
-	if code, _, body := get(t, fragment); code != 200 || !strings.Contains(body, "Merge before the baseline?") || prog.reads.Load() != reads || prog.prReads.Load() != prs {
-		t.Fatalf("cold decision read cost a live lookup or lost an ask: %d %s", code, body)
+	key := func() string {
+		t.Helper()
+		code, h, body := get(t, srv.URL+"/decisions")
+		if code != 200 || h.Get("Cache-Control") != "no-store" || strings.Contains(body, "<") {
+			t.Fatalf("the key alone: %d %v %q", code, h, body)
+		}
+		return body
 	}
-	get(t, srv.URL)
+	reads, prs := prog.reads.Load(), prog.prReads.Load()
+	cold := key()
+	if prog.reads.Load() != reads || prog.prReads.Load() != prs {
+		t.Fatal("a key read before any page cost a live lookup")
+	}
+	_, _, page := get(t, srv.URL)
+	if keyOf(t, page) != cold || key() != cold {
+		t.Fatal("a page is drawn with the key the record gives")
+	}
 	reads, prs = prog.reads.Load(), prog.prReads.Load()
+	r.w.Clock.Sleep(5 * time.Minute)
+	if key() != cold {
+		t.Fatal("minutes passing changed the key")
+	}
+
 	if _, err := r.d.Ask("W", "Import <March>?", "Yes", "Tests continue", "A1"); err != nil {
 		t.Fatal(err)
+	}
+	asked := key()
+	if asked == cold {
+		t.Fatal("a new question and its replacement left the key as it was")
 	}
 	if err := r.d.Restate("A2", "The rollout waits.", ""); err != nil {
 		t.Fatal(err)
 	}
-	_, _, body := get(t, srv.URL)
-	if !strings.Contains(body, "Import &lt;March&gt;?") || strings.Contains(body, "Waits on you: A1") || !strings.Contains(body, "Waits on you: A3") {
-		t.Fatal("the cached session read hid current questions")
-	}
-	r.w.Clock.Sleep(time.Minute)
-	code, h, body := get(t, fragment)
-	for _, want := range []string{"Import &lt;March&gt;?", "replaces A1", "Tests continue", "The rollout waits.", "Build the importer."} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("missing %q: %s", want, body)
-		}
-	}
-	if code != 200 || h.Get("Cache-Control") != "no-store" || strings.Contains(body, "Merge before the baseline?") || strings.Contains(body, "<script>") {
-		t.Fatalf("only current questions should be returned: %d %s", code, body)
+	restated := key()
+	if restated == asked {
+		t.Fatal("a restated question left the key as it was")
 	}
 	if _, err := r.d.Answer("A3", "yes", "recommended", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, body := get(t, fragment); strings.Contains(body, "Import &lt;March&gt;?") || !strings.Contains(body, "Release tonight?") ||
-		!strings.Contains(body, "1 answered") || !strings.Contains(body, "1 open") {
-		t.Fatal(body)
+	if key() == restated {
+		t.Fatal("an answer left the key as it was")
 	}
 	if prog.reads.Load() != reads || prog.prReads.Load() != prs {
-		t.Fatal("refresh did a live read")
+		t.Fatal("asking for the key did a live read")
+	}
+
+	// A reload within the session read's window still shows the record's
+	// questions, and is drawn with the key it shows them at.
+	_, _, page = get(t, srv.URL)
+	if !strings.Contains(page, `<article class="ask" id="b1/ask-A2"`) || strings.Contains(page, `<article class="ask" id="b1/ask-A3"`) ||
+		strings.Contains(page, "Waits on you: A3") || keyOf(t, page) != key() || !strings.Contains(page, "1 answered") {
+		t.Fatalf("a reload shows the questions the key names:\n%s", page)
 	}
 }
 
@@ -1177,11 +1212,8 @@ func TestDecisionForANewMemberHasNoLinkToAMissingCard(t *testing.T) {
 	if _, err := r.d.Ask("U", "Add April?", "Yes", "March continues", ""); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"", "/decisions"} {
-		_, _, html := get(t, srv.URL+path)
-		if !strings.Contains(html, "Add April?") || strings.Contains(html, `href="#b1/U"`) {
-			t.Fatalf("missing question or dead link at %s", path)
-		}
+	if _, _, html := get(t, srv.URL); !strings.Contains(html, "Add April?") || strings.Contains(html, `href="#b1/U"`) {
+		t.Fatal("missing question or dead link")
 	}
 	r.w.Clock.Sleep(time.Minute)
 	if _, _, html := get(t, srv.URL); !strings.Contains(html, `href="#b1/U"`) || !strings.Contains(html, `id="b1/U"`) {
