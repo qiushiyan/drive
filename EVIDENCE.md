@@ -1,5 +1,15 @@
 # Drive maintenance evidence
 
+## 2026-12-19
+
+### Reading a rewound Codex thread
+
+**Decision: cut a rewound thread where each file's first row places it.** Every Codex rollout row carries an `ordinal`, its place in the thread's history. Across all 592 rollouts on Mini 2 (Codex 0.166.0 to 0.179.0), ordinals ran without a gap within every file. Each of the six continuations from 0.177.3 to 0.178.0 started at the ordinal that its session header's count of kept rows named. The one 0.179.0 continuation, a rewind to the first prompt after a content-filter refusal, carried no such count and started at ordinal 0. The earlier reader cut by that count, and refused the thread, which left the session unreachable for reads and sends. At `cdafc0c` the seven real rewound threads read the same prompts, replies and states as at `3854a73`. No 0.179.0 rewind to a later prompt, and no thread with two continuations, has been seen yet.
+
+**Rejected: reading only the newest file.** For 1 to 62 s after each real rewind, the continuation held no turn yet. Reading it alone would show an empty thread while the owner edits, and lose the prompts typed since the driver's last step. It is the fallback when a file's rows carry no ordinal, not the model.
+
+**Rejected for now: asking Codex's app-server.** The 0.179.0 schema offers `thread/read`, `thread/turns/list` and `thread/items/list`, which would remove file reading altogether. It costs a JSON-RPC client, a running daemon to read a closed thread, and a surface Codex marks experimental. Reconsider if Codex stops numbering rollout rows, or renumbers them in a way the ordinal cut cannot absorb.
+
 ## 2026-12-18
 
 ### What changed for drivers
