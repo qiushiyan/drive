@@ -185,26 +185,16 @@ var rolloutPaths sync.Map // home and thread id → rollout path, which never mo
 // CodexHistory is the files a Codex thread's history is read from: its
 // rollout, then each continuation a rewind wrote beside it
 // (rollout-<time>-<thread>_<continuation>.jsonl, in the sessions folder of
-// the day it was written), oldest first.
+// the day it was written), oldest first, which is Glob's lexical order since
+// each path leads with its day and time.
 func CodexHistory(rollout string) []string {
 	base := strings.TrimSuffix(filepath.Base(rollout), ".jsonl")
-	if len(base) < 36 || strings.Contains(base[len(base)-36:], "_") {
+	if len(base) < 36 {
 		return []string{rollout}
 	}
 	sessions := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(rollout))))
 	more, _ := filepath.Glob(filepath.Join(sessions, "*", "*", "*", "rollout-*-"+base[len(base)-36:]+"_*.jsonl"))
-	slices.SortFunc(more, func(a, b string) int {
-		at, _ := CodexCreated(continuation(a))
-		bt, _ := CodexCreated(continuation(b))
-		return at.Compare(bt)
-	})
 	return append([]string{rollout}, more...)
-}
-
-// continuation is the id a continuation's file name ends with.
-func continuation(path string) string {
-	_, id, _ := strings.Cut(strings.TrimSuffix(filepath.Base(path), ".jsonl"), "_")
-	return id
 }
 
 // IsCodexRollout says whether path names a Codex rollout.

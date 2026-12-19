@@ -1,11 +1,10 @@
 package turn
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -193,141 +192,62 @@ func (f *Frontier) applyCodex(t *codexTurn, r codexRow, seq int) {
 }
 
 // ReadHistory reads a Codex thread's history from its rollout and the
-// continuations a rewind writes beside it, oldest first: each continuation
-// keeps the first end_ordinal_exclusive rows of the history before it (its
-// session_meta's history_base) and goes on from there, as Codex 0.177.4
-// wrote one after a turn was edited (5378 rows of 5386 kept). A rewind to
-// the first prompt keeps nothing, and Codex 0.179.0 writes it with no
-// history_base. One path is one file read whole.
+// continuations a rewind writes beside it, oldest first. Every row carries
+// its place in the thread's history, its ordinal, numbered on without a gap
+// within a file; a continuation goes on from its first row's place and
+// replaces whatever the files before it hold from there on (a rewind to the
+// first prompt starts at 0). A file whose first row names no place starts the
+// history over, so a Codex that stops numbering its rows still reads as its
+// newest file says; one with no whole first row yet says nothing.
 func ReadHistory(paths []string) (Frontier, error) {
-	type segment struct {
-		path  string
-		lines int // -1 for all of it
-	}
-	var segs []segment
-	for i, p := range paths {
-		if i > 0 {
-			keep, ok := historyBase(p)
-			if !ok {
-				return Frontier{}, fmt.Errorf("%s names no history it continues", p)
-			}
-			// Cut the history before it to the rows it keeps.
-			var kept []segment
-			for _, s := range segs {
-				if keep == 0 {
-					break
-				}
-				n := s.lines
-				if n < 0 {
-					c, err := countLines(s.path)
-					if err != nil {
-						return Frontier{}, err
-					}
-					n = c
-				}
-				if n >= keep {
-					kept = append(kept, segment{s.path, keep})
-					keep = 0
-					break
-				}
-				kept = append(kept, segment{s.path, n})
-				keep -= n
-			}
-			segs = kept
-		}
-		segs = append(segs, segment{p, -1})
-	}
-	var readers []io.Reader
-	for _, s := range segs {
-		f, err := os.Open(s.path)
+	cut := math.MaxInt // the place from which a later file replaces the history
+	var kept [][]byte  // newest first
+	for i := len(paths) - 1; i >= 0 && cut > 0; i-- {
+		b, err := os.ReadFile(paths[i])
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
 			return Frontier{}, err
 		}
-		defer f.Close()
-		if s.lines < 0 {
-			readers = append(readers, f, strings.NewReader("\n"))
+		start, ok := firstOrdinal(b)
+		if !ok {
 			continue
 		}
-		b, err := firstLines(f, s.lines)
-		if err != nil {
-			return Frontier{}, err
+		if cut > start {
+			kept = append(kept, firstLines(b, cut-start))
 		}
+		cut = min(cut, start)
+	}
+	var readers []io.Reader
+	for _, b := range slices.Backward(kept) {
 		readers = append(readers, bytes.NewReader(b), strings.NewReader("\n"))
 	}
 	return Read(io.MultiReader(readers...))
 }
 
-// historyBase is how many rows of the history before it a continuation
-// keeps, from its first row: none when its session_meta names no base.
-func historyBase(path string) (int, bool) {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, false
-	}
-	defer f.Close()
-	line, err := bufio.NewReaderSize(f, 64<<10).ReadBytes('\n')
-	if err != nil && len(line) == 0 {
-		return 0, false
-	}
+// firstOrdinal is the place in the history b's first row holds: 0 when that
+// row names none, false when b holds no whole first row.
+func firstOrdinal(b []byte) (int, bool) {
+	line, _, ok := bytes.Cut(b, []byte("\n"))
 	var row struct {
-		Type    string `json:"type"`
-		Payload struct {
-			HistoryBase *struct {
-				End *int `json:"end_ordinal_exclusive"`
-			} `json:"history_base"`
-		} `json:"payload"`
+		Ordinal int `json:"ordinal"`
 	}
-	if json.Unmarshal(line, &row) != nil || row.Type != "session_meta" {
+	if !ok || json.Unmarshal(line, &row) != nil {
 		return 0, false
 	}
-	if row.Payload.HistoryBase == nil {
-		return 0, true
-	}
-	if row.Payload.HistoryBase.End == nil {
-		return 0, false
-	}
-	return *row.Payload.HistoryBase.End, true
+	return row.Ordinal, true
 }
 
-func countLines(path string) (int, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, err
+// firstLines is the first n lines of b, their line breaks included.
+func firstLines(b []byte, n int) []byte {
+	end := 0
+	for ; n > 0 && end < len(b); n-- {
+		i := bytes.IndexByte(b[end:], '\n')
+		if i < 0 {
+			return b
+		}
+		end += i + 1
 	}
-	defer f.Close()
-	n := 0
-	r := bufio.NewReaderSize(f, 1<<20)
-	for {
-		_, err := r.ReadSlice('\n')
-		if err == bufio.ErrBufferFull {
-			continue
-		}
-		if err == io.EOF {
-			return n, nil
-		}
-		if err != nil {
-			return n, err
-		}
-		n++
-	}
-}
-
-// firstLines is the first n lines of r, their line breaks included.
-func firstLines(r io.Reader, n int) ([]byte, error) {
-	var out bytes.Buffer
-	br := bufio.NewReaderSize(r, 1<<20)
-	for range n {
-		line, err := br.ReadBytes('\n')
-		out.Write(line)
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
-	return out.Bytes(), nil
+	return b[:end]
 }

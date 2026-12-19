@@ -1,10 +1,14 @@
 package session
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/qiushiyan/drive/internal/turn"
 )
 
 func TestCodexCreatedReadsTheUUIDv7Time(t *testing.T) {
@@ -196,67 +200,104 @@ func TestCodexRollouts(t *testing.T) {
 	}
 }
 
-// A rewind writes a continuation beside the thread's rollout: it keeps the
-// first rows of the history and goes on from there (seen live: the base's
-// last prompt was aborted, then sent again in the continuation). The thread
-// reads as the continuation leaves it, live or closed, and a second rewind
-// cuts the history the first left.
+// A rewind writes a continuation beside the thread's rollout. Every row
+// carries its place in the thread's history (its ordinal), and the
+// continuation's first row is the place the rewind went back to: the rows
+// before it stand, everything from it on is the continuation's (seen live on
+// Codex 0.177.3 to 0.178.0 with a session_meta history_base naming the same
+// place, and on 0.179.0 with none, for a rewind to the first prompt). The
+// thread reads as its newest file leaves it, live or closed.
 func TestACodexThreadReadsAcrossItsContinuations(t *testing.T) {
 	home := t.TempDir()
-	id := "01a27426-c663-7a70-a3e3-7e9eada87528"
 	day := filepath.Join(home, "sessions", "2026", "12", "14")
 	if err := os.MkdirAll(day, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	row := func(typ string, payload string) string {
-		return `{"timestamp":"2026-12-14T10:43:48.000Z","type":"` + typ + `","payload":` + payload + "}\n"
+	// rows numbers each row from its first ordinal, as Codex does within a file.
+	rows := func(from int, kinds ...string) string {
+		var b strings.Builder
+		for i, k := range kinds {
+			fmt.Fprintf(&b, `{"timestamp":"2026-12-14T10:43:48.000Z","ordinal":%d,%s}`+"\n", from+i, k[1:len(k)-1])
+		}
+		return b.String()
+	}
+	meta := func(id string) string {
+		return `{"type":"session_meta","payload":{"id":"` + id + `","cwd":"/w/a","source":"vscode","thread_source":"user"}}`
 	}
 	user := func(id, text string) string {
-		return row("event_msg", `{"type":"item_completed","item":{"type":"UserMessage","id":"`+id+`","content":[{"type":"text","text":"`+text+`"}]}}`)
+		return `{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","id":"` + id + `","content":[{"type":"text","text":"` + text + `"}]}}}`
 	}
 	agent := func(id, text string) string {
-		return row("event_msg", `{"type":"item_completed","item":{"type":"AgentMessage","id":"`+id+`","content":[{"type":"Text","text":"`+text+`"}],"phase":"final_answer"}}`)
+		return `{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"` + id + `","content":[{"type":"Text","text":"` + text + `"}],"phase":"final_answer"}}}`
 	}
-	done := row("event_msg", `{"type":"task_complete","turn_id":"t"}`)
-	started := row("event_msg", `{"type":"task_started","turn_id":"t"}`)
-	meta := func(base string) string {
-		return row("session_meta", `{"id":"`+id+`","cwd":"/w/a","source":"vscode","thread_source":"user","history_base":`+base+`}`)
+	started := `{"type":"event_msg","payload":{"type":"task_started","turn_id":"t"}}`
+	done := `{"type":"event_msg","payload":{"type":"task_complete","turn_id":"t"}}`
+	aborted := `{"type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}`
+	prompts := func(f turn.Frontier) []string {
+		var out []string
+		for _, p := range f.Prompts {
+			out = append(out, p.Text)
+		}
+		return out
 	}
+	read := func(path, want string) turn.Frontier {
+		t.Helper()
+		f, err := ReadTranscript(path)
+		if err != nil {
+			t.Fatalf("want prompts %s: %v", want, err)
+		}
+		if got := strings.Join(prompts(f), " | "); got != want {
+			t.Fatalf("prompts %q, want %q", got, want)
+		}
+		return f
+	}
+
+	id := "01a27426-c663-7a70-a3e3-7e9eada87528"
 	base := filepath.Join(day, "rollout-2026-12-14T10-43-47-"+id+".jsonl")
-	// rows 1-5 kept; row 6 on are what the rewind dropped.
-	write(t, base, meta("null")+started+user("u1", "build it")+agent("a1", "built")+done+
-		started+user("u2", "recap")+row("event_msg", `{"type":"turn_aborted","reason":"interrupted"}`))
-	if f, err := ReadTranscript(base); err != nil || !f.Interrupted || f.Newest().Text != "recap" {
-		t.Fatalf("before the rewind: %+v, %v", f, err)
+	// Places 0-4 are a finished turn; the rewind goes back to 5.
+	write(t, base, rows(0, meta(id), started, user("u1", "build it"), agent("a1", "built"), done,
+		started, user("u2", "recap"), aborted))
+	if f := read(base, "build it | recap"); !f.Interrupted {
+		t.Fatalf("before the rewind: not interrupted")
 	}
+	// Rewound, nothing sent yet: the history stands as it was before place 5.
 	cont := filepath.Join(day, "rollout-2026-12-14T13-50-35-"+id+"_01a274d1-c99d-7213-bd1f-aed4d28a0270.jsonl")
-	write(t, cont, meta(`{"thread_id":"`+id+`","end_ordinal_exclusive":5}`)+started+user("u3", "recap, please")+agent("a3", "here is the recap")+done)
-	f, err := ReadTranscript(base)
-	if err != nil || f.Interrupted || !f.Answered() || f.Newest().Text != "recap, please" || f.Reply.Text != "here is the recap" {
-		t.Fatalf("after the rewind: interrupted %v answered %v newest %+v reply %+v, %v", f.Interrupted, f.Answered(), f.Newest(), f.Reply, err)
+	write(t, cont, rows(5, meta(id)))
+	if f := read(base, "build it"); f.Interrupted || !f.Answered() || f.Reply.Text != "built" {
+		t.Fatalf("rewound: interrupted %v answered %v reply %+v", f.Interrupted, f.Answered(), f.Reply)
 	}
-	if got := []string{f.Prompts[0].Text, f.Prompts[1].Text}; len(f.Prompts) != 2 || got[0] != "build it" || got[1] != "recap, please" {
-		t.Fatalf("prompts = %+v, want the kept one and the continuation's", f.Prompts)
+	write(t, cont, rows(5, meta(id), started, user("u3", "recap, please"), agent("a3", "here is the recap"), done,
+		started, user("u4", "and the tests"), agent("a4", "tests run"), done))
+	if f := read(base, "build it | recap, please | and the tests"); f.Interrupted || f.Reply.Text != "tests run" {
+		t.Fatalf("after the rewind: interrupted %v reply %+v", f.Interrupted, f.Reply)
 	}
-	// A second rewind keeps the first two rows of that history, the base's
-	// meta and turn start, and drops the rest of both files.
+	// A second rewind goes back into the first continuation, to place 10.
 	later := filepath.Join(day, "rollout-2026-12-14T15-00-00-"+id+"_01a27515-0000-7000-8000-000000000001.jsonl")
-	write(t, later, meta(`{"thread_id":"`+id+`","end_ordinal_exclusive":2}`)+user("u4", "start over")+agent("a4", "started over")+done)
+	write(t, later, rows(10, meta(id), started, user("u5", "and the docs"), agent("a5", "docs written"), done))
 	if got := CodexHistory(base); len(got) != 3 || got[1] != cont || got[2] != later {
 		t.Fatalf("history = %v", got)
 	}
-	f, err = ReadTranscript(base)
-	if err != nil || len(f.Prompts) != 1 || f.Prompts[0].Text != "start over" || f.Reply.Text != "started over" {
-		t.Fatalf("after the second rewind: %+v, %v", f.Prompts, err)
-	}
-	// A rewind to the first prompt keeps nothing, and Codex 0.179.0 writes
-	// that continuation with no history_base (seen live: the first turn was
-	// refused by a content filter, then edited and sent again).
+	read(base, "build it | recap, please | and the docs")
+	// A continuation with no whole first row yet says nothing.
 	again := filepath.Join(day, "rollout-2026-12-14T16-00-00-"+id+"_01a27515-0000-7000-8000-000000000002.jsonl")
-	write(t, again, row("session_meta", `{"id":"`+id+`","cwd":"/w/a","source":"vscode","thread_source":"user"}`)+started+user("u5", "build it again")+agent("a5", "built again")+done)
-	f, err = ReadTranscript(base)
-	if err != nil || len(f.Prompts) != 1 || f.Prompts[0].Text != "build it again" || f.Reply.Text != "built again" {
-		t.Fatalf("after a rewind to the first prompt: %+v, %v", f.Prompts, err)
+	write(t, again, `{"timestamp":"2026-12-14T16:00:00.000Z","ordinal":2,"type":"sess`)
+	read(base, "build it | recap, please | and the docs")
+	// One whose rows carry no place starts the history over, so a Codex that
+	// stops numbering them still reads as its newest file says.
+	write(t, again, `{"type":"event_msg","payload":{"type":"task_started","turn_id":"t"}}`+"\n"+user("u6", "start over")+"\n"+agent("a6", "started over")+"\n"+done+"\n")
+	if f := read(base, "start over"); f.Reply.Text != "started over" {
+		t.Fatalf("unnumbered: reply %+v", f.Reply)
+	}
+
+	// Codex 0.179.0 rewinding to a thread's first prompt: a lone continuation
+	// from place 0, its session_meta naming no history_base.
+	first := "01a28e00-eed3-7652-a041-9049d72f4b01"
+	orig := filepath.Join(day, "rollout-2026-12-14T11-12-35-"+first+".jsonl")
+	write(t, orig, rows(0, meta(first), started, user("u1", "review it"), done))
+	write(t, filepath.Join(day, "rollout-2026-12-14T11-18-05-"+first+"_01a28e05-f71b-7a92-b215-79ba4e03edd6.jsonl"),
+		rows(0, meta(first), started, user("u2", "review it, again"), agent("a2", "reviewed"), done))
+	if f := read(orig, "review it, again"); f.Reply.Text != "reviewed" {
+		t.Fatalf("rewound to the first prompt: reply %+v", f.Reply)
 	}
 }
 

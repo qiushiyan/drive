@@ -110,7 +110,7 @@ func Lookup(name string) Spec {
 
 // CodexRead is the Codex version whose screens and rollouts drive's reading
 // of Codex was built against.
-const CodexRead = "0.177.4"
+const CodexRead = "0.179.0"
 
 // codexCommands are Codex's own slash commands, as 0.177.4's / menu lists
 // them, which a skill of the same name must not take over when a step is
