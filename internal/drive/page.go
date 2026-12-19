@@ -16,7 +16,7 @@ import (
 
 // What the page prints, for the owner on a phone: the words are theirs, not
 // a driver's. Every fact is in the view below, worded in Go, so the
-// template only lays it out and its script only moves between batches.
+// template lays it out and the script refreshes the open questions.
 
 type pageView struct {
 	Quiet   string // what the activity filter left off the page
@@ -199,13 +199,7 @@ func PageHTML(ovs []*Overview, now time.Time) []byte {
 	return pageHTML(ovs, now, 0)
 }
 
-func pageHTML(ovs []*Overview, now time.Time, quiet int) []byte {
-	v := pageView{Title: "drive"}
-	if quiet == 1 {
-		v.Quiet = "1 live batch hidden after five quiet days."
-	} else if quiet > 1 {
-		v.Quiet = fmt.Sprintf("%d live batches hidden after five quiet days.", quiet)
-	}
+func (v *pageView) questions(ovs []*Overview, now time.Time) ([]*Overview, []string) {
 	var shown []*Overview
 	for _, ov := range ovs {
 		if ov.Batch != nil {
@@ -214,6 +208,34 @@ func pageHTML(ovs []*Overview, now time.Time, quiet int) []byte {
 	}
 	v.Several = len(shown) > 1
 	names := pageNames(shown)
+	for i, ov := range shown {
+		for _, a := range ov.Asks {
+			av := askOf(ov, a, now)
+			if v.Several {
+				av.BatchTitle = names[i]
+			}
+			v.Asks = append(v.Asks, av)
+		}
+	}
+	return shown, names
+}
+
+func decisionsHTML(ovs []*Overview, now time.Time) ([]byte, error) {
+	var v pageView
+	v.questions(ovs, now)
+	var out bytes.Buffer
+	err := pageTemplate.ExecuteTemplate(&out, "decisions", v)
+	return out.Bytes(), err
+}
+
+func pageHTML(ovs []*Overview, now time.Time, quiet int) []byte {
+	v := pageView{Title: "drive"}
+	if quiet == 1 {
+		v.Quiet = "1 live batch hidden after five quiet days."
+	} else if quiet > 1 {
+		v.Quiet = fmt.Sprintf("%d live batches hidden after five quiet days.", quiet)
+	}
+	shown, names := v.questions(ovs, now)
 	switch len(shown) {
 	case 0:
 		v.Empty = "No recent live batches."
@@ -227,19 +249,10 @@ func pageHTML(ovs []*Overview, now time.Time, quiet int) []byte {
 				first = ov
 			}
 		}
-		v.Read = "Read at " + first.At.In(first.Zone).Format("15:04:05")
+		v.Read = "Sessions read at " + first.At.In(first.Zone).Format("15:04:05")
 	}
-	asks := 0
 	for i, ov := range shown {
 		bv := batchOf(ov, names[i], now)
-		for _, a := range ov.Asks {
-			av := askOf(ov, a, now)
-			if v.Several {
-				av.BatchTitle = names[i]
-			}
-			v.Asks = append(v.Asks, av)
-		}
-		asks += len(ov.Asks)
 		for _, g := range bv.Groups {
 			if g.Title != GroupPrompt && g.Title != GroupNext {
 				continue
@@ -253,7 +266,7 @@ func pageHTML(ovs []*Overview, now time.Time, quiet int) []byte {
 		v.Batches = append(v.Batches, bv)
 	}
 	if v.Several {
-		all := tabView{Anchor: "all", Name: "All", Sub: fmt.Sprintf("%d live batches, and what waits in each", len(shown)), Asks: asks}
+		all := tabView{Anchor: "all", Name: "All", Sub: fmt.Sprintf("%d live batches, and what waits in each", len(shown)), Asks: len(v.Asks)}
 		v.Tabs = append([]tabView{all}, v.Tabs...)
 	}
 	var out bytes.Buffer
@@ -310,18 +323,29 @@ func askOf(ov *Overview, a *batch.Ask, now time.Time) askView {
 	name := ov.Batch.Name
 	av := askView{ID: a.ID, Anchor: name + "/ask-" + a.ID, Batch: name, Session: a.Session, Asked: "asked " + when(a.At, now, ov.Zone),
 		Question: a.Question, Recommendation: a.Recommendation, IfUnanswered: a.IfUnanswered}
+	if a.Ref != "" {
+		av.Asked += ", replaces " + a.Ref
+	}
 	if a.Restated != nil {
 		av.Asked += ", restated " + when(a.Restated.At, now, ov.Zone)
 	}
 	if a.Session != "" {
 		av.Card = href(Anchor(name, a.Session))
+		m := batch.Find(ov.askMembers, a.Session)
+		card := Card{Member: m}
 		for _, g := range ov.Groups {
 			for _, c := range g.Cards {
-				if c.Member.Label == a.Session {
-					av.Goal = c.Member.Goal
-					av.Since = sinceTheAsk(ov, a, c, now)
+				if c.Member.Label == a.Session && (m == nil || m.SID == c.Member.SID && m.Block == c.Member.Block) {
+					card = c
+					if m != nil {
+						card.Member = m
+					}
 				}
 			}
+		}
+		if card.Member != nil {
+			av.Goal = card.Member.Goal
+			av.Since = sinceTheAsk(ov, a, card, now)
 		}
 	}
 	return av
@@ -668,8 +692,10 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 	if staged {
 		s.Stage, s.StageAt = stage.cell(), pageClock(stage.Step.At, now, ov.Zone)
 	}
-	for _, id := range c.Asks {
-		s.Asks = append(s.Asks, askLink{ID: id, Href: href(ov.Batch.Name + "/ask-" + id)})
+	for _, a := range ov.Asks {
+		if a.Session == m.Label {
+			s.Asks = append(s.Asks, askLink{ID: a.ID, Href: href(ov.Batch.Name + "/ask-" + a.ID)})
+		}
 	}
 
 	var opened, named []link

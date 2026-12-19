@@ -1,0 +1,13 @@
+$ drive brief A3
+exit 0
+--- stdout
+Needs you · b8
+
+A3 · batch · <1m
+Release today?
+Recommended — Wait for the checks.
+If unanswered — Testing continues.
+
+Still open · what happens while you decide
+A2 · S1 · 1h01m, restated <1m · replaces A1 · Stop the reply at once for web search? · The repair script is built; the production run waits for your word.
+--- stderr

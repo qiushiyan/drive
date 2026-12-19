@@ -476,16 +476,14 @@ type ListenCmd struct{}
 
 func (c *ListenCmd) Help() string {
 	return `
-A batch a Claude Code session drives (batch new, run from that session in
-Rex) is told of its sessions as a chat driver is: a minute after a turn
-ends, at once on a prompt or an error, and as the watchdog finds what needs
-it. Each wake waits in the batch until the listener takes it. Keep one
-listener running, in the background: it ends once wakes wait, taking them
-all, and prints each woken session as it stands now: its state and view, its
-goal, its reply, what its transcript shows of its stages and next:, then the
-listener to start again. A turn cut short by a prompt, an error or an
-interrupt shows only what it wrote itself. A stage marked requested is a
-request with no run seen; none of it says a stage is done.
+Keep one listener running in the background. It takes all waiting wakes
+together. If a session resumed, the listener makes sure a watch covers it.
+If that leaves nothing to handle, the same listener keeps waiting.
+
+For each session that needs you, read its state and view, goal, reply,
+transcript stages and next step. A turn cut short by a prompt, an error
+or an interrupt shows only what it wrote itself. A stage marked requested
+is a request with no run seen. Check completion before relying on a stage.
 
 When wakes wait and no listener runs, as after a Rex restart, the machine's
 watchdog types one line into the driver's own block, idle and with nothing
@@ -777,6 +775,20 @@ func (c *CleanupCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 	return cleanup(ctx, d, c.Session)
 }
 
+type BriefCmd struct {
+	Ask []string `arg:"" optional:"" help:"Show these open asks in full, such as A3 A4. Other open asks get one line each. Omit for all in full."`
+}
+
+func (c *BriefCmd) Run(ctx *kong.Context, d *drive.Driver) error {
+	brief, err := d.Brief(c.Ask)
+	if err != nil {
+		return err
+	}
+	d.Seen()
+	_, err = fmt.Fprint(ctx.Stdout, brief)
+	return err
+}
+
 type RecordCmd struct {
 	Grant   GrantCmd   `cmd:"" help:"Record authority the owner handed over, in their words, with what it covers."`
 	Ask     AskCmd     `cmd:"" help:"Record a question put to the owner, with its recommendation and what happens unanswered."`
@@ -1023,9 +1035,12 @@ Each session opens to its stages and history, including driver notes,
 closed sessions and answered questions. --batch or
 --driver shows one batch instead. It changes nothing. A session's anchor is
 the batch's name and its label, such as #2026-10-27/search, so a link opens
-that batch's tab and the session; #2026-10-27 opens the tab. A read is
-reused for 30 seconds; one that takes longer than 20 seconds is answered
-from the batch's record while it finishes.
+that batch's tab and the session. #2026-10-27 opens the tab.
+
+While visible, the page checks recorded questions every five seconds.
+Reload for session and pull request details. These reads are reused for
+30 seconds. After 20 seconds the page shows the batch record while the
+live read finishes.
 
 It runs until stopped, and exits once the drive binary it runs is
 replaced, so a supervisor such as launchd restarts it on the new one. It

@@ -397,11 +397,8 @@ func (d *Driver) Status(withProgress bool) (*Status, error) {
 	grants, asks, _ := batch.Records(evs)
 	out.Grants = grants
 	out.Overtaken = map[string]Overtaken{}
-	for _, a := range asks {
-		if a.Answer != nil {
-			continue
-		}
-		out.Asks = append(out.Asks, a)
+	out.Asks, _ = splitAsks(asks)
+	for _, a := range out.Asks {
 		if a.Session == "" {
 			continue
 		}

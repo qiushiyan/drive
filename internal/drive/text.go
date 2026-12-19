@@ -417,9 +417,9 @@ func (st *Status) Text(now time.Time) string {
 		b.WriteString(l + "\n")
 	}
 	for _, q := range st.Asks {
-		asked := ago(now.Sub(q.At))
-		if q.Restated != nil {
-			asked += ", restated " + ago(now.Sub(q.Restated.At))
+		asked := askAge(q, now)
+		if q.Ref != "" {
+			asked += ", replaces " + q.Ref
 		}
 		fmt.Fprintf(&b, "open ask %s for %s, %s: %s — unanswered: %s\n", q.ID, orDash(q.Session), asked, q.Question, q.IfUnanswered)
 		if o, ok := st.Overtaken[q.ID]; ok {

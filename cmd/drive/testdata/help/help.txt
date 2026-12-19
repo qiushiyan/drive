@@ -46,6 +46,8 @@ Flags:
 Commands:
   status                              Print every session in the batch, live: its state, stage, pull
                                       request, wake and view.
+  brief [<ask> ...]                   Print one decision brief from the batch record, with every
+                                      open question for the owner.
   read <session>                      Print a session's newest reply, where it stands, its view, and
                                       next: where its state decides it.
   wait <session>                      Block until a session's turn ends, then print how it ended.

@@ -1,0 +1,6 @@
+$ drive brief A1
+exit 1
+--- stdout
+--- stderr
+drive: error: A1 is not an open ask in batch b8
+next: read every open ask with drive --batch b8 brief

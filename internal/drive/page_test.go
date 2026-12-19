@@ -1099,3 +1099,63 @@ func TestPageExpiresOnlyAfterFiveDaysWithoutADriver(t *testing.T) {
 	}
 	check(srv.URL+"?batch=b1", false)
 }
+
+func TestDecisionsFollowTheRecordWithoutReadingSessions(t *testing.T) {
+	r, prog := pageBatch(t)
+	reads, prs := prog.reads.Load(), prog.prReads.Load()
+	srv := httptest.NewServer(drive.NewPage(r.d))
+	defer srv.Close()
+	fragment := srv.URL + "/decisions"
+	if code, _, body := get(t, fragment); code != 200 || !strings.Contains(body, "Merge before the baseline?") || prog.reads.Load() != reads || prog.prReads.Load() != prs {
+		t.Fatalf("cold decision read cost a live lookup or lost an ask: %d %s", code, body)
+	}
+	get(t, srv.URL)
+	reads, prs = prog.reads.Load(), prog.prReads.Load()
+	if _, err := r.d.Ask("W", "Import <March>?", "Yes", "Tests continue", "A1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.d.Restate("A2", "The rollout waits.", ""); err != nil {
+		t.Fatal(err)
+	}
+	_, _, body := get(t, srv.URL)
+	if !strings.Contains(body, "Import &lt;March&gt;?") || strings.Contains(body, "Waits on you: A1") || !strings.Contains(body, "Waits on you: A3") {
+		t.Fatal("the cached session read hid current questions")
+	}
+	r.w.Clock.Sleep(time.Minute)
+	code, h, body := get(t, fragment)
+	for _, want := range []string{"Import &lt;March&gt;?", "replaces A1", "Tests continue", "The rollout waits.", "Build the importer."} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q: %s", want, body)
+		}
+	}
+	if code != 200 || h.Get("Cache-Control") != "no-store" || strings.Contains(body, "Merge before the baseline?") || strings.Contains(body, "<script>") {
+		t.Fatalf("only current questions should be returned: %d %s", code, body)
+	}
+	if _, err := r.d.Answer("A3", "yes", "recommended", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, body := get(t, fragment); strings.Contains(body, "Import &lt;March&gt;?") || !strings.Contains(body, "Release tonight?") {
+		t.Fatal(body)
+	}
+	if prog.reads.Load() != reads || prog.prReads.Load() != prs {
+		t.Fatal("refresh did a live read")
+	}
+}
+
+func TestBriefGroupsCurrentDecisionsAndKeepsEarlierAsks(t *testing.T) {
+	r, prog := pageBatch(t)
+	reads, prs := prog.reads.Load(), prog.prReads.Load()
+	if _, err := r.d.Ask("W", "Add March?", "Yes", "Tests continue", "A1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.d.Ask("W", "Include April?", "No", "The release waits", ""); err != nil {
+		t.Fatal(err)
+	}
+	brief, err := r.d.Brief([]string{"A4", "A3"})
+	if err != nil || strings.Index(brief, "A3 · W") > strings.Index(brief, "A4 · W") || strings.Index(brief, "A4 · W") > strings.Index(brief, "A2 · batch") || strings.Contains(brief, "Merge before the baseline?") || !strings.Contains(brief, "replaces A1") || !strings.Contains(brief, "nothing releases") || strings.Count(brief, "Recommended") != 2 {
+		t.Fatalf("one brief in record order, older ask last: %s %v", brief, err)
+	}
+	if prog.reads.Load() != reads || prog.prReads.Load() != prs {
+		t.Fatal("a brief needs only the record")
+	}
+}

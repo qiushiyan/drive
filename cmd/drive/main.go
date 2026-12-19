@@ -26,6 +26,7 @@ type CLI struct {
 	Driver string `placeholder:"NAME" help:"Act in the batch this driver drives now; a chat driver's name is its webhook's. It may stand anywhere on the line."`
 
 	Status  StatusCmd  `cmd:"" help:"Print every session in the batch, live: its state, stage, pull request, wake and view."`
+	Brief   BriefCmd   `cmd:"" help:"Print one decision brief from the batch record, with every open question for the owner."`
 	Read    ReadCmd    `cmd:"" help:"Print a session's newest reply, where it stands, its view, and next: where its state decides it."`
 	Wait    WaitCmd    `cmd:"" help:"Block until a session's turn ends, then print how it ended."`
 	Listen  ListenCmd  `cmd:"" help:"Block until wakes wait for this terminal driver (Claude Code or Neon), then print where each woken session stands."`

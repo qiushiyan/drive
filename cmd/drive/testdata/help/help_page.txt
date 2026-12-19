@@ -11,9 +11,12 @@ Each session opens to its stages and history, including driver notes,
 closed sessions and answered questions. --batch or
 --driver shows one batch instead. It changes nothing. A session's anchor is
 the batch's name and its label, such as #2026-10-27/search, so a link opens
-that batch's tab and the session; #2026-10-27 opens the tab. A read is
-reused for 30 seconds; one that takes longer than 20 seconds is answered
-from the batch's record while it finishes.
+that batch's tab and the session. #2026-10-27 opens the tab.
+
+While visible, the page checks recorded questions every five seconds.
+Reload for session and pull request details. These reads are reused for
+30 seconds. After 20 seconds the page shows the batch record while the
+live read finishes.
 
 It runs until stopped, and exits once the drive binary it runs is
 replaced, so a supervisor such as launchd restarts it on the new one. It

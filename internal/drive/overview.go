@@ -17,15 +17,16 @@ import (
 // read live and what the record holds stay apart, so a park says when the
 // driver parked the session and why, beside what has happened since.
 type Overview struct {
-	Batch  *batch.Meta // nil when there is no current batch
-	Zone   *time.Location
-	At     time.Time     // when the reads began
-	Took   time.Duration // how long they took
-	Live   string        // why the sessions were not read live; "" when they were
-	Wakes  bool          // the batch wakes its driver, so a session with no wake armed goes unheard
-	Asks   []*batch.Ask  // questions put to the owner with no answer yet
-	Groups []Group       // the sessions, by where each stands, in the order the page shows them
-	Holds  []string
+	askMembers []*batch.Member // the decision list may be newer than the session cards
+	Batch      *batch.Meta     // nil when there is no current batch
+	Zone       *time.Location
+	At         time.Time     // when the reads began
+	Took       time.Duration // how long they took
+	Live       string        // why the sessions were not read live; "" when they were
+	Wakes      bool          // the batch wakes its driver, so a session with no wake armed goes unheard
+	Asks       []*batch.Ask  // questions put to the owner with no answer yet
+	Groups     []Group       // the sessions, by where each stands, in the order the page shows them
+	Holds      []string
 	// Unheard says the batch's driver is not answering its wakes, and what
 	// that holds back.
 	Unheard string
@@ -119,13 +120,7 @@ func (d *Driver) overviewOf(b *batch.Batch, live bool) (*Overview, error) {
 	}
 	ov.Leftovers = append(d.timersHeld(b, evs), d.leftoverLines(b)...)
 	grants, asks, notes := batch.Records(evs)
-	for _, a := range asks {
-		if a.Answer == nil {
-			ov.Asks = append(ov.Asks, a)
-		} else {
-			ov.Answered = append(ov.Answered, a)
-		}
-	}
+	ov.Asks, ov.Answered = splitAsks(asks)
 	ov.Grants = grants
 	for _, n := range notes {
 		if n.Session == "" {

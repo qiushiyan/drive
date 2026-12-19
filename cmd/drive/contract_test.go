@@ -467,6 +467,10 @@ func TestContractAsksOvertaken(t *testing.T) {
 	c.run("record-restate-settled", "record", "restate", "A1", "--if-unanswered", "it waits")
 	c.run("status-ask-restated", "status", "--quick")
 	c.run("log-asks", "log")
+	cli(c.app, "record", "ask", "-", "--question", "Release today?", "--recommendation", "Wait for the checks.", "--if-unanswered", "Testing continues.")
+	c.run("brief", "brief")
+	c.run("brief-new", "brief", "A3")
+	c.run("brief-replaced", "brief", "A1")
 }
 
 // A snippet whose one line starts a skill that runs only when typed, sent

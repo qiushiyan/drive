@@ -54,17 +54,27 @@ func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the page only reads", http.StatusMethodNotAllowed)
 		return
 	}
-	if r.URL.Path != "/" {
+	onlyAsks := r.URL.Path == "/decisions"
+	if r.URL.Path != "/" && !onlyAsks {
 		http.NotFound(w, r)
 		return
 	}
-	ovs, quiet, err := p.overviews(r.URL.Query().Get("batch"))
+	ovs, quiet, err := p.overviews(r.URL.Query().Get("batch"), onlyAsks)
 	if err != nil {
 		http.Error(w, "the batch could not be read: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store") // a reload asks again, and is answered within ReuseFor
+	if onlyAsks {
+		out, err := decisionsHTML(ovs, p.d.now())
+		if err != nil {
+			http.Error(w, "the decisions could not be read", http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write(out)
+		return
+	}
 	_, _ = w.Write(pageHTML(ovs, p.d.now(), quiet))
 }
 
@@ -72,14 +82,13 @@ func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // names, else recent live batches and the one a direct link names.
 // Batches are resolved once per visit and read at once, each on its own
 // deadline, so one slow batch keeps none of the others off the page.
-func (p *Page) overviews(linked string) ([]*Overview, int, error) {
+func (p *Page) overviews(linked string, onlyAsks bool) ([]*Overview, int, error) {
 	var bs []*batch.Batch
 	var quiet int
 	if p.d.BatchName != "" || p.d.DriverName != "" {
 		b, err := p.d.resolve()
 		if errors.Is(err, batch.ErrNoBatch) {
-			ov, err := p.d.Overview(false)
-			return []*Overview{ov}, 0, err
+			return []*Overview{{Zone: time.Local, At: p.d.now()}}, 0, nil
 		}
 		if err != nil {
 			return nil, 0, err
@@ -102,8 +111,26 @@ func (p *Page) overviews(linked string) ([]*Overview, int, error) {
 	ovs := make([]*Overview, len(bs))
 	var wg sync.WaitGroup
 	for i, b := range bs {
+		if onlyAsks {
+			// Never start or wait for a live read on a refresh.
+			p.mu.Lock()
+			var snapshot *Overview
+			if rs := p.reads[b.Meta.Name]; rs != nil && rs.last != nil {
+				snapshot = rs.last.ov
+			}
+			p.mu.Unlock()
+			ov, err := withDecisions(b, snapshot)
+			if err != nil {
+				return nil, 0, err
+			}
+			ovs[i] = ov
+			continue
+		}
 		wg.Go(func() {
 			ov, err := p.overview(b)
+			if err == nil {
+				ov, err = withDecisions(b, ov)
+			}
 			if err != nil {
 				ov = &Overview{Batch: &b.Meta, Zone: zoneOf(b), At: p.d.now(), Live: "its record could not be read: " + firstLine(err.Error())}
 			}
@@ -112,6 +139,23 @@ func (p *Page) overviews(linked string) ([]*Overview, int, error) {
 	}
 	wg.Wait()
 	return ovs, quiet, nil
+}
+
+// withDecisions overlays the log on a private copy. Session and PR reads
+// are shared across visitors and keep their original timestamp.
+func withDecisions(b *batch.Batch, snapshot *Overview) (*Overview, error) {
+	evs, err := b.Events()
+	if err != nil {
+		return nil, err
+	}
+	ov := Overview{Batch: &b.Meta, Zone: zoneOf(b)}
+	if snapshot != nil {
+		ov = *snapshot
+	}
+	_, asks, _ := batch.Records(evs)
+	ov.Asks, ov.Answered = splitAsks(asks)
+	ov.askMembers = batch.Members(evs)
+	return &ov, nil
 }
 
 // overview is b's last read if it is fresh, else what a read gives within
