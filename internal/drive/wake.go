@@ -349,7 +349,25 @@ func (d *Driver) Notify(watch, ref string, quiet time.Duration) (*Ending, error)
 		})
 		stays := err == nil && e.State == Done && len(e.Jobs) > 0 && !e.Covered
 		if watch != "" && d.Watches != nil && !stays {
-			d.Watches.Retire(watch)
+			if err == nil && e.Covered && b.Meta.Wake == batch.WakeSession {
+				// The listener may have renewed this watch after seeing the
+				// session resume. Either we retire first and it starts another,
+				// or we read the new turn ourselves.
+				var renewed bool
+				err = b.Locked(func(evs []batch.Event) error {
+					m := batch.Find(batch.Members(evs), e.Label)
+					renewed = m != nil && !m.Closed && m.Stand.Wakes() && m.Block == e.Block && !m.Wake.PostedSinceArmed()
+					if !renewed {
+						d.Watches.Retire(watch)
+					}
+					return nil
+				})
+				if renewed {
+					continue
+				}
+			} else {
+				d.Watches.Retire(watch)
+			}
 		}
 		if err != nil {
 			d.WatchFailed(ref, err)

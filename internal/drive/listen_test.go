@@ -929,3 +929,39 @@ func TestAResumedCarrierStillDeliversTheOtherDecision(t *testing.T) {
 		t.Fatalf("only B needs a decision: %+v %v", took, err)
 	}
 }
+
+// B's watch is still reading its previous ending when the listener sees
+// B resume. A still needs the driver, so the take is a normal delivery.
+func TestCarriedWatchDoesNotRetireAfterTheListenerSawWorkResume(t *testing.T) {
+	for _, afterPlan := range []bool{false, true} {
+		r, _ := sessionRig(t)
+		a, b := adopted(t, r, "A"), adopted(t, r, "B")
+		done(a, "check", "Release today?")
+		if afterPlan {
+			b.Busy("build")
+			b.Ask("build")
+		} else {
+			done(b, "build", "Built.")
+		}
+		if e := watch(t, r, a, "A"); len(e.Also) != 1 {
+			t.Fatal("B should travel with A")
+		}
+		resume := func() {
+			b.TaskNotification()
+			took, err := r.d.Listen()
+			if err != nil || len(took.Woken) != 1 || !strings.Contains(took.Text(), "Release today?") {
+				t.Fatalf("only A needs the driver: %+v %v", took, err)
+			}
+		}
+		r.w.OnCapture = resume
+		if afterPlan {
+			// The prompt screen is read after the watch decided to retire.
+			r.w.OnCapture = func() { r.w.OnCapture = resume }
+		}
+		r.w.Clock.At(r.w.Clock.Now().Add(20*time.Second), func() { b.Done("Ship the update?") })
+		r.w.Clock.At(r.w.Clock.Now().Add(5*time.Minute), func() { t.Fatal("B's decision never arrived") })
+		if e := watch(t, r, b, "B"); e.Covered || e.Reply != "Ship the update?" {
+			t.Fatalf("watch retired on the earlier result: covered=%t, reply=%q", e.Covered, e.Reply)
+		}
+	}
+}

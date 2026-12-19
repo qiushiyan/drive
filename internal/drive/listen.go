@@ -235,17 +235,21 @@ func (d *Driver) watchResumed(b *batch.Batch, m *batch.Member, reg batch.Registr
 		return err
 	}
 	defer release()
-	evs, err := b.Events()
-	if err != nil {
-		return err
-	}
-	now, ok := batch.Driving(evs)
-	current := batch.Find(batch.Members(evs), m.Label)
-	if !ok || now.SID != reg.SID || now.Handoffs != reg.Handoffs || current == nil ||
-		current.Closed || !current.Stand.Wakes() || current.Block != m.Block || current.SID != m.SID {
-		return fmt.Errorf("the driver or session changed")
-	}
-	return d.arm(b, m.Label, m.Block)
+	return b.Locked(func(evs []batch.Event) error {
+		now, ok := batch.Driving(evs)
+		current := batch.Find(batch.Members(evs), m.Label)
+		if !ok || now.SID != reg.SID || now.Handoffs != reg.Handoffs || current == nil ||
+			current.Closed || !current.Stand.Wakes() || current.Block != m.Block || current.SID != m.SID {
+			return fmt.Errorf("the driver or session changed")
+		}
+		// A carried watch can be about to retire on its previous view.
+		// Renew its responsibility in log order, even when it is alive.
+		// Notify checks that order under this same lock before retiring.
+		if current.Wake.PostedSinceArmed() && d.Watches.Alive(watchName(b, m.Block)) {
+			return b.Append(batch.Event{At: d.now(), Kind: batch.KindWatch, Session: m.Label, Block: m.Block})
+		}
+		return d.arm(b, m.Label, m.Block)
+	})
 }
 
 // sessionNow is a woken session as it stands now, with what to run.
