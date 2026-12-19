@@ -402,9 +402,12 @@ func batchOf(ov *Overview, title string, now time.Time) batchView {
 	if l := m.RexSession; l != "" && !strings.HasPrefix(l, "session:") {
 		bv.Rex = l
 	}
-	if ov.Live != "" {
+	switch {
+	case !ov.lastRead.IsZero():
+		bv.Live = "Not read live: " + ov.Live + ". What follows is its last read, from " + ov.lastRead.In(ov.Zone).Format("15:04:05") + "."
+	case ov.Live != "":
 		bv.Live = "Not read live: " + ov.Live + ". What follows is what the batch's record holds."
-	} else {
+	default:
 		bv.Read = fmt.Sprintf("Read at %s, in %s.", ov.At.In(ov.Zone).Format("15:04:05"), ov.Took.Round(100*time.Millisecond))
 	}
 	bv.Health = healthOf(ov, now)
@@ -597,6 +600,11 @@ func healthOf(ov *Overview, now time.Time) []healthView {
 
 func decisionHealth(ov *Overview) healthView {
 	decided := healthView{Title: "Your decisions", Value: "None asked yet", DecisionBatch: ov.Batch.Name}
+	if ov.recordUnread {
+		decided.Value, decided.Alert = "Not read now", true
+		decided.Sub = "the record could not be read, so its questions are as last read"
+		return decided
+	}
 	took := map[string]int{}
 	for _, a := range ov.Answered {
 		took[a.Answer.Took]++

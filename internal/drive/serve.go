@@ -113,15 +113,10 @@ func (p *Page) overviews(linked string, onlyAsks bool) ([]*Overview, int, error)
 	for i, b := range bs {
 		if onlyAsks {
 			// Never start or wait for a live read on a refresh.
-			p.mu.Lock()
-			var snapshot *Overview
-			if rs := p.reads[b.Meta.Name]; rs != nil && rs.last != nil {
-				snapshot = rs.last.ov
-			}
-			p.mu.Unlock()
-			ov, err := withDecisions(b, snapshot)
+			last := p.lastRead(b)
+			ov, err := withDecisions(b, last)
 			if err != nil {
-				return nil, 0, err
+				ov = recordUnread(b, last, err, p.d.now())
 			}
 			ovs[i] = ov
 			continue
@@ -132,13 +127,37 @@ func (p *Page) overviews(linked string, onlyAsks bool) ([]*Overview, int, error)
 				ov, err = withDecisions(b, ov)
 			}
 			if err != nil {
-				ov = &Overview{Batch: &b.Meta, Zone: zoneOf(b), At: p.d.now(), Live: "its record could not be read: " + firstLine(err.Error())}
+				ov = recordUnread(b, p.lastRead(b), err, p.d.now())
 			}
 			ovs[i] = ov
 		})
 	}
 	wg.Wait()
 	return ovs, quiet, nil
+}
+
+// lastRead is b's newest live read, nil before the first.
+func (p *Page) lastRead(b *batch.Batch) *Overview {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if rs := p.reads[b.Meta.Name]; rs != nil && rs.last != nil {
+		return rs.last.ov
+	}
+	return nil
+}
+
+// recordUnread is b once its log cannot be read: its questions as last read
+// stay beside the reason, since an empty list would tell the owner nothing
+// waits on them, and the other batches read on.
+func recordUnread(b *batch.Batch, last *Overview, err error, now time.Time) *Overview {
+	ov := Overview{Batch: &b.Meta, Zone: zoneOf(b), At: now}
+	if last != nil {
+		ov = *last
+		ov.lastRead = last.At
+	}
+	ov.Live = "its record could not be read: " + firstLine(err.Error())
+	ov.recordUnread = true
+	return &ov
 }
 
 // withDecisions overlays the log on a private copy. Session and PR reads

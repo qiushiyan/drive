@@ -559,9 +559,16 @@ func TestThePageShowsEveryDriversBatch(t *testing.T) {
 	}
 	defer os.Chmod(log, 0o644)
 	if code, _, body := get(t, srv.URL); code != 200 || !strings.Contains(body, "Not read live: its record could not be read") ||
-		!strings.Contains(body, `<span class="tab-name">itell</span><span class="warn" title="not read live">!</span>`) ||
+		!strings.Contains(body, `<span class="tab-name">itell</span><span class="count" title="questions waiting on you">1</span><span class="warn" title="not read live">!</span>`) ||
+		!strings.Contains(body, "What follows is its last read, from ") ||
 		!strings.Contains(body, "Build the importer.") {
 		t.Fatalf("an unreadable batch keeps none of the others off the page: %d\n%s", code, body)
+	}
+	// A refresh fails no other batch either, and keeps the unreadable one's
+	// questions as last read: an empty list would say nothing waits.
+	if code, _, frag := get(t, srv.URL+"/decisions"); code != 200 || !strings.Contains(frag, "Merge before the baseline?") ||
+		!strings.Contains(frag, "Take the payment milestone first?") || !strings.Contains(frag, "Not read now") {
+		t.Fatalf("one unreadable record stops no refresh: %d\n%s", code, frag)
 	}
 	os.Chmod(log, 0o644)
 
