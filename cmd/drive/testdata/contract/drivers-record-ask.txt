@@ -2,4 +2,5 @@ $ drive --driver session-driver record ask ON --question Go on? --recommendation
 exit 0
 --- stdout
 recorded ask A1
+next: once this turn's questions are all recorded, show them to the owner in one message: drive --batch 2026-10-27 brief A1, adding the IDs of any others you recorded
 --- stderr

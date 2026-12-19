@@ -2,4 +2,5 @@ $ drive record ask - --question Release tonight? --if-unanswered it waits
 exit 0
 --- stdout
 recorded ask A2
+next: once this turn's questions are all recorded, show them to the owner in one message: drive --batch b1 brief A2, adding the IDs of any others you recorded
 --- stderr

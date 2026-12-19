@@ -6,10 +6,10 @@ Keep one listener running in the background. It takes all waiting wakes
 together. If a session resumed, the listener makes sure a watch covers it.
 If that leaves nothing to handle, the same listener keeps waiting.
 
-For each session that needs you, read its state and view, goal, reply,
-transcript stages and next step. A turn cut short by a prompt, an error
-or an interrupt shows only what it wrote itself. A stage marked requested
-is a request with no run seen. Check completion before relying on a stage.
+For each woken session, read its state and view, goal, reply, transcript
+stages and next step. A turn cut short by a prompt, an error or an
+interrupt shows only what it wrote itself. A stage marked requested is a
+request with no run seen. Check completion before relying on a stage.
 
 When wakes wait and no listener runs, as after a Rex restart, the machine's
 watchdog types one line into the driver's own block, idle and with nothing

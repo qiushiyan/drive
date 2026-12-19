@@ -3,4 +3,5 @@ exit 0
 --- stdout
 arrived ON: Go on, as you recommend.; wake armed
 recorded answer A1
+No open questions in batch 2026-10-27.
 --- stderr

@@ -2,4 +2,6 @@ $ drive record answer A1 --source yes --took amended --explained
 exit 0
 --- stdout
 recorded answer A1
+Still open · what happens while you decide
+A2 · batch · <1m · Release tonight? · it waits
 --- stderr

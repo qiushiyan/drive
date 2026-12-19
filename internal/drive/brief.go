@@ -45,18 +45,12 @@ func (d *Driver) Brief(ids []string) (string, error) {
 	if len(open) == 0 {
 		return "No open questions in batch " + b.Meta.Name + ".\n", nil
 	}
-	now := d.now()
+	now, zone := d.now(), b.Zone()
 	members := batch.Members(evs)
 	var full, reminders strings.Builder
 	fmt.Fprintf(&full, "Needs you · %s\n", b.Meta.Name)
 	for _, a := range open {
-		head := strings.Join([]string{a.ID, cmp.Or(a.Session, "batch"), askAge(a, now)}, " · ")
-		if a.Ref != "" {
-			head += " · replaces " + a.Ref
-		}
-		if o := overtakenOf(a, batch.Find(members, a.Session), nil, nil); !o.Closed.IsZero() {
-			head += " · session closed since " + stoodWord(a)
-		}
+		head := askHead(a, batch.Find(members, a.Session), now, zone)
 		if len(ids) == 0 || slices.Contains(ids, a.ID) {
 			fmt.Fprintf(&full, "\n%s\n%s\n", head, a.Question)
 			if a.Recommendation != "" {
@@ -64,14 +58,95 @@ func (d *Driver) Brief(ids []string) (string, error) {
 			}
 			fmt.Fprintf(&full, "If unanswered — %s\n", a.IfUnanswered)
 		} else {
-			fmt.Fprintf(&reminders, "%s · %s · %s\n", head, clip(oneLine(a.Question), 80), oneLine(a.IfUnanswered))
+			reminders.WriteString(reminder(a, head))
 		}
 	}
 	if reminders.Len() > 0 {
-		full.WriteString("\nStill open · what happens while you decide\n")
+		full.WriteString("\n" + stillOpenHead + "\n")
 		full.WriteString(reminders.String())
 	}
 	return full.String(), nil
+}
+
+const stillOpenHead = "Still open · what happens while you decide"
+
+// Remaining is what an answer leaves the owner, a line per open ask: a
+// driver relays it in one line rather than printing a brief again.
+func (d *Driver) Remaining() string {
+	b, err := d.Batch()
+	if err != nil {
+		return ""
+	}
+	evs, err := b.Events()
+	if err != nil {
+		return ""
+	}
+	_, asks, _ := batch.Records(evs)
+	open, _ := splitAsks(asks)
+	if len(open) == 0 {
+		return "No open questions in batch " + b.Meta.Name + ".\n"
+	}
+	now, zone := d.now(), b.Zone()
+	members := batch.Members(evs)
+	var out strings.Builder
+	out.WriteString(stillOpenHead + "\n")
+	for _, a := range open {
+		out.WriteString(reminder(a, askHead(a, batch.Find(members, a.Session), now, zone)))
+	}
+	return out.String()
+}
+
+// BriefNext is what follows a question recorded or restated: the owner hears
+// a turn's questions together, once every one of them is on record.
+func (d *Driver) BriefNext(id string) string {
+	return "once this turn's questions are all recorded, show them to the owner in one message: " + d.run("brief", id) + ", adding the IDs of any others you recorded"
+}
+
+// askHead is an ask's line of facts: its ID, the session it sits with, how
+// long it has stood, what it replaces, and what waiting on it costs as the
+// record shows it.
+func askHead(a *batch.Ask, m *batch.Member, now time.Time, zone *time.Location) string {
+	parts := []string{a.ID, cmp.Or(a.Session, "batch"), askAge(a, now)}
+	if a.Ref != "" {
+		parts = append(parts, "replaces "+a.Ref)
+	}
+	if w := meanwhile(a, m, now, zone); w != "" {
+		parts = append(parts, w)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// meanwhile is what the record says the ask's session does while the ask
+// waits: closed since, parked, with its owner, or given a step since. A
+// driver's words in --if-unanswered date from the ask; these read the log as
+// it stands, with no live read.
+func meanwhile(a *batch.Ask, m *batch.Member, now time.Time, zone *time.Location) string {
+	if m == nil {
+		return ""
+	}
+	switch {
+	case m.Closed:
+		if o := overtakenOf(a, m, nil, nil); !o.Closed.IsZero() {
+			return "session closed since " + stoodWord(a)
+		}
+		return ""
+	case m.Stand.Custody == batch.Parked:
+		w := "parked for " + ago(now.Sub(m.Stand.At))
+		if !m.Stand.Until.IsZero() {
+			w += ", next look " + clock(m.Stand.Until, zone, now)
+		}
+		return w
+	case m.Stand.Custody == batch.Yielded:
+		return "with you for " + ago(now.Sub(m.Stand.At))
+	case m.LastSend != nil && batch.Delivered(m.LastSend.Outcome) && m.LastSend.At.After(a.Stood()):
+		return "step sent " + ago(now.Sub(m.LastSend.At)) + " ago"
+	}
+	return ""
+}
+
+// reminder is an ask on one line, behind its head.
+func reminder(a *batch.Ask, head string) string {
+	return fmt.Sprintf("%s · %s · %s\n", head, clip(oneLine(a.Question), 80), oneLine(a.IfUnanswered))
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

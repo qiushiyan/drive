@@ -480,10 +480,10 @@ Keep one listener running in the background. It takes all waiting wakes
 together. If a session resumed, the listener makes sure a watch covers it.
 If that leaves nothing to handle, the same listener keeps waiting.
 
-For each session that needs you, read its state and view, goal, reply,
-transcript stages and next step. A turn cut short by a prompt, an error
-or an interrupt shows only what it wrote itself. A stage marked requested
-is a request with no run seen. Check completion before relying on a stage.
+For each woken session, read its state and view, goal, reply, transcript
+stages and next step. A turn cut short by a prompt, an error or an
+interrupt shows only what it wrote itself. A stage marked requested is a
+request with no run seen. Check completion before relying on a stage.
 
 When wakes wait and no listener runs, as after a Rex restart, the machine's
 watchdog types one line into the driver's own block, idle and with nothing
@@ -840,10 +840,13 @@ type AskCmd struct {
 
 func (c *AskCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 	id, err := d.Ask(strings.TrimPrefix(c.Session, "-"), c.Question, c.Recommendation, c.IfUnanswered, c.Replaces)
-	if err := recorded(ctx.Stdout, "ask", id, err); err != nil || c.Replaces == "" {
+	if err := recorded(ctx.Stdout, "ask", id, err); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(ctx.Stdout, "recorded %s moot, replaced by %s\n", c.Replaces, id)
+	if c.Replaces != "" {
+		fmt.Fprintf(ctx.Stdout, "recorded %s moot, replaced by %s\n", c.Replaces, id)
+	}
+	_, err = fmt.Fprintf(ctx.Stdout, "next: %s\n", d.BriefNext(id))
 	return err
 }
 
@@ -871,10 +874,14 @@ func (c *RestateCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 		return err
 	}
 	if c.Session != "" {
-		_, err := fmt.Fprintf(ctx.Stdout, "recorded restate %s: it waits with %s now\n", c.Ask, c.Session)
-		return err
+		fmt.Fprintf(ctx.Stdout, "recorded restate %s: it waits with %s now\n", c.Ask, c.Session)
+	} else {
+		fmt.Fprintf(ctx.Stdout, "recorded restate %s\n", c.Ask)
 	}
-	_, err := fmt.Fprintf(ctx.Stdout, "recorded restate %s\n", c.Ask)
+	if strings.TrimSpace(c.IfUnanswered) == "" {
+		return nil // the same question, waiting with another session
+	}
+	_, err := fmt.Fprintf(ctx.Stdout, "next: %s\n", d.BriefNext(c.Ask))
 	return err
 }
 
@@ -912,6 +919,7 @@ func (c *AnswerCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 		if err := recorded(ctx.Stdout, "answer", id, err); err != nil {
 			return err
 		}
+		_, _ = io.WriteString(ctx.Stdout, d.Remaining())
 		if next := d.LeftParked(id); next != "" {
 			fmt.Fprintf(ctx.Stdout, "next: %s\n", next)
 		}
@@ -923,6 +931,7 @@ func (c *AnswerCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 	}
 	if id != "" {
 		_ = recorded(ctx.Stdout, "answer", id, nil)
+		_, _ = io.WriteString(ctx.Stdout, d.Remaining())
 	}
 	return err
 }
