@@ -284,7 +284,7 @@ a.chip { text-decoration: none; }
 {{- with .Live}}
 <p class="banner">{{.}}</p>
 {{- end}}
-<ul>{{range .Health}}<li>{{.Title}}: <b>{{.Value}}</b>{{with .Sub}}, {{.}}{{end}}</li>{{end}}</ul>
+<ul>{{range .Health}}{{template "summary" .}}{{end}}</ul>
 </a>
 {{- end}}
 </div>
@@ -305,7 +305,7 @@ a.chip { text-decoration: none; }
 {{- with .Read}}
 <p class="read">{{.}}</p>
 {{- end}}
-<dl class="health">{{range .Health}}<div{{if .Alert}} class="alert"{{end}}><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Sub}}<small>{{.}}</small>{{end}}</dd></div>{{end}}</dl>
+<dl class="health">{{range .Health}}{{template "detail" .}}{{end}}</dl>
 {{- with .Segs}}
 <div><span class="bar" aria-hidden="true">{{range .}}<span class="st-{{.Kind}}" style="flex-grow: {{.N}}"></span>{{end}}</span><ul class="legend">{{range .}}<li class="st-{{.Kind}}"><b>{{.N}}</b> {{.Title}}</li>{{end}}</ul></div>
 {{- end}}
@@ -378,10 +378,16 @@ a.chip { text-decoration: none; }
 <footer>{{with .Quiet}}{{.}} {{end}}Questions refresh every five seconds while visible. Reload for session and pull request details, cached for 30 seconds.</footer>
 </main>
 </div>
-{{define "decisions"}}<div class="asks">
+{{define "summary"}}<li{{with .DecisionBatch}} data-summary="{{.}}"{{end}}>{{.Title}}: <b>{{.Value}}</b>{{with .Sub}}, {{.}}{{end}}</li>{{end}}
+{{define "detail"}}<div{{with .DecisionBatch}} data-summary="{{.}}"{{end}}{{if .Alert}} class="alert"{{end}}><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Sub}}<small>{{.}}</small>{{end}}</dd></div>{{end}}
+{{define "decisions"}}
+{{- range .Decisions}}
+<template data-totals="{{.DecisionBatch}}">{{template "summary" .}}{{template "detail" .}}</template>
+{{- end}}
+<div class="asks">
 {{- range .Asks}}
 <article class="ask" id="{{.Anchor}}" data-batch="{{.Batch}}">
-<p class="ask-head"><span class="ask-id">{{.ID}}</span>{{with .BatchTitle}}<span class="bt">{{.}}</span>{{end}}{{if .Session}}<a href="{{.Card}}">{{.Session}}</a>{{else}}<span>the whole batch</span>{{end}}<span>{{.Asked}}</span></p>
+<p class="ask-head"><span class="ask-id">{{.ID}}</span>{{with .BatchTitle}}<span class="bt">{{.}}</span>{{end}}{{if .Card}}<a href="{{.Card}}">{{.Session}}</a>{{else if .Session}}<span>{{.Session}} · reload for session details</span>{{else}}<span>the whole batch</span>{{end}}<span>{{.Asked}}</span></p>
 {{- with .Goal}}
 <p class="ask-goal">{{.}}</p>
 {{- end}}
@@ -473,12 +479,22 @@ a.chip { text-decoration: none; }
       if (badge && n) badge.textContent = n;
       else if (badge) badge.remove();
     });
+    decisions.querySelectorAll("[data-totals]").forEach(function (record) {
+      document.querySelectorAll("[data-summary]").forEach(function (row) {
+        if (row.dataset.summary === record.dataset.totals) {
+          row.replaceWith(record.content.querySelector(row.localName).cloneNode(true));
+        }
+      });
+    });
     document.querySelectorAll(".chip.ask").forEach(function (chip) { chip.remove(); });
     asks.forEach(function (a) {
       var link = a.querySelector(".ask-head a");
       if (!link) return;
       var strip = document.getElementById(decodeURIComponent(link.hash.slice(1)));
-      if (!strip) return;
+      if (!strip || !strip.matches(".strip")) {
+        link.replaceWith(link.textContent + " · reload for session details");
+        return;
+      }
       var chip = document.createElement("a");
       chip.className = "chip ask";
       chip.setAttribute("href", "#" + a.id);

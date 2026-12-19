@@ -19,15 +19,16 @@ import (
 // template lays it out and the script refreshes the open questions.
 
 type pageView struct {
-	Quiet   string // what the activity filter left off the page
-	Title   string
-	Read    string // when the page's batches were read
-	Several bool   // several batches, each a tab, with All beside them
-	Tabs    []tabView
-	Asks    []askView  // every open ask of every batch shown, each once
-	Waiting []waitView // the sessions waiting on their driver, every batch's
-	Batches []batchView
-	Empty   string // what to say when there is nothing to show
+	Quiet     string // what the activity filter left off the page
+	Title     string
+	Read      string // when the page's batches were read
+	Several   bool   // several batches, each a tab, with All beside them
+	Tabs      []tabView
+	Decisions []healthView // per-batch decision totals read with the open questions
+	Asks      []askView    // every open ask of every batch shown, each once
+	Waiting   []waitView   // the sessions waiting on their driver, every batch's
+	Batches   []batchView
+	Empty     string // what to say when there is nothing to show
 }
 
 // tabView is a batch's tab, or All's.
@@ -49,7 +50,8 @@ type segView struct {
 
 type healthView struct {
 	Title, Value, Sub string
-	Alert             bool // something the owner should look at
+	DecisionBatch     string // nonempty for the summary refreshed with the questions
+	Alert             bool   // something the owner should look at
 }
 
 // batchView is one batch's section of the page.
@@ -209,6 +211,7 @@ func (v *pageView) questions(ovs []*Overview, now time.Time) ([]*Overview, []str
 	v.Several = len(shown) > 1
 	names := pageNames(shown)
 	for i, ov := range shown {
+		v.Decisions = append(v.Decisions, decisionHealth(ov))
 		for _, a := range ov.Asks {
 			av := askOf(ov, a, now)
 			if v.Several {
@@ -253,6 +256,7 @@ func pageHTML(ovs []*Overview, now time.Time, quiet int) []byte {
 	}
 	for i, ov := range shown {
 		bv := batchOf(ov, names[i], now)
+		bv.Health = append(bv.Health, v.Decisions[i])
 		for _, g := range bv.Groups {
 			if g.Title != GroupPrompt && g.Title != GroupNext {
 				continue
@@ -330,12 +334,12 @@ func askOf(ov *Overview, a *batch.Ask, now time.Time) askView {
 		av.Asked += ", restated " + when(a.Restated.At, now, ov.Zone)
 	}
 	if a.Session != "" {
-		av.Card = href(Anchor(name, a.Session))
 		m := batch.Find(ov.askMembers, a.Session)
 		card := Card{Member: m}
 		for _, g := range ov.Groups {
 			for _, c := range g.Cards {
 				if c.Member.Label == a.Session && (m == nil || m.SID == c.Member.SID && m.Block == c.Member.Block) {
+					av.Card = href(Anchor(name, a.Session))
 					card = c
 					if m != nil {
 						card.Member = m
@@ -588,7 +592,11 @@ func healthOf(ov *Overview, now time.Time) []healthView {
 	}
 	out = append(out, prs)
 
-	decided := healthView{Title: "Your decisions", Value: "None asked yet"}
+	return out
+}
+
+func decisionHealth(ov *Overview) healthView {
+	decided := healthView{Title: "Your decisions", Value: "None asked yet", DecisionBatch: ov.Batch.Name}
 	took := map[string]int{}
 	for _, a := range ov.Answered {
 		took[a.Answer.Took]++
@@ -607,8 +615,7 @@ func healthOf(ov *Overview, now time.Time) []healthView {
 		}
 		decided.Sub = strings.Join(sub, ", ")
 	}
-	out = append(out, decided)
-	return out
+	return decided
 }
 
 // actedWords is what a driver did, in a few words.

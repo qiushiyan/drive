@@ -1134,7 +1134,8 @@ func TestDecisionsFollowTheRecordWithoutReadingSessions(t *testing.T) {
 	if _, err := r.d.Answer("A3", "yes", "recommended", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, body := get(t, fragment); strings.Contains(body, "Import &lt;March&gt;?") || !strings.Contains(body, "Release tonight?") {
+	if _, _, body := get(t, fragment); strings.Contains(body, "Import &lt;March&gt;?") || !strings.Contains(body, "Release tonight?") ||
+		!strings.Contains(body, "1 answered") || !strings.Contains(body, "1 open") {
 		t.Fatal(body)
 	}
 	if prog.reads.Load() != reads || prog.prReads.Load() != prs {
@@ -1157,5 +1158,26 @@ func TestBriefGroupsCurrentDecisionsAndKeepsEarlierAsks(t *testing.T) {
 	}
 	if prog.reads.Load() != reads || prog.prReads.Load() != prs {
 		t.Fatal("a brief needs only the record")
+	}
+}
+
+func TestDecisionForANewMemberHasNoLinkToAMissingCard(t *testing.T) {
+	r, _ := pageBatch(t)
+	srv := httptest.NewServer(drive.NewPage(r.d))
+	defer srv.Close()
+	get(t, srv.URL)
+	adopted(t, r, "U")
+	if _, err := r.d.Ask("U", "Add April?", "Yes", "March continues", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"", "/decisions"} {
+		_, _, html := get(t, srv.URL+path)
+		if !strings.Contains(html, "Add April?") || strings.Contains(html, `href="#b1/U"`) {
+			t.Fatalf("missing question or dead link at %s", path)
+		}
+	}
+	r.w.Clock.Sleep(time.Minute)
+	if _, _, html := get(t, srv.URL); !strings.Contains(html, `href="#b1/U"`) || !strings.Contains(html, `id="b1/U"`) {
+		t.Fatal("the new card should be linked after a full read")
 	}
 }
