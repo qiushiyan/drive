@@ -249,6 +249,15 @@ func TestACodexThreadReadsAcrossItsContinuations(t *testing.T) {
 	if err != nil || len(f.Prompts) != 1 || f.Prompts[0].Text != "start over" || f.Reply.Text != "started over" {
 		t.Fatalf("after the second rewind: %+v, %v", f.Prompts, err)
 	}
+	// A rewind to the first prompt keeps nothing, and Codex 0.179.0 writes
+	// that continuation with no history_base (seen live: the first turn was
+	// refused by a content filter, then edited and sent again).
+	again := filepath.Join(day, "rollout-2026-12-14T16-00-00-"+id+"_01a27515-0000-7000-8000-000000000002.jsonl")
+	write(t, again, row("session_meta", `{"id":"`+id+`","cwd":"/w/a","source":"vscode","thread_source":"user"}`)+started+user("u5", "build it again")+agent("a5", "built again")+done)
+	f, err = ReadTranscript(base)
+	if err != nil || len(f.Prompts) != 1 || f.Prompts[0].Text != "build it again" || f.Reply.Text != "built again" {
+		t.Fatalf("after a rewind to the first prompt: %+v, %v", f.Prompts, err)
+	}
 }
 
 func write(t *testing.T, path, body string) {

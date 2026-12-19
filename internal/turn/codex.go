@@ -196,8 +196,9 @@ func (f *Frontier) applyCodex(t *codexTurn, r codexRow, seq int) {
 // continuations a rewind writes beside it, oldest first: each continuation
 // keeps the first end_ordinal_exclusive rows of the history before it (its
 // session_meta's history_base) and goes on from there, as Codex 0.177.4
-// wrote one after a turn was edited (5378 rows of 5386 kept). One path is
-// one file read whole.
+// wrote one after a turn was edited (5378 rows of 5386 kept). A rewind to
+// the first prompt keeps nothing, and Codex 0.179.0 writes it with no
+// history_base. One path is one file read whole.
 func ReadHistory(paths []string) (Frontier, error) {
 	type segment struct {
 		path  string
@@ -213,6 +214,9 @@ func ReadHistory(paths []string) (Frontier, error) {
 			// Cut the history before it to the rows it keeps.
 			var kept []segment
 			for _, s := range segs {
+				if keep == 0 {
+					break
+				}
 				n := s.lines
 				if n < 0 {
 					c, err := countLines(s.path)
@@ -257,7 +261,7 @@ func ReadHistory(paths []string) (Frontier, error) {
 }
 
 // historyBase is how many rows of the history before it a continuation
-// keeps, from its first row.
+// keeps, from its first row: none when its session_meta names no base.
 func historyBase(path string) (int, bool) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -269,13 +273,20 @@ func historyBase(path string) (int, bool) {
 		return 0, false
 	}
 	var row struct {
+		Type    string `json:"type"`
 		Payload struct {
 			HistoryBase *struct {
 				End *int `json:"end_ordinal_exclusive"`
 			} `json:"history_base"`
 		} `json:"payload"`
 	}
-	if json.Unmarshal(line, &row) != nil || row.Payload.HistoryBase == nil || row.Payload.HistoryBase.End == nil {
+	if json.Unmarshal(line, &row) != nil || row.Type != "session_meta" {
+		return 0, false
+	}
+	if row.Payload.HistoryBase == nil {
+		return 0, true
+	}
+	if row.Payload.HistoryBase.End == nil {
 		return 0, false
 	}
 	return *row.Payload.HistoryBase.End, true
