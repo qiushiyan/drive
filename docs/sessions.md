@@ -1,6 +1,6 @@
 # Acting on a session
 
-`drive` is the mechanics of driving coding-agent sessions (Claude Code, Antigravity CLI / Neon and Codex) in Rex for a driver standing in for their owner: a chat bot woken by webhook, or a Claude Code or Antigravity CLI session. It reads where a session stands, sends its next step, answers its prompts and says when its turn ends. What to send, and when, stays the driver's judgment, which the drive-session skill in the dotfiles repository teaches; drive's side of that division is the `next:` each message ends with, the command to run on the session as it stands. This doc is how one action on one session works; `docs/batches.md` is the record those actions keep and the wakes that bring the driver back.
+`drive` is the mechanics of driving coding-agent sessions (Claude Code, Antigravity CLI / Neon and Codex) in Rex for a driver standing in for their owner: a Claude Code session (an Antigravity CLI session, or a chat bot woken by webhook, is still accepted but no longer drives). It reads where a session stands, sends its next step, answers its prompts and says when its turn ends. What to send, and when, stays the driver's judgment, which the drive-session skill in the dotfiles repository teaches; drive's side of that division is the `next:` each message ends with, the command to run on the session as it stands. This doc is how one action on one session works; `docs/batches.md` is the record those actions keep and the wakes that bring the driver back.
 
 ## Multi-harness seam (`internal/harness`)
 
