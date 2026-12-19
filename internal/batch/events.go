@@ -497,7 +497,7 @@ func Hearings(evs []Event, now time.Time) Hearing {
 			h.Heard, h.Strikes, h.Since, h.Last = e.At, 0, time.Time{}, time.Time{}
 		case e.Kind == KindWake && e.Via == "":
 			p := result[i+1]
-			if p != nil && heardAt > p.began && e.Delivered() {
+			if p != nil && (p.Resumed || heardAt > p.began && e.Delivered()) {
 				continue // a run answered before its post returned
 			}
 			h.Last = e.At

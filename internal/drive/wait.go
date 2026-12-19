@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/qiushiyan/drive/internal/batch"
+	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/session"
 	"github.com/qiushiyan/drive/internal/turn"
@@ -89,6 +90,9 @@ func (d *Driver) wait(ref string, planFor func(o *Observation, t Turn, stable ti
 		return nil, err
 	}
 	var last string
+	var hadJobs bool
+	var busy *session.Session
+	var checked time.Time
 	stable := d.now()
 	misses, untold := 0, 0
 	read := false // a session was read here: what can no longer be read has gone
@@ -100,6 +104,11 @@ func (d *Driver) wait(ref string, planFor func(o *Observation, t Turn, stable ti
 				members = batch.Members(evs)
 			}
 		}
+		if busy != nil && d.now().Sub(checked) < time.Minute && d.stillWorking(busy) {
+			d.sleep(5 * d.poll() / 2)
+			continue
+		}
+		busy = nil
 		o, err := d.observe(b, members, ref)
 		var unknown *session.CodexUnknown
 		if errors.As(err, &unknown) && batch.Find(members, ref) != nil {
@@ -147,11 +156,21 @@ func (d *Driver) wait(ref string, planFor func(o *Observation, t Turn, stable ti
 			return e, nil
 		}
 		misses, read = 0, true
-		key := string(o.State()) + o.Session.Since().String()
-		if key != last {
-			last, stable = key, d.now()
+		if mayEnd != nil && o.State() == Working && o.Session.ID != "" {
+			busy, checked = o.Session, d.now()
+			last, hadJobs = "", false
+			d.sleep(5 * d.poll() / 2)
+			continue
 		}
 		t := d.turnNow(o)
+		key := string(t.State) + o.Session.Since().String()
+		jobs := t.Shells+t.Orphans > 0
+		// The process can disappear seconds before its task notification
+		// resumes the turn. Only a watch waits for quiet again in that gap.
+		if key != last || mayEnd != nil && t.State == Done && hadJobs && !jobs {
+			last, stable = key, d.now()
+		}
+		hadJobs = jobs
 		var plan wakePlan
 		ended := false
 		if t.Over {
@@ -169,6 +188,19 @@ func (d *Driver) wait(ref string, planFor func(o *Observation, t Turn, stable ti
 		}
 		d.sleep(5 * d.poll() / 2)
 	}
+}
+
+// stillWorking can only extend a watch's wait. Recheck the process,
+// conversation and transcript at every transition and at least once a
+// minute even if a stale registry or Rex record keeps saying working.
+func (d *Driver) stillWorking(s *session.Session) bool {
+	if s.HarnessName() == harness.Claude {
+		reg, err := d.Host.Registry(s.PID)
+		return err == nil && reg.ID == s.ID && turnState(&session.Session{Activity: reg.Status}, turn.Frontier{}) == Working
+	}
+	st, err := d.Term.Status(s.Block)
+	return err == nil && st != nil && st.PID == s.PID && st.App == s.Status.App &&
+		turnState(&session.Session{Harness: s.Harness, Status: *st}, turn.Frontier{}) == Working
 }
 
 // endingOf is how the turn o observes ended, its newest reply whole: what

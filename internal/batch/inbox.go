@@ -8,6 +8,10 @@ package batch
 
 import "slices"
 
+// TakenResumed marks a take that woke no driver. Every session was
+// working again with a watch on it, so the same listener kept waiting.
+const TakenResumed = "resumed"
+
 // Registration is the Claude Code session on record as a session batch's
 // driver. It is that conversation; the block it registered in is where it ran
 // then, since its tab can be reopened in another, so where it runs now is

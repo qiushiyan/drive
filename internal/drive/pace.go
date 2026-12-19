@@ -266,6 +266,7 @@ func wakeHeld(evs []batch.Event, now, ready time.Time) string {
 	}
 	for _, p := range batch.Posts(evs) {
 		switch {
+		case p.Resumed: // no run to space the next one from
 		case p.Via != "": // its carrier's post is the one under way
 		case p.Pending():
 			posting = p.Began

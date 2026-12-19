@@ -44,6 +44,15 @@ type Session struct {
 	// no process of the TUI's is one. -1 when its screen shows no box to
 	// find the count by, which says nothing of how many run.
 	Background int
+	screen     *string // the capture that supplied Background, for the same observation's input box
+}
+
+// InputScreen reuses the screen already read to count Codex terminals.
+func (s *Session) InputScreen(t rex.Terminal) (string, error) {
+	if s.screen != nil {
+		return *s.screen, nil
+	}
+	return t.Capture(s.Block, true)
 }
 
 // HarnessName returns the canonical harness identifier (defaulting to claude).
@@ -151,6 +160,7 @@ func Locate(t rex.Terminal, h Host, block string, known ...string) (*Session, er
 		if err != nil {
 			return nil, fmt.Errorf("its screen, which counts the commands it runs on, could not be read: %w", err)
 		}
+		s.screen = &screen
 		if n, ok := turn.CodexBackground(screen); ok {
 			s.Background = n
 		} else {

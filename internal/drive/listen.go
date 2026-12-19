@@ -64,6 +64,7 @@ type Woken struct {
 	// Summary is what claude-steps shows of the session, beside the reply
 	// that tells its own story; nil when nothing reads it here.
 	Summary *progress.SummaryRead
+	working *batch.Member // confirmed working when read
 }
 
 // Listen waits for wakes left for the batch's driver and takes them. Only
@@ -111,15 +112,19 @@ func (d *Driver) Listen() (*Taken, error) {
 			// Every session is read before the take goes on record, so a
 			// listener killed while it reads has taken nothing: a timer's wake
 			// is never posted again. A wake left meanwhile is read too.
-			t := d.taken(b, evs, left)
+			t := d.taken(b, evs, left, reg)
 			took := false
 			err := b.Locked(func(evs []batch.Event) error {
 				if took = stillDriving(evs) && len(batch.Untaken(evs)) == len(left); !took {
 					return nil
 				}
-				return b.Append(batch.Event{At: d.now(), Kind: batch.KindTaken})
+				take := batch.Event{At: d.now(), Kind: batch.KindTaken}
+				if len(t.Woken) == 0 {
+					take.Outcome = batch.TakenResumed
+				}
+				return b.Append(take)
 			})
-			if err != nil || took {
+			if err != nil || took && len(t.Woken) > 0 {
 				return t, err
 			}
 			continue
@@ -184,7 +189,7 @@ func (d *Driver) endedWhy(b *batch.Batch) string {
 // taken reads what each wake is about, as it stands now: a session's turn,
 // its reply and what claude-steps shows of it, a timer's note, the watchdog's
 // lines. A session woken twice is read once.
-func (d *Driver) taken(b *batch.Batch, evs, wakes []batch.Event) *Taken {
+func (d *Driver) taken(b *batch.Batch, evs, wakes []batch.Event, reg batch.Registration) *Taken {
 	t := &Taken{Batch: b.Meta.Name, At: d.now(), Zone: b.Zone(), Brief: d.sessionBrief(),
 		Next: "act on each, then listen again, in the background: " + d.run("listen")}
 	members := batch.Members(evs)
@@ -199,6 +204,13 @@ func (d *Driver) taken(b *batch.Batch, evs, wakes []batch.Event) *Taken {
 		case !seen[w.Session]:
 			seen[w.Session] = true
 			woken := d.sessionNow(b, members, w.Session)
+			if m := woken.working; m != nil && m.Stand.Wakes() {
+				if err := d.watchResumed(b, m, reg); err == nil {
+					continue
+				} else {
+					woken.Line = fmt.Sprintf("%s resumed but its watch could not be confirmed (%v). Check %s", m.Label, err, d.run("watch", m.Label))
+				}
+			}
 			if woken.stands() && harness.Lookup(woken.Harness).SupportsStages {
 				sids = append(sids, woken.SID)
 			}
@@ -212,6 +224,28 @@ func (d *Driver) taken(b *batch.Batch, evs, wakes []batch.Event) *Taken {
 		}
 	}
 	return t
+}
+
+// A watch retires before posting. If the session resumed in the meantime,
+// restore its watch under the same ownership lock as a send before taking
+// the wake. A carried session may still have its own watch.
+func (d *Driver) watchResumed(b *batch.Batch, m *batch.Member, reg batch.Registration) error {
+	release, err := d.admit(b, m.Label, m.Block, "watching "+m.Label+" again", toAct)
+	if err != nil {
+		return err
+	}
+	defer release()
+	evs, err := b.Events()
+	if err != nil {
+		return err
+	}
+	now, ok := batch.Driving(evs)
+	current := batch.Find(batch.Members(evs), m.Label)
+	if !ok || now.SID != reg.SID || now.Handoffs != reg.Handoffs || current == nil ||
+		current.Closed || !current.Stand.Wakes() || current.Block != m.Block || current.SID != m.SID {
+		return fmt.Errorf("the driver or session changed")
+	}
+	return d.arm(b, m.Label, m.Block)
 }
 
 // sessionNow is a woken session as it stands now, with what to run.
@@ -234,10 +268,14 @@ func (d *Driver) sessionNow(b *batch.Batch, members []*batch.Member, label strin
 	t := d.turnNow(o)
 	if !t.Over {
 		line := fmt.Sprintf("%s: working at %s", label, o.View)
-		if b.Meta.Wakes() {
-			line += "; its wake comes when that turn ends"
+		w := Woken{Line: line}
+		if t.State == Working && o.Member != nil && o.Member.Stand.Wakes() {
+			w.working = o.Member
+			if b.Meta.Wakes() {
+				w.Line += "; its wake comes when that turn ends"
+			}
 		}
-		return Woken{Line: line}
+		return w
 	}
 	e := d.endingOf(o, t)
 	e.Asks, e.Waiting = openAsksOn(o.in, label), d.waiterLines(b, label)

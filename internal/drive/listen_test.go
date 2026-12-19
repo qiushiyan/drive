@@ -1,6 +1,7 @@
 package drive_test
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/qiushiyan/drive/internal/batch"
 	"github.com/qiushiyan/drive/internal/drive"
+	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/testkit"
 )
 
@@ -788,5 +790,123 @@ func TestSimultaneousListenersClaimOnePidfile(t *testing.T) {
 	}
 	if claimed != 1 {
 		t.Fatalf("%d listeners waited, want one", claimed)
+	}
+}
+
+func TestLastJobDisappearsBeforeTheTaskNotification(t *testing.T) {
+	for _, resumes := range []bool{true, false} {
+		r, _ := sessionRig(t)
+		c := adopted(t, r, "T1")
+		c.Busy("check")
+		c.Job("run-checks")
+		c.Done("Waiting on the checks.")
+		end := r.w.Clock.Now().Add(2 * time.Minute)
+		r.w.Clock.At(end, c.JobsEnded)
+		want := "Waiting on the checks."
+		if resumes {
+			r.w.Clock.At(end.Add(3*time.Second), c.TaskNotification)
+			end = end.Add(31 * time.Second)
+			want = "Release today?"
+			r.w.Clock.At(end, func() { c.Done(want) })
+		}
+		e := watch(t, r, c, "T1")
+		if elapsed := r.w.Clock.Now().Sub(end); e.Reply != want || elapsed < drive.WakeQuiet || elapsed > drive.WakeQuiet+10*time.Second || len(r.events(batch.KindWake)) != 1 {
+			t.Fatalf("resumes=%v, wake %v after settling, reply %q", resumes, elapsed, e.Reply)
+		}
+	}
+}
+
+func TestListenerKeepsWatchingAResumedSession(t *testing.T) {
+	r, _ := sessionRig(t)
+	c := adopted(t, r, "T1")
+	done(c, "start", "First result.")
+	watch(t, r, c, "T1")
+	c.TaskNotification()
+	r.w.Clock.At(r.w.Clock.Now().Add(10*time.Second), func() {
+		if !r.watches.Alive(watchOf(c)) {
+			t.Fatal("resumed turn lost its watch")
+		}
+		c.Done("Release today?")
+		start := r.w.Clock.Now()
+		watch(t, r, c, "T1")
+		if elapsed := r.w.Clock.Now().Sub(start); elapsed > drive.WakeQuiet+5*time.Second {
+			t.Fatalf("discarded wake delayed the real one by %v", elapsed)
+		}
+	})
+	took, err := r.d.Listen()
+	if err != nil || !strings.Contains(took.Text(), "Release today?") || len(r.events(batch.KindTaken)) != 2 {
+		t.Fatalf("only the final question should reach the driver: %+v, %v", took, err)
+	}
+	evs, _ := r.b.Events()
+	if h := batch.Hearings(evs, r.w.Clock.Now().Add(batch.HeardWithin)); h.Strikes != 1 {
+		t.Fatalf("only one driver run expected: %+v", h)
+	}
+}
+
+func TestResumedSessionDoesNotHideATimerOrWatchFailure(t *testing.T) {
+	for _, fail := range []bool{true, false} {
+		r, _ := sessionRig(t)
+		c := adopted(t, r, "T1")
+		done(c, "start", "Built.")
+		watch(t, r, c, "T1")
+		c.TaskNotification()
+		want := "timer done: check release"
+		if fail {
+			r.watches.Fail = errors.New("watch unavailable")
+			want = "drive --batch b1 watch T1"
+		} else if err := r.d.Ring("", "check release"); err != nil {
+			t.Fatal(err)
+		}
+		r.w.Clock.At(r.w.Clock.Now().Add(time.Minute), func() { t.Fatal("unexpected wait") })
+		took, err := r.d.Listen()
+		if err != nil || !strings.Contains(took.Text(), want) || r.watches.Alive(watchOf(c)) == fail {
+			t.Fatalf("missing %q or wrong watch: %+v, %v", want, took, err)
+		}
+	}
+}
+
+type captureCounter struct {
+	rex.Terminal
+	reads int
+}
+
+func (c *captureCounter) Capture(block string, vt bool) (string, error) {
+	c.reads++
+	return c.Terminal.Capture(block, vt)
+}
+
+func TestBusyWatchChecksActivityUntilItNeedsAFullRead(t *testing.T) {
+	for _, codex := range []bool{false, true} {
+		r, _ := sessionRig(t)
+		add := r.w.Add
+		if codex {
+			add = r.w.AddCodex
+		}
+		c := add("T1")
+		c.Busy("check")
+		if _, err := r.d.Adopt(c.Block[len(c.Block)-6:], drive.AdoptOptions{Label: "T1"}); err != nil {
+			t.Fatal(err)
+		}
+		term := &captureCounter{Terminal: r.d.Term}
+		r.d.Term = term
+		start := r.w.Clock.Now()
+		r.w.Clock.At(start.Add(35*time.Second), func() {
+			if term.reads != 1 {
+				t.Fatalf("codex=%v, %d captures while busy, want one", codex, term.reads)
+			}
+		})
+		r.w.Clock.At(start.Add(75*time.Second), func() {
+			if term.reads != 2 {
+				t.Fatalf("codex=%v, %d captures after rechecking identity, want two", codex, term.reads)
+			}
+			c.Done("Release today?")
+			if !codex {
+				c.RexOnly("working", "", "")
+			}
+		})
+		e := watch(t, r, c, "T1")
+		if e.Reply != "Release today?" || r.w.Clock.Now().Sub(start) > 75*time.Second+drive.WakeQuiet+10*time.Second {
+			t.Fatalf("codex=%v, late or incorrect wake: %+v", codex, e)
+		}
 	}
 }

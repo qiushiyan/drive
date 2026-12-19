@@ -46,6 +46,7 @@ type Post struct {
 	Began   time.Time
 	Ended   time.Time // zero while it has no result
 	HTTP    int       // the webhook's answer; 0 while it has none, or when it failed
+	Resumed bool      // the listener found only resumed work and kept listening
 	Inbox   bool      // left for a session driver's listener, which delivers it
 	Reason  string    // why it failed
 	// Heard is the first trace a driver left from when the post began until its
@@ -77,6 +78,7 @@ func (p *Post) Delivered() bool { return p.HTTP != 0 || p.Inbox }
 // failed, is over with no result.
 func Posts(evs []Event) []Post {
 	var out []Post
+	var inbox []int
 	pending := map[string][]int{} // a session's posts with no result yet, oldest first
 	newest := map[string]int{}    // a session's newest post, whose time to be answered is open
 	for at, e := range evs {
@@ -94,6 +96,13 @@ func Posts(evs []Event) []Post {
 			}
 		}
 		switch e.Kind {
+		case KindTaken:
+			if e.Outcome == TakenResumed {
+				for _, j := range inbox {
+					out[j].Resumed = true
+				}
+			}
+			inbox = inbox[:0]
 		case KindPosting:
 			if e.Session != "" {
 				// Its watch is the session's only one, so an older post still
@@ -115,6 +124,9 @@ func Posts(evs []Event) []Post {
 				out = append(out, Post{Session: e.Session, Began: e.At, began: i})
 				j = len(out) - 1
 				newest[e.Session] = j
+			}
+			if e.Inbox {
+				inbox = append(inbox, j)
 			}
 			p := &out[j]
 			p.Ended, p.ended, p.HTTP, p.Inbox, p.Reason, p.Jobs, p.Via = e.At, i, e.HTTP, e.Inbox, e.Reason, e.Jobs, e.Via
@@ -253,6 +265,9 @@ func (w *WakeRecord) Standing(now time.Time) (WakeStanding, time.Time) {
 
 // add takes the next post about the member, oldest first.
 func (w *WakeRecord) add(p *Post) {
+	if p.Resumed {
+		return
+	}
 	w.last = p
 	if !p.Delivered() {
 		return

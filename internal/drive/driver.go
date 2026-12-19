@@ -604,7 +604,7 @@ func (d *Driver) observeBlock(b *batch.Batch, members []*batch.Member, label, bl
 	}
 	o.Frontier.Error = liveError(s, o.Frontier)
 	o.View = turn.ViewOf(o.Label, s.ID, o.Frontier)
-	if screen, err := d.Term.Capture(block, true); err == nil {
+	if screen, err := s.InputScreen(d.Term); err == nil {
 		o.Input, o.Typed = turn.InputBoxFor(screen, o.Session.Spec().PromptGlyph)
 	} else {
 		o.unread = err
