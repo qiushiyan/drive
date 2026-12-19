@@ -112,7 +112,13 @@ func (m *Metrics) asks(evs []batch.Event) {
 		m.Asks++
 		if a.Answer == nil {
 			m.Unanswered++
-			m.OwnerWait += m.To.Sub(a.At)
+			// A reply on the page ends the owner's part: what waits after
+			// it is the driver's.
+			to := m.To
+			if a.Said != nil {
+				to = a.Said.At
+			}
+			m.OwnerWait += to.Sub(a.At)
 			continue
 		}
 		m.Answered++

@@ -119,6 +119,11 @@ func (d *Driver) Listen() (*Taken, error) {
 					return nil
 				}
 				take := batch.Event{At: d.now(), Kind: batch.KindTaken}
+				for _, w := range left {
+					if w.Kind == batch.KindReply {
+						take.Ref = w.ID // the newest reply this take printed
+					}
+				}
 				if len(t.Woken) == 0 {
 					take.Outcome = batch.TakenResumed
 				}
@@ -195,8 +200,14 @@ func (d *Driver) taken(b *batch.Batch, evs, wakes []batch.Event, reg batch.Regis
 	members := batch.Members(evs)
 	seen := map[string]bool{}
 	var sids []string
+	// The owner's replies come first and together: what they decided bears
+	// on every session's step below.
+	if rs := slices.DeleteFunc(slices.Clone(wakes), func(w batch.Event) bool { return w.Kind != batch.KindReply }); len(rs) > 0 {
+		t.Woken = append(t.Woken, Woken{Line: d.repliesText(b, evs, rs)})
+	}
 	for _, w := range wakes {
 		switch {
+		case w.Kind == batch.KindReply:
 		case w.Session == "" && strings.HasPrefix(w.Note, watchdogNote):
 			t.Woken = append(t.Woken, Woken{Line: w.Note})
 		case w.Session == "":
@@ -324,16 +335,24 @@ func openAsksOn(b *batch.Batch, label string) string {
 		return ""
 	}
 	_, asks, _ := batch.Records(evs)
-	var open []string
+	var open, replied []string
 	for _, a := range asks {
-		if a.Session == label && a.Answer == nil {
+		switch {
+		case a.Session != label || a.Answer != nil:
+		case a.Said != nil:
+			replied = append(replied, fmt.Sprintf("%s (%s; the owner: %s)", a.ID, clip(a.Question, 80), clip(oneLine(saidWords(a.Said.Said)), 120)))
+		default:
 			open = append(open, fmt.Sprintf("%s (%s)", a.ID, clip(a.Question, 80)))
 		}
 	}
-	if len(open) == 0 {
-		return ""
+	var out []string
+	if len(open) > 0 {
+		out = append(out, "open asks, still the owner's: "+strings.Join(open, ", "))
 	}
-	return "open asks, still the owner's: " + strings.Join(open, ", ")
+	if len(replied) > 0 {
+		out = append(out, "open asks the owner replied to on the page, yours to settle: "+strings.Join(replied, ", "))
+	}
+	return strings.Join(out, "; ")
 }
 
 // sessionBrief is the file a session driver reads again once its context no

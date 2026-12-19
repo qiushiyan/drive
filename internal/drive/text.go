@@ -422,6 +422,9 @@ func (st *Status) Text(now time.Time) string {
 			asked += ", replaces " + q.Ref
 		}
 		fmt.Fprintf(&b, "open ask %s for %s, %s: %s — unanswered: %s\n", q.ID, orDash(q.Session), asked, q.Question, q.IfUnanswered)
+		if r := replyStands(q, st.Zone); r != "" {
+			fmt.Fprintf(&b, "  %s: %s\n", r, indentRest(saidWords(q.Said.Said), "    "))
+		}
 		if o, ok := st.Overtaken[q.ID]; ok {
 			at := func(t time.Time) string { return "at " + clock(t, st.Zone, now) }
 			fmt.Fprintf(&b, "  since %s was %s: %s; %s\n", q.ID, stoodWord(q), overtakenWords(o, q.Session, at), o.Next)

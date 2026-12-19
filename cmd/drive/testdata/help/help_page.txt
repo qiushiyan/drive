@@ -9,7 +9,7 @@ owner first, then each batch under a tab named for its project, the Rex
 session its sessions open in. All lists the sessions waiting on a driver.
 Each session opens to its stages and history, including driver notes,
 closed sessions and answered questions. --batch or
---driver shows one batch instead. It changes nothing. A session's anchor is
+--driver shows one batch instead. A session's anchor is
 the batch's name and its label, such as #2026-10-27/search, so a link opens
 that batch's tab and the session. #2026-10-27 opens the tab.
 
@@ -22,6 +22,13 @@ It runs until stopped, and exits once the drive binary it runs is
 replaced, so a supervisor such as launchd restarts it on the new one. It
 answers anyone who reaches the address: on Mini 2, a loopback address
 that tailscale serve publishes on the tailnet.
+
+The page only reads, except for its owner: a reader tailscale serve names
+by a login listed under page_owners in config.toml, on a page listening
+on loopback, is shown a form on the open questions of each batch a Claude
+Code or Codex session drives. What they write for a batch is recorded as
+one reply and printed whole by that driver's listener; it settles no ask,
+which stays the driver's to record.
 
 Flags:
       --listen=ADDR    The address to serve it on (default: 127.0.0.1:8792).

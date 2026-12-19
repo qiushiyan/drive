@@ -81,7 +81,9 @@ JSON:
   open_asks   id, session, at, question, recommendation, if_unanswered (as restated last),
               restated_at (left out until it is), overtaken (the "since" line, left out when
               there is none: closed_at, pr, repo, merged_at, each left out when it did not
-              happen, and next)
+              happen, and next), owner_reply (the owner's newest reply to it on the page, left
+              out when there is none: id, at, words, recommended, and read_at once a listener
+              printed it)
   grants      id, at, scope, source
   in_flight   actions admitted with no outcome yet: kind, session, at, text, driver_pid (left
               out once that driver has gone)

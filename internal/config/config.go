@@ -68,6 +68,11 @@ type Config struct {
 	// line, so it is the sampler itself, never a wrapper that execs it.
 	Sampler []string `toml:"sampler"`
 
+	// PageOwners are the tailnet logins, as tailscale serve names them
+	// (Tailscale-User-Login), that may answer questions on the page. With
+	// none the page only reads.
+	PageOwners []string `toml:"page_owners"`
+
 	Webhook Webhook `toml:"-"`
 }
 

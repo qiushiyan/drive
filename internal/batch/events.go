@@ -32,6 +32,7 @@ const (
 	KindGrant      = "grant"   // authority the owner handed over
 	KindAsk        = "ask"     // a question put to the owner; Ref the open ask it replaces, recorded moot in the same write
 	KindAnswer     = "answer"
+	KindReply      = "reply" // what the owner submitted on the page: ID R1, Source who, Answers their words to each ask; no ask is answered by it
 	// KindRestate is what an open ask (Ref) waits on now, in IfUnanswered,
 	// once its session closed or its change merged and it still holds
 	// something, and, with Session, the session it moved to: the one that
@@ -192,7 +193,8 @@ type Event struct {
 	Question       string `json:"question,omitempty"`
 	Recommendation string `json:"recommendation,omitempty"`
 	IfUnanswered   string `json:"if_unanswered,omitempty"`
-	Took           string `json:"took,omitempty"` // recommended, amended, delegated, moot
+	Took           string `json:"took,omitempty"`    // recommended, amended, delegated, moot
+	Answers        []Said `json:"answers,omitempty"` // on a reply
 	Explained      bool   `json:"explained,omitempty"`
 	Note           string `json:"note,omitempty"`
 	Goal           string `json:"goal,omitempty"`  // on a goal, or an open-intent that sets one
@@ -733,6 +735,9 @@ type Ask struct {
 	Event
 	Answer   *Event
 	Restated *Event // the latest restatement, nil while it stands as asked
+	// Said is the owner's newest reply on the page to the ask as it stands,
+	// nil when there is none: a restatement asks again.
+	Said *Standing
 }
 
 // Stood is when the ask last stood as written: asked, or restated. What
@@ -747,8 +752,13 @@ func (a *Ask) Stood() time.Time {
 // Records derives the owner's grants, the asks with their answers, and notes.
 func Records(evs []Event) (grants []Event, asks []*Ask, notes []Event) {
 	byID := map[string]*Ask{}
+	var said replies
 	for _, e := range evs {
 		switch e.Kind {
+		case KindReply:
+			said.add(e, byID)
+		case KindTaken:
+			said.take(e)
 		case KindGrant:
 			grants = append(grants, e)
 		case KindAsk:
@@ -763,7 +773,7 @@ func Records(evs []Event) (grants []Event, asks []*Ask, notes []Event) {
 		case KindRestate:
 			if a := byID[e.Ref]; a != nil {
 				r := e
-				a.Restated = &r
+				a.Restated, a.Said = &r, nil
 				if e.IfUnanswered != "" {
 					a.IfUnanswered = e.IfUnanswered
 				}

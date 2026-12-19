@@ -119,7 +119,9 @@ holds       a line per hold, as status prints it
 open_asks   id, session, at, question, recommendation, if_unanswered (as restated last),
             restated_at (left out until it is), overtaken (the "since" line, left out when
             there is none: closed_at, pr, repo, merged_at, each left out when it did not
-            happen, and next)
+            happen, and next), owner_reply (the owner's newest reply to it on the page, left
+            out when there is none: id, at, words, recommended, and read_at once a listener
+            printed it)
 grants      id, at, scope, source
 in_flight   actions admitted with no outcome yet: kind, session, at, text, driver_pid (left
             out once that driver has gone)
@@ -1042,7 +1044,7 @@ owner first, then each batch under a tab named for its project, the Rex
 session its sessions open in. All lists the sessions waiting on a driver.
 Each session opens to its stages and history, including driver notes,
 closed sessions and answered questions. --batch or
---driver shows one batch instead. It changes nothing. A session's anchor is
+--driver shows one batch instead. A session's anchor is
 the batch's name and its label, such as #2026-10-27/search, so a link opens
 that batch's tab and the session. #2026-10-27 opens the tab.
 
@@ -1054,7 +1056,14 @@ page shows the batch record while the live read finishes.
 It runs until stopped, and exits once the drive binary it runs is
 replaced, so a supervisor such as launchd restarts it on the new one. It
 answers anyone who reaches the address: on Mini 2, a loopback address
-that tailscale serve publishes on the tailnet.`
+that tailscale serve publishes on the tailnet.
+
+The page only reads, except for its owner: a reader tailscale serve names
+by a login listed under page_owners in config.toml, on a page listening
+on loopback, is shown a form on the open questions of each batch a Claude
+Code or Codex session drives. What they write for a batch is recorded as
+one reply and printed whole by that driver's listener; it settles no ask,
+which stays the driver's to record.`
 }
 
 // replacedEvery is how often a running page checks whether its binary was
@@ -1066,7 +1075,12 @@ func (c *PageCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: drive.NewPage(d), ReadHeaderTimeout: 10 * time.Second}
+	page := drive.NewPage(d)
+	page.Owners = d.Cfg.PageOwners
+	if tcp, ok := ln.Addr().(*net.TCPAddr); ok {
+		page.Loopback = tcp.IP.IsLoopback()
+	}
+	srv := &http.Server{Handler: page, ReadHeaderTimeout: 10 * time.Second}
 	stop, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 	go func() {

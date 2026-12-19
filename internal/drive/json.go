@@ -92,6 +92,16 @@ type askDoc struct {
 	IfUnanswered   string        `json:"if_unanswered"`
 	RestatedAt     time.Time     `json:"restated_at,omitzero"`
 	Overtaken      *overtakenDoc `json:"overtaken,omitempty"`
+	OwnerReply     *replyDoc     `json:"owner_reply,omitempty"`
+}
+
+// replyDoc is the owner's standing reply to an open ask on the page.
+type replyDoc struct {
+	ID          string    `json:"id"`
+	At          time.Time `json:"at"`
+	Words       string    `json:"words,omitempty"`
+	Recommended bool      `json:"recommended,omitempty"`
+	ReadAt      time.Time `json:"read_at,omitzero"`
 }
 
 // overtakenDoc is what happened to an open ask's session after it last stood.
@@ -157,6 +167,9 @@ func (st *Status) JSON() any {
 			if o.PR != nil {
 				a.Overtaken.PR, a.Overtaken.Repo = o.PR.Number, o.PR.Repo
 			}
+		}
+		if r := q.Said; r != nil {
+			a.OwnerReply = &replyDoc{ID: r.Reply, At: r.At, Words: r.Words, Recommended: r.Recommended, ReadAt: r.Read}
 		}
 		doc.OpenAsks = append(doc.OpenAsks, a)
 	}

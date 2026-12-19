@@ -105,6 +105,20 @@ footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
 .ask-grid dt { font: 600 11px/1.3 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
 .ask-grid dd { margin-top: 4px; font-size: 14.5px; overflow-wrap: anywhere; }
 .ask-grid .rec dd { font-weight: 600; color: var(--you); }
+.ask.replied { border-color: var(--line-2); }
+.ask-receipt { font-size: 13px; color: var(--work); }
+.ask-said { font-size: 14.5px; padding-left: 12px; border-left: 3px solid var(--line-2); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 72ch; }
+.ask-form { display: flex; flex-direction: column; gap: 8px; }
+details.ask-form > summary { font-size: 13px; color: var(--muted); cursor: pointer; }
+details.ask-form[open] > summary { margin-bottom: 8px; }
+.ask-rec { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 600; min-height: 32px; cursor: pointer; }
+.ask-rec input { width: 18px; height: 18px; accent-color: var(--you-mark); }
+.ask-form textarea { width: 100%; min-height: 64px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--ground); color: var(--ink); font: 16px/1.45 var(--sans); resize: vertical; field-sizing: content; }
+.ask-form textarea:focus-visible { outline: 2px solid var(--you-mark); outline-offset: 1px; }
+.send { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; font-size: 13px; color: var(--muted); }
+.send button { padding: 10px 18px; border: 0; border-radius: 8px; background: var(--ink); color: var(--surface); font: 600 15px var(--sans); cursor: pointer; }
+.send button:disabled { opacity: .45; cursor: default; }
+.banner.ok { background: var(--work-bg); color: var(--work); }
 
 .bay { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .strip { border-top: 1px solid var(--line); scroll-margin-top: 110px; }
@@ -254,7 +268,18 @@ a.chip { text-decoration: none; }
 <section class="sec st-you" id="needs-you" data-key="{{.Key}}">
 <h2 class="sec-h">Needs you <span class="n" id="checked"></span></h2>
 <p class="banner" data-changed hidden>The questions changed since this read.<button type="button">Reload</button></p>
+{{- range .Outcomes}}
+<p class="banner{{if .OK}} ok{{end}}">{{.Text}}</p>
+{{- end}}
+{{- if .Write}}
+<form method="post" action="/answers" id="answers"{{if .Posted}} data-posted{{end}}>
+<input type="hidden" name="scope" value="">
 <div id="decisions">{{template "decisions" .}}</div>
+<p class="send"><button type="submit">Send answers</button><span>Everything you wrote goes to each batch's driver as one reply. A question left blank is not sent.</span></p>
+</form>
+{{- else}}
+<div id="decisions">{{template "decisions" .}}</div>
+{{- end}}
 </section>
 {{- if .Empty}}
 <p class="empty">{{.Empty}}</p>
@@ -381,13 +406,28 @@ a.chip { text-decoration: none; }
 </div>
 {{define "decisions"}}<div class="asks">
 {{- range .Asks}}
-<article class="ask" id="{{.Anchor}}" data-batch="{{.Batch}}">
+<article class="ask{{if .Receipt}} replied{{end}}" id="{{.Anchor}}" data-batch="{{.Batch}}">
 <p class="ask-head"><span class="ask-id">{{.ID}}</span>{{with .BatchTitle}}<span class="bt">{{.}}</span>{{end}}{{if .Card}}<a href="{{.Card}}">{{.Session}}</a>{{else if .Session}}<span>{{.Session}} · reload for session details</span>{{else}}<span>the whole batch</span>{{end}}<span>{{.Asked}}</span></p>
 {{- with .Goal}}
 <p class="ask-goal">{{.}}</p>
 {{- end}}
 <p class="ask-q">{{.Question}}</p>
 <dl class="ask-grid">{{with .Recommendation}}<div class="rec"><dt>Recommended</dt><dd>{{.}}</dd></div>{{end}}<div><dt>If nobody answers</dt><dd>{{.IfUnanswered}}{{range .Since}}<span class="since">{{.}}</span>{{end}}</dd></div></dl>
+{{- with .Receipt}}
+<p class="ask-receipt">{{.}}</p>
+{{- end}}
+{{- with .Said}}
+<p class="ask-said">{{.}}</p>
+{{- end}}
+{{- with .Form}}
+{{if .Amend}}<details class="ask-form"><summary>Change your reply</summary>{{else}}<div class="ask-form">{{end}}
+<input type="hidden" name="ver:{{.Name}}" value="{{.Version}}">
+{{- if .CanRecommend}}
+<label class="ask-rec"><input type="checkbox" name="rec:{{.Name}}"{{if .Recommended}} checked{{end}}> Take the recommendation</label>
+{{- end}}
+<textarea name="words:{{.Name}}" rows="2" aria-label="Your answer to {{.ID}}" placeholder="{{if .CanRecommend}}Your answer, or anything to add to the recommendation{{else}}Your answer{{end}}">{{.Words}}</textarea>
+{{if .Amend}}</details>{{else}}</div>{{end}}
+{{- end}}
 </article>
 {{- end}}
 </div>
@@ -402,11 +442,58 @@ a.chip { text-decoration: none; }
   var all = document.getElementById("all");
   var views = document.querySelectorAll("[data-view]");
   var decisions = document.getElementById("decisions");
+  var answers = document.getElementById("answers");
+  // A page drawn in answer to a submission is asked for afresh, since a
+  // reload of it would send the form again.
+  function reload() {
+    if (answers && answers.hasAttribute("data-posted")) location.replace("/" + location.hash);
+    else location.reload();
+  }
+  // What the owner has written and not sent is kept in this browser, under
+  // the question as it stood when they wrote, since the page reloads after
+  // a minute away. A question that changed starts empty.
+  if (answers) (function () {
+    var prefix = "drive:draft:", live = {};
+    function key(f) {
+      var name = f.name.slice(f.name.indexOf(":") + 1);
+      return prefix + f.name + ":" + answers.elements["ver:" + name].value;
+    }
+    function keep(f) {
+      var v = f.type === "checkbox" ? (f.checked ? "1" : "") : f.value;
+      try { if (v) localStorage.setItem(key(f), v); else localStorage.removeItem(key(f)); } catch (e) {}
+    }
+    answers.querySelectorAll("textarea, input[type=checkbox]").forEach(function (f) {
+      var k = key(f), v = null;
+      live[k] = true;
+      try { v = localStorage.getItem(k); } catch (e) {}
+      if (f.type === "checkbox") { if (v && !f.checked) f.checked = true; }
+      else if (v && !f.value) f.value = v;
+      if (f.value && f.closest("details")) f.closest("details").open = true;
+      keep(f);
+      f.addEventListener("input", function () { keep(f); });
+      f.addEventListener("change", function () { keep(f); });
+    });
+    try {
+      for (var i = localStorage.length - 1; i >= 0; i--) {
+        var k = localStorage.key(i);
+        if (k.indexOf(prefix) === 0 && !live[k]) localStorage.removeItem(k);
+      }
+    } catch (e) {}
+  })();
   function filterAsks(batch) {
     if (!decisions) return;
     var asks = decisions.querySelectorAll(".ask");
     var shown = 0;
-    asks.forEach(function (a) { a.hidden = !!batch && a.dataset.batch !== batch; if (!a.hidden) shown++; });
+    asks.forEach(function (a) {
+      a.hidden = !!batch && a.dataset.batch !== batch;
+      if (!a.hidden) shown++;
+      // A field under another tab is not submitted from this one.
+      a.querySelectorAll("input, textarea").forEach(function (f) { f.disabled = a.hidden; });
+    });
+    if (answers) {
+      answers.elements.scope.value = batch || "";
+      answers.querySelector(".send").hidden = shown === 0;
+    }
     decisions.querySelector("[data-none]").hidden = shown > 0 || (!!batch && asks.length > 0);
     decisions.querySelector("[data-none-here]").hidden = !batch || shown > 0 || asks.length === 0;
   }
@@ -461,7 +548,7 @@ a.chip { text-decoration: none; }
   var changed = document.querySelector("[data-changed]");
   var checked = document.getElementById("checked");
   var pending = false;
-  changed.querySelector("button").addEventListener("click", function () { location.reload(); });
+  changed.querySelector("button").addEventListener("click", function () { reload(); });
   async function check() {
     if (document.hidden || pending || !changed.hidden) return;
     pending = true;
@@ -485,11 +572,11 @@ a.chip { text-decoration: none; }
   function away() { return hiddenAt && Date.now() - hiddenAt > 60000; }
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "hidden") hiddenAt = Date.now();
-    else if (away()) location.reload();
+    else if (away()) reload();
     else { hiddenAt = 0; check(); }
   });
   window.addEventListener("pagehide", function () { hiddenAt = hiddenAt || Date.now(); });
-  window.addEventListener("pageshow", function (e) { if (e.persisted && away()) location.reload(); });
+  window.addEventListener("pageshow", function (e) { if (e.persisted && away()) reload(); });
 })();
 </script>
 </body>

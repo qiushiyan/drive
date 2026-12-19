@@ -1,10 +1,15 @@
 package drive
 
 import (
+	"cmp"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,9 +28,17 @@ type Page struct {
 	Deadline    time.Duration
 	GiveUpAfter time.Duration
 
-	d     *Driver
-	mu    sync.Mutex
-	reads map[string]*pageReads // by batch
+	// Owners are the tailnet logins that may answer on the page, and
+	// Loopback says it listens only where tailscale serve reaches it, which
+	// is what makes the login it is sent believable. With either missing
+	// the page only reads.
+	Owners   []string
+	Loopback bool
+
+	sameOrigin *http.CrossOriginProtection
+	d          *Driver
+	mu         sync.Mutex
+	reads      map[string]*pageReads // by batch
 }
 
 // pageReads is a batch's newest read that ended well, and the read under
@@ -46,13 +59,25 @@ type pageRead struct {
 // NewPage is the page of d's batches: recently active ones, or the
 // one --batch or --driver names.
 func NewPage(d *Driver) *Page {
-	return &Page{ReuseFor: 30 * time.Second, Deadline: 20 * time.Second, GiveUpAfter: 2 * time.Minute, d: d, reads: map[string]*pageReads{}}
+	return &Page{ReuseFor: 30 * time.Second, Deadline: 20 * time.Second, GiveUpAfter: 2 * time.Minute, sameOrigin: http.NewCrossOriginProtection(), d: d, reads: map[string]*pageReads{}}
 }
 
 func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.Header().Set("Allow", "GET, HEAD")
-		http.Error(w, "the page only reads", http.StatusMethodNotAllowed)
+		// Every request that changes anything passes admit before its route
+		// is read, so no route added later can skip it.
+		who, status, why := p.admit(r)
+		switch {
+		case status != 0:
+			if status == http.StatusMethodNotAllowed {
+				w.Header().Set("Allow", "GET, HEAD")
+			}
+			http.Error(w, why, status)
+		case r.Method == http.MethodPost && r.URL.Path == "/answers":
+			p.answers(w, r, who)
+		default:
+			http.NotFound(w, r)
+		}
 		return
 	}
 	onlyAsks := r.URL.Path == "/decisions"
@@ -72,8 +97,124 @@ func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, decisionKey(ovs))
 		return
 	}
+	var form *PageForm
+	if p.owner(r) != "" {
+		form = &PageForm{}
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write(pageHTML(ovs, p.d.now(), quiet))
+	_, _ = w.Write(pageHTML(ovs, p.d.now(), quiet, form))
+}
+
+// ownerHeader is the login tailscale serve names a tailnet reader by. Serve
+// removes a copy the reader sent, and sends none for Funnel traffic or a
+// tagged device, so a request without it is never the owner's.
+const ownerHeader = "Tailscale-User-Login"
+
+// owner is the login r may answer as, "" for a reader. The header is only
+// to be believed behind the proxy, so a page listening anywhere but
+// loopback, where anyone who reaches it can send the header, has no owners.
+func (p *Page) owner(r *http.Request) string {
+	if who := r.Header.Get(ownerHeader); p.Loopback && who != "" && slices.Contains(p.Owners, who) {
+		return who
+	}
+	return ""
+}
+
+// admit says who a request that changes something comes from, or the
+// status and words that refuse it: a page with no owners only reads, a
+// browser sent here by another site is refused, and so is anyone but an
+// owner.
+func (p *Page) admit(r *http.Request) (who string, status int, why string) {
+	if !p.Loopback || len(p.Owners) == 0 {
+		return "", http.StatusMethodNotAllowed, "the page only reads"
+	}
+	if err := p.sameOrigin.Check(r); err != nil {
+		return "", http.StatusForbidden, "the page takes answers only from its own form"
+	}
+	if who = p.owner(r); who == "" {
+		return "", http.StatusForbidden, "only the batch's owner answers here"
+	}
+	return who, 0, ""
+}
+
+// answers takes the form's submission: every answer written for a batch
+// goes to that batch as one reply, each batch's on its own, since each has
+// its own log and its own driver. When all were taken the reader is sent
+// back to the page, which shows each reply beside its question; when any
+// was refused the page is drawn with what was written kept, saying why.
+func (p *Page) answers(w http.ResponseWriter, r *http.Request, who string) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "the form could not be read: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	scope := r.PostForm.Get("scope")
+	written := map[string][]PageAnswer{} // by batch
+	form := &PageForm{Posted: true, Values: map[string]PageAnswer{}}
+	for field := range r.PostForm {
+		name, ok := strings.CutPrefix(field, "ver:")
+		if !ok {
+			continue
+		}
+		batchName, ask, _ := strings.Cut(name, "/")
+		in := PageAnswer{Ask: ask, Words: strings.TrimSpace(r.PostForm.Get("words:" + name)), Recommended: r.PostForm.Get("rec:"+name) != ""}
+		if scope != "" && batchName != scope || in.Words == "" && !in.Recommended {
+			continue // another tab's, or left blank
+		}
+		stood, seen, _ := strings.Cut(r.PostForm.Get(field), ".")
+		nanos, _ := strconv.ParseInt(stood, 10, 64)
+		in.Stood, in.Seen = time.Unix(0, nanos), seen
+		written[batchName] = append(written[batchName], in)
+		form.Values[name] = in
+	}
+	live, err := p.d.Store.Live()
+	if err != nil {
+		http.Error(w, "the batches could not be read: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	refused := len(written) == 0
+	if refused {
+		form.Outcomes = append(form.Outcomes, outcomeView{Text: "Nothing was sent: no answer was written."})
+	}
+	for _, name := range slices.Sorted(maps.Keys(written)) {
+		in := written[name]
+		slices.SortFunc(in, func(a, b PageAnswer) int { return cmp.Compare(askNumber(a.Ask), askNumber(b.Ask)) })
+		var id string
+		err := error(&Refused{Reason: "batch " + name + " is no longer live"})
+		if slices.ContainsFunc(live, func(b *batch.Batch) bool { return b.Meta.Name == name }) {
+			to := *p.d // a driver of its own, bound to this batch
+			to.BatchName, to.DriverName, to.bound, to.boundFor = name, "", nil, ""
+			id, err = to.Reply(who, in)
+		}
+		if err != nil {
+			refused = true
+			form.Outcomes = append(form.Outcomes, outcomeView{Text: name + ": " + firstLine(err.Error()) + ". What you wrote is kept below."})
+			continue
+		}
+		form.Outcomes = append(form.Outcomes, outcomeView{OK: true, Text: fmt.Sprintf("%s: sent to its driver as %s.", name, id)})
+		for _, a := range in {
+			delete(form.Values, fieldName(name, a.Ask)) // sent, so its field starts empty
+		}
+	}
+	if !refused {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	ovs, quiet, err := p.overviews(scope, false)
+	if err != nil {
+		http.Error(w, "the batch could not be read: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusConflict)
+	_, _ = w.Write(pageHTML(ovs, p.d.now(), quiet, form))
+}
+
+// askNumber orders a reply's answers as the page lists their asks.
+func askNumber(id string) int {
+	n, _ := strconv.Atoi(strings.TrimLeft(id, "A"))
+	return n
 }
 
 // overviews reads the batches the page shows: the one --batch or --driver

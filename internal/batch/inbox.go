@@ -6,8 +6,6 @@ package batch
 // webhook's 200 is; neither says the driver heard it, which only a later
 // command of the driver's own says.
 
-import "slices"
-
 // TakenResumed marks a take that woke no driver. Every session was
 // working again with a watch on it, so the same listener kept waiting.
 const TakenResumed = "resumed"
@@ -41,20 +39,33 @@ func Driving(evs []Event) (Registration, bool) {
 	return reg, registered
 }
 
-// Untaken is every wake left for the batch's listener since it last took
-// them, oldest first: the endings a post carried too, each under its own
-// session.
+// Untaken is everything left for the batch's listener, oldest first: every
+// wake since it last took them, the endings a post carried too, each under
+// its own session, and every reply of the owner's no take has named. A take
+// names the newest reply it printed (Ref), so a listener of an older drive,
+// which reads no replies, takes its wakes and leaves them waiting.
 func Untaken(evs []Event) []Event {
-	var out []Event
-	for i := len(evs) - 1; i >= 0; i-- {
-		e := &evs[i]
-		if e.Kind == KindTaken {
-			break
+	lastTake, named := -1, ""
+	for i := range evs {
+		if e := &evs[i]; e.Kind == KindTaken {
+			lastTake = i
+			if e.Ref != "" {
+				named = e.Ref
+			}
 		}
-		if e.Kind == KindWake && e.Inbox {
+	}
+	namedAt := -1
+	for i := range evs {
+		if e := &evs[i]; named != "" && e.Kind == KindReply && e.ID == named {
+			namedAt = i
+		}
+	}
+	var out []Event
+	for i := range evs {
+		e := &evs[i]
+		if e.Kind == KindWake && e.Inbox && i > lastTake || e.Kind == KindReply && i > namedAt {
 			out = append(out, *e)
 		}
 	}
-	slices.Reverse(out)
 	return out
 }

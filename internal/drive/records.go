@@ -185,6 +185,9 @@ func (d *Driver) Answer(ask, source, took string, explained bool) (string, error
 	err = b.Locked(func(evs []batch.Event) error {
 		for _, e := range evs {
 			if e.Kind == batch.KindAsk && e.ID == ask {
+				if unread := d.unreadReply(b, evs, ask); unread != nil {
+					return unread
+				}
 				return b.Append(batch.Event{At: d.now(), Kind: batch.KindAnswer, Ref: ask, Source: source, Took: took, Explained: explained})
 			}
 		}
@@ -258,6 +261,21 @@ func (d *Driver) unanswered(err error, a *AskAnswer) error {
 	return &out
 }
 
+// unreadReply refuses to settle an ask while the owner's newest reply to it
+// on the page waits for a listener: the driver decided from words the owner
+// has since replaced, or never saw theirs.
+func (d *Driver) unreadReply(b *batch.Batch, evs []batch.Event, ask string) *Refused {
+	_, asks, _ := batch.Records(evs)
+	for _, a := range asks {
+		if a.ID == ask && a.Answer == nil && a.Said != nil && a.Said.Read.IsZero() {
+			return &Refused{Reason: fmt.Sprintf("the owner replied to %s on the page at %s (%s) and no listener has printed that reply yet, so what they said there is not in this answer",
+				ask, a.Said.At.In(b.Zone()).Format("15:04"), a.Said.Reply),
+				Next: "read the reply first, then settle the ask from it: " + d.run("listen")}
+		}
+	}
+	return nil
+}
+
 // answerCommand is the drive record answer that records a, with no step.
 func (d *Driver) answerCommand(a *AskAnswer) string {
 	words := []any{"record", "answer", a.Ask, "--took", a.Took}
@@ -285,6 +303,9 @@ func (d *Driver) openAsk(b *batch.Batch, evs []batch.Event, ask string) (*batch.
 				r.Next = "see whether the step arrived, and send it again only if it did not: " + d.run("read", a.Session, "--user")
 			}
 			return nil, r
+		}
+		if unread := d.unreadReply(b, evs, ask); unread != nil {
+			return nil, unread
 		}
 		return a, nil
 	}

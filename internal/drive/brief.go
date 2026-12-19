@@ -110,6 +110,9 @@ func askHead(a *batch.Ask, m *batch.Member, now time.Time, zone *time.Location) 
 	if a.Ref != "" {
 		parts = append(parts, "replaces "+a.Ref)
 	}
+	if a.Said != nil {
+		parts = append(parts, "you replied on the page "+clock(a.Said.At, zone, now))
+	}
 	if w := meanwhile(a, m, now, zone); w != "" {
 		parts = append(parts, w)
 	}

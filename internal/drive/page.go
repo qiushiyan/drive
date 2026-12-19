@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,51 @@ type pageView struct {
 	Waiting []waitView // the sessions waiting on their driver, every batch's
 	Batches []batchView
 	Empty   string // what to say when there is nothing to show
+	// Write says this reader may answer here: some ask carries a form.
+	Write    bool
+	Posted   bool          // drawn in answer to a submission, so a reload asks for the page afresh
+	Outcomes []outcomeView // what came of a submission, a line per batch
+}
+
+// PageForm is what the page draws for a reader who may answer on it: the
+// fields of a submission that was refused, kept as written, and what came
+// of it. A nil form draws the page read-only.
+type PageForm struct {
+	Posted   bool
+	Values   map[string]PageAnswer // by field name, as askForm names it
+	Outcomes []outcomeView
+}
+
+// outcomeView is what came of one batch's part of a submission.
+type outcomeView struct {
+	OK   bool
+	Text string
+}
+
+// askForm is one ask's fields in the page's form. Name is its batch and id,
+// which every field of it carries; Version is what the reader was shown,
+// which the submission is checked against: when the ask last stood, and the
+// reply that stood for it.
+type askForm struct {
+	Name         string
+	ID           string
+	Version      string
+	Words        string
+	Recommended  bool
+	CanRecommend bool
+	Amend        bool // a reply stands, so the fields sit folded under it
+}
+
+// fieldName names an ask's form fields: every batch numbers its asks from A1.
+func fieldName(batchName, ask string) string { return batchName + "/" + ask }
+
+// askVersion is what a form field says its reader was shown of an ask.
+func askVersion(a *batch.Ask) string {
+	v := strconv.FormatInt(a.Stood().UnixNano(), 10)
+	if a.Said != nil {
+		v += "." + a.Said.Reply
+	}
+	return v
 }
 
 // tabView is a batch's tab, or All's.
@@ -167,6 +213,9 @@ type askView struct {
 	Recommendation string
 	IfUnanswered   string
 	Since          []string // what happened to its session after it was asked or restated
+	Receipt        string   // where the owner's standing reply is, "" with none
+	Said           string   // that reply's words, shown only to a reader who may answer
+	Form           *askForm // nil for a reader who may not answer, or a batch no listener reads
 }
 
 // waitView is a session waiting on its driver, as All lists it beside
@@ -199,10 +248,10 @@ func (ov *Overview) HTML(now time.Time) []byte { return PageHTML([]*Overview{ov}
 // each batch a tab when there are several. An Overview with no batch is a
 // page with nothing to show.
 func PageHTML(ovs []*Overview, now time.Time) []byte {
-	return pageHTML(ovs, now, 0)
+	return pageHTML(ovs, now, 0, nil)
 }
 
-func (v *pageView) questions(ovs []*Overview, now time.Time) ([]*Overview, []string) {
+func (v *pageView) questions(ovs []*Overview, now time.Time, form *PageForm) ([]*Overview, []string) {
 	var shown []*Overview
 	for _, ov := range ovs {
 		if ov.Batch != nil {
@@ -215,6 +264,22 @@ func (v *pageView) questions(ovs []*Overview, now time.Time) ([]*Overview, []str
 	for i, ov := range shown {
 		for _, a := range ov.Asks {
 			av := askOf(ov, a, now)
+			if r := a.Said; r != nil {
+				av.Receipt = "Replied " + when(r.At, now, ov.Zone) + " · waiting for the driver's listener"
+				if !r.Read.IsZero() {
+					av.Receipt = "Replied " + when(r.At, now, ov.Zone) + " · read by the driver's listener " + when(r.Read, now, ov.Zone) + ", not settled yet"
+				}
+			}
+			if form != nil && ov.Batch.Wake == batch.WakeSession && !ov.recordUnread {
+				f := &askForm{Name: fieldName(ov.Batch.Name, a.ID), ID: a.ID, Version: askVersion(a), CanRecommend: a.Recommendation != "", Amend: a.Said != nil}
+				if kept, ok := form.Values[f.Name]; ok {
+					f.Words, f.Recommended, f.Amend = kept.Words, kept.Recommended && f.CanRecommend, false
+				}
+				if a.Said != nil {
+					av.Said = saidWords(a.Said.Said)
+				}
+				av.Form, v.Write = f, true
+			}
 			if v.Several {
 				av.BatchTitle = names[i]
 			}
@@ -235,20 +300,27 @@ func decisionKey(ovs []*Overview) string {
 			continue
 		}
 		for _, a := range ov.Asks {
-			fmt.Fprintf(h, "%s\x00%s\x00%s\x00%d\n", ov.Batch.Name, a.ID, a.Session, a.Stood().UnixNano())
+			fmt.Fprintf(h, "%s\x00%s\x00%s\x00%d", ov.Batch.Name, a.ID, a.Session, a.Stood().UnixNano())
+			if r := a.Said; r != nil {
+				fmt.Fprintf(h, "\x00%s\x00%d", r.Reply, r.Read.UnixNano()) // a reply, and its listener's take
+			}
+			h.Write([]byte("\n"))
 		}
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))[:16]
 }
 
-func pageHTML(ovs []*Overview, now time.Time, quiet int) []byte {
+func pageHTML(ovs []*Overview, now time.Time, quiet int, form *PageForm) []byte {
 	v := pageView{Title: "drive"}
+	if form != nil {
+		v.Posted, v.Outcomes = form.Posted, form.Outcomes
+	}
 	if quiet == 1 {
 		v.Quiet = "1 live batch hidden after five quiet days."
 	} else if quiet > 1 {
 		v.Quiet = fmt.Sprintf("%d live batches hidden after five quiet days.", quiet)
 	}
-	shown, names := v.questions(ovs, now)
+	shown, names := v.questions(ovs, now, form)
 	switch len(shown) {
 	case 0:
 		v.Empty = "No recent live batches."
@@ -275,11 +347,14 @@ func pageHTML(ovs []*Overview, now time.Time, quiet int) []byte {
 					State: strings.TrimSpace(s.State + " " + s.For), Goal: s.Goal})
 			}
 		}
-		v.Tabs = append(v.Tabs, tabView{Anchor: bv.Name, Name: names[i], Sub: tabSub(ov.Batch), Asks: len(ov.Asks), Unread: ov.Live != "", Segs: bv.Segs})
+		v.Tabs = append(v.Tabs, tabView{Anchor: bv.Name, Name: names[i], Sub: tabSub(ov.Batch), Asks: waitingOnOwner(ov.Asks), Unread: ov.Live != "", Segs: bv.Segs})
 		v.Batches = append(v.Batches, bv)
 	}
 	if v.Several {
-		all := tabView{Anchor: "all", Name: "All", Sub: fmt.Sprintf("%d live batches, and what waits in each", len(shown)), Asks: len(v.Asks)}
+		all := tabView{Anchor: "all", Name: "All", Sub: fmt.Sprintf("%d live batches, and what waits in each", len(shown))}
+		for _, t := range v.Tabs {
+			all.Asks += t.Asks
+		}
 		v.Tabs = append([]tabView{all}, v.Tabs...)
 	}
 	var out bytes.Buffer
@@ -287,6 +362,18 @@ func pageHTML(ovs []*Overview, now time.Time, quiet int) []byte {
 		return []byte("the page did not render: " + template.HTMLEscapeString(err.Error()))
 	}
 	return out.Bytes()
+}
+
+// waitingOnOwner counts the open asks the owner has not replied to: one
+// they replied to waits on its driver.
+func waitingOnOwner(asks []*batch.Ask) int {
+	n := 0
+	for _, a := range asks {
+		if a.Said == nil {
+			n++
+		}
+	}
+	return n
 }
 
 // pageNames is what the page calls each batch: the Rex session its
