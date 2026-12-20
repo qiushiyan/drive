@@ -137,6 +137,45 @@ func TestCodexInterruptAndVimMode(t *testing.T) {
 
 // A slash names only Codex's own commands, and a skill starts by a
 // $-mention: a line that opens with a skill the session has is typed so, and
+// The driver can see the answer and send the next step even when the
+// daemon restarts or the context fills before Codex records the prompt.
+func TestCodexContinuesTheSamePrompt(t *testing.T) {
+	for _, scenario := range []string{"restart", "compact before prompt"} {
+		t.Run(scenario, func(t *testing.T) {
+			r, _ := sessionRig(t)
+			opened, err := r.d.Open("c1", drive.Step{Line: "start"}, drive.OpenOptions{CLI: "codex", Dir: filepath.Join(r.w.Root, "work")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := r.w.Session(opened.Block)
+			c.CompactBeforePrompt = scenario == "compact before prompt"
+			c.Reply = func(*testkit.Claude, string) {}
+			if _, err := r.d.Send(r.view("c1"), drive.Step{Line: "build"}, drive.SendOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "restart" {
+				c.RecoverCodex()
+			}
+			f, err := turn.ReadFile(c.Transcript())
+			if err != nil || len(f.Prompts) != 2 || f.Answered() || f.Newest().Text != "build" {
+				t.Fatalf("pending build: err=%v prompts=%+v answered=%v", err, f.Prompts, f.Answered())
+			}
+			c.Done("build complete")
+			leftWake(t, r, c, "c1")
+			if wake := listened(t, r); !strings.Contains(wake, "build complete") {
+				t.Fatalf("completion missing from wake: %s", wake)
+			}
+			rd, err := r.d.Read("c1", drive.ReadLast, 1)
+			if err != nil || rd.State != drive.Done || rd.Body != "build complete" {
+				t.Fatalf("after completion: err=%v read=%+v", err, rd)
+			}
+			if _, err := r.d.Send(rd.View.String(), drive.Step{Line: "verify"}, drive.SendOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 // Codex's /compact stays a command, which reads as its own turn.
 func TestCodexSkillsAndCompact(t *testing.T) {
 	r := newRig(t, "none")

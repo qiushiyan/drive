@@ -160,6 +160,8 @@ type Claude struct {
 	// firstAt when it came.
 	firstPrompt string
 	firstAt     time.Time
+	// CompactBeforePrompt makes Codex compact before recording its next UserMessage.
+	CompactBeforePrompt bool
 	// Untellable makes a Codex TUI's thread one timing cannot tell from
 	// another TUI's, as two started together in one directory are.
 	Untellable bool
@@ -450,7 +452,11 @@ func command(text string) bool { return strings.HasPrefix(text, "/") }
 // or USER_INPUT wrapped in <USER_REQUEST> for agy.
 func (c *Claude) Prompt(text string) {
 	if c.Harness == harness.Codex {
-		c.codexTurn()
+		c.codexTurn("user")
+		if c.CompactBeforePrompt {
+			c.CompactBeforePrompt = false
+			c.codexCompaction()
+		}
 		if c.firstPrompt == "" {
 			c.firstPrompt, c.firstAt = text, c.w.now()
 		}
@@ -507,23 +513,35 @@ func (c *Claude) Say(text string) {
 
 // codexTurn starts a Codex turn, writing the rollout's first row with the
 // first: the rollout appears once a turn begins, as its id does to drive.
-func (c *Claude) codexTurn() {
+func (c *Claude) codexTurn(trigger string) {
 	if c.SID == "" {
 		c.SID = c.w.codexID(c.started)
 		c.Write(map[string]any{"type": "session_meta", "payload": map[string]any{"id": c.SID, "cwd": c.Cwd, "source": "vscode", "thread_source": "user", "cli_version": "0.177.4"}})
 	}
 	c.turnID = c.w.codexID(c.w.now())
-	c.Write(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_started", "turn_id": c.turnID,
-		"turn_attribution": map[string]any{"turn_trigger": "user"}}})
+	start := map[string]any{"type": "task_started", "turn_id": c.turnID}
+	if trigger != "" {
+		start["turn_attribution"] = map[string]any{"turn_trigger": trigger}
+	}
+	c.Write(map[string]any{"type": "event_msg", "payload": start})
 }
 
-// codexCompact is a typed /compact on an idle Codex: a turn no prompt
-// opens, which the compaction ends.
-func (c *Claude) codexCompact() {
-	c.codexTurn()
+// RecoverCodex restarts a running turn without repeating the user's prompt.
+func (c *Claude) RecoverCodex() {
+	c.Write(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "turn_aborted", "turn_id": c.turnID, "reason": "interrupted"}})
+	c.codexTurn("daemon_recovery")
+}
+
+func (c *Claude) codexCompaction() {
 	c.Write(map[string]any{"type": "compacted", "payload": map[string]any{}},
-		map[string]any{"type": "event_msg", "payload": map[string]any{"type": "item_completed", "turn_id": c.turnID, "item": map[string]any{"type": "ContextCompaction", "id": c.w.codexID(c.w.now())}}},
-		map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_complete", "turn_id": c.turnID, "last_agent_message": nil}})
+		map[string]any{"type": "event_msg", "payload": map[string]any{"type": "item_completed", "turn_id": c.turnID, "item": map[string]any{"type": "ContextCompaction", "id": c.w.codexID(c.w.now())}}})
+}
+
+// A typed /compact has no turn attribution.
+func (c *Claude) codexCompact() {
+	c.codexTurn("")
+	c.codexCompaction()
+	c.Write(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_complete", "turn_id": c.turnID, "last_agent_message": nil}})
 }
 
 // Ask records a tool call and puts the session on its permission prompt.

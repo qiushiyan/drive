@@ -24,14 +24,17 @@ type codexRow struct {
 }
 
 type codexPayload struct {
-	Type    string `json:"type"`
-	Version string `json:"cli_version"`
-	Cwd     string `json:"cwd"`
-	TurnID  string `json:"turn_id"`
-	Reason  string `json:"reason"`
-	Message string `json:"message"` // an error event's
-	Last    string `json:"last_agent_message"`
-	Git     *struct {
+	Type        string `json:"type"`
+	Version     string `json:"cli_version"`
+	Cwd         string `json:"cwd"`
+	TurnID      string `json:"turn_id"`
+	Reason      string `json:"reason"`
+	Message     string `json:"message"` // an error event's
+	Last        string `json:"last_agent_message"`
+	Attribution *struct {
+		Trigger string `json:"turn_trigger"`
+	} `json:"turn_attribution"`
+	Git *struct {
 		Branch string `json:"branch"`
 	} `json:"git"`
 	Item *struct {
@@ -51,12 +54,13 @@ func isCodexType(t string) bool {
 
 // codexTurn is what the turn being read has written so far.
 type codexTurn struct {
-	id       string
-	seq      int
-	at       time.Time
-	prompted bool   // a UserMessage opened it
-	said     *Entry // its newest AgentMessage
-	ended    bool   // a compaction answered it
+	id         string
+	seq        int
+	at         time.Time
+	attributed bool   // automatic compaction can precede the first UserMessage
+	prompted   bool   // owns a prompt, possibly from before a restart
+	said       *Entry // its newest AgentMessage
+	ended      bool   // already answered
 }
 
 // CodexText is a message item's text: its content is strings, or parts with
@@ -129,7 +133,13 @@ func (f *Frontier) applyCodex(t *codexTurn, r codexRow, seq int) {
 	}
 	switch p.Type {
 	case "task_started":
-		*t = codexTurn{id: p.TurnID, seq: seq, at: at}
+		// A daemon restart aborts the old turn and continues its prompt
+		// under a new id. Only the new turn's messages can answer it.
+		recovering := p.Attribution != nil && p.Attribution.Trigger == "daemon_recovery" && t.prompted && !t.ended
+		*t = codexTurn{id: p.TurnID, seq: seq, at: at, attributed: p.Attribution != nil, prompted: recovering}
+		if recovering {
+			f.Error, f.Interrupted = nil, false
+		}
 	case "item_completed":
 		if p.Item == nil {
 			return
@@ -155,11 +165,11 @@ func (f *Frontier) applyCodex(t *codexTurn, r codexRow, seq int) {
 			t.said, f.Reply = e, e
 			f.Error, f.Interrupted = nil, false
 		case "ContextCompaction":
-			if t.prompted {
-				return // compacted to go on with a prompt's turn: no turn of its own
+			// Only a standalone /compact starts without attribution or a
+			// prompt. A user turn can compact before its UserMessage.
+			if t.attributed || t.prompted {
+				return
 			}
-			// A typed /compact is a turn no UserMessage opened: the line it
-			// was typed as, answered by the compaction, as Claude Code's is.
 			t.prompted, t.ended = true, true
 			f.turns++
 			f.Prompts = append(f.Prompts, Prompt{ID: "turn:" + t.id, Seq: t.seq, At: t.at, Text: "/compact", Known: true})
