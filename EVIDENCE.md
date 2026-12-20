@@ -1,5 +1,13 @@
 # Drive maintenance evidence
 
+## 2026-12-20
+
+### A Codex reply after daemon recovery
+
+Two workers completed after a daemon restart on 17–18 December. Their watches missed both replies and Drive refused the next steps. Each rollout was a single file. The December 19 rewind changes selected the right rows, but the reader discarded completion because the restarted turn had no new user message.
+
+Reading the saved event sequences with message bodies replaced reproduced both unanswered prompts. Two further sequences showed an automatic compaction arriving before the user message, which the reader counted as a typed command. At `937043e` all four completions answer the intended prompt and the only standalone compaction left is the one the driver sent. A third recovered worker that received a new message continued to read correctly. The fake driver checks that the prompt stays pending during work, the listener receives the result and the following send succeeds.
+
 ## 2026-12-19
 
 ### A worker resumes before its driver listens
