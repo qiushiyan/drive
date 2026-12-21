@@ -29,7 +29,7 @@ const Known = "Claude Code, Antigravity CLI or Codex"
 // Spec describes one coding-agent CLI's runtime shape and capabilities.
 type Spec struct {
 	Name             string   // canonical name: "claude", "agy", "codex"
-	Title            string   // what messages call it: "Claude Code", "Antigravity CLI (neon)", "Codex (cx)"
+	Title            string   // what messages call it: "Claude Code", "Antigravity CLI (neon)", "Codex"
 	RexApp           string   // Rex program_status app/id: "claude", "antigravity", "codex"
 	PromptGlyph      string   // input box prompt glyph: "❯", ">" or "›"
 	InterruptKeys    []string // keys that interrupt a working turn
@@ -73,7 +73,7 @@ var specs = map[string]Spec{
 	// footer, these being the INSERT mode's.
 	Codex: {
 		Name:             Codex,
-		Title:            "Codex (cx)",
+		Title:            "Codex",
 		RexApp:           "codex",
 		PromptGlyph:      "›",
 		InterruptKeys:    []string{"escape", "escape"},

@@ -249,10 +249,12 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 	}
 	s, err := d.awaitSession(block, opt.CLI, opt.Resume, 90*time.Second)
 	if err != nil {
-		screen, _ := d.Term.Capture(block, false)
-		f := &Failed{What: fmt.Sprintf("%s did not start in block %s within 90 s; its screen ends:\n%s", harness.Lookup(opt.CLI).Title, rex.Short(block), tail(strings.TrimSpace(screen), 600)),
-			// drive closes only a block with a coding-agent session in it; this one has none.
-			Next: fmt.Sprintf("close the block once you have read why (rex block close %s), then open it again: %s", block, whole)}
+		what := fmt.Sprintf("could not confirm %s was ready in block %s within 90 s", harness.Lookup(opt.CLI).Title, rex.Short(block))
+		if screen, err := d.Term.Capture(block, false); err == nil && strings.TrimSpace(screen) != "" {
+			what += "\nScreen at timeout:\n" + tail(strings.TrimSpace(screen), 600)
+		}
+		f := &Failed{What: what,
+			Next: fmt.Sprintf("inspect block %s. If a session is running, check %s. Only if startup failed, close the block (rex block close %s) and retry: %s", block, d.run("status"), block, whole)}
 		_ = b.Append(batch.Event{At: d.now(), Kind: batch.KindFailure, Session: label, Block: block, Reason: f.What})
 		return nil, f
 	}

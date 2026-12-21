@@ -398,11 +398,11 @@ func (c *YieldCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 type OpenCmd struct {
 	Label   string `arg:"" help:"The label the new session gets in the batch and on its Rex block: a name for its work, such as search-repairs."`
 	Step    `embed:""`
-	CLI     string  `placeholder:"CLI" help:"Run on this coding-agent CLI: claude (default), neon / agy (Antigravity CLI, shown as agy) or codex / cx (Codex, defaults to astra --long)."`
+	CLI     string  `placeholder:"CLI" help:"Choose claude (default), codex / cx (astra --long by default) or neon / agy (Antigravity CLI, shown as agy)."`
 	Dir     string  `type:"existingdir" placeholder:"DIR" help:"The directory the session starts in (default: the current one)."`
 	Resume  string  `placeholder:"ID" help:"Resume this session id instead of starting fresh, such as a session relaunched on another account. When it is this label's own conversation, what the command leaves unsaid is as it was: the directory it last stood in, its CLI, its model and its effort."`
 	Account string  `placeholder:"NAME" help:"Run it on this Claude account instead of the launcher's choice (refused on --cli neon and codex)."`
-	Model   string  `placeholder:"MODEL" help:"Run it on this model, such as fable for a fresh judge."`
+	Model   string  `placeholder:"MODEL" help:"Override the model. For Codex this selects cx without the Astra window unless a custom launcher is configured."`
 	Effort  *string `enum:"low,medium,high,xhigh,max" placeholder:"LEVEL" help:"Run it at this effort level, for this session only; without it the owner's settings decide."`
 	Hold    string  `placeholder:"NAME" help:"Name what its first turn uses that only one session may use at a time, as send's --hold does."`
 	Goal    *string `placeholder:"TEXT" help:"What the session sets out to do, in plain terms for the owner: one short paragraph, at most 600 bytes."`
@@ -429,7 +429,7 @@ you give beside the flag is only where the first turn stops.`
 
 func (c *OpenCmd) HelpSections() []clikit.Section {
 	return append(slices.Clone(stepSections), clikit.Section{Title: "Examples", Body: `
-drive open sr-9531 --effort xhigh --goal 'Review #9531 before it merges.' '/strategic-review 9531'
+drive open sr-9531 --cli codex --goal 'Review #9531 before it merges.' '/strategic-review 9531'
 drive open closing-reads --dir ~/dev/planlab/main --from ~/dev/.handoffs/planlab-main/_batches/2026-11-12/closing-reads.md 'This turn is onboarding only.'
 drive open sonnet-failover --dir ~/dev/planlab/main --brief model-failover-sonnet-5-5-first --goal 'Fail over to Sonnet first.'`})
 }

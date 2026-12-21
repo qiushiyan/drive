@@ -592,7 +592,7 @@ func TestACodexThatNeverStartsIsNamed(t *testing.T) {
 	r := newRig(t, "none")
 	r.w.NoStart = map[string]bool{"c1": true}
 	_, err := r.d.Open("c1", drive.Step{}, drive.OpenOptions{CLI: "codex", Dir: filepath.Join(r.w.Root, "work")})
-	if err == nil || !strings.Contains(err.Error(), "Codex (cx) did not start in block") {
+	if err == nil || !strings.Contains(err.Error(), "Codex") {
 		t.Fatalf("%v", err)
 	}
 }
