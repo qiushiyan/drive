@@ -1,5 +1,27 @@
 # Drive maintenance evidence
 
+## 2026-12-21
+
+### How a batch's page is laid out
+
+**Decision: a batch opens on Now, with every open question unfolded and all of them listed in view, and keeps what is past on its Record, a line each.** On a 390px screen one night's batch ran 12,072px, 59% of it past decisions, 15% authority and 5% the sessions at work. Up to 12 questions had been open at once in it, and with 12 open, Send sat 9,446px down. Of 698 questions on record the median was 339 characters and the longest 1,627; 92 numbered their options and 47 held an address. Of 317 session labels, 293 were longer than the five characters or so their tile showed.
+
+The owner compared five live versions over a copy of that record with 12 questions reopened. Page lengths are for that batch at 390px.
+
+| Version | Length | Outcome |
+| --- | ---: | --- |
+| One scroll, as it was | 17,592px | Replaced |
+| Now and Record, questions in a list | 10,380px | The base. Its own cards for decisions lost to the ledger's lines |
+| Ledger: a line for every question, session and decision | 3,531px | Rejected for questions: only the first stood open, so the owner had to open each to see what waits. Its lines were kept for the Record |
+| Since you looked: a feed of what changed, sessions in a side panel | 11,726px | Rejected. Its open questions suited the owner, its cards for past decisions did not, and driver notes filled much of the feed |
+| Now and Record, with every question open, the list in view and the ledger's lines | 10,943px | Chosen |
+
+**Rejected: one question at a time.** It was the shortest by far (2,142px under Now and Record) and hides the rest just as folding does. Reopen it if owners stop partway through a long list.
+
+**Batches are called by their own names.** Tabs used to take the Rex session's name as the project's. Recent batches open Rex sessions of their own, so tabs read `batch-1220` or `session`, and two batches of one project needed a rule to tell them apart.
+
+A link to a batch used to open past its questions: the browser scrolled to the batch's section, which came below them, after the script had scrolled to the top. The page is checked by hand in Chrome at 390, 768, 1024, 1180 and 1440px. No test runs its script.
+
 ## 2026-12-20
 
 ### A Codex reply after daemon recovery
