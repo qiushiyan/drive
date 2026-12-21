@@ -443,7 +443,7 @@ func TestOnlyTheOwnersOwnFormWritesThroughThePage(t *testing.T) {
 		t.Fatal("asks the owner replied to sit folded below, and nothing reads as waiting on them")
 	}
 	for _, want := range []string{"Replied ", "waiting for the driver&#39;s listener", `<p class="ask-said">Yes.</p>`, "Change your reply",
-		`<a class="chip" href="#b1/ask-A1">You replied to A1</a>`, "2 replied, not settled yet"} {
+		`<a class="chip" href="#b1/ask-A1">You replied to A1</a>`} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("the page shows the reply and where it is, missing %q", want)
 		}

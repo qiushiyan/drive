@@ -253,7 +253,7 @@ func TestTheOverviewGroupsSessionsByWhereTheyStand(t *testing.T) {
 		`<span class="why">waits on the S3 baseline</span>`, "Parked by the driver " + clockOf(t, r, batch.KindPark, "P") + ", to be looked at again ",
 		`Closed</span><span class="for">` + clockOf(t, r, batch.KindClose, "C"), `Closed</span><span class="for">` + clockOf(t, r, batch.KindClose, "D"),
 		// A question links to its session's card, and the card back to the question.
-		`<article class="ask" id="b1/ask-A1" data-batch="b1">`, `<span class="ask-id">A1</span><a href="#b1/P">P</a>`, `<details class="strip st-park" id="b1/P">`,
+		`<article class="ask" id="b1/ask-A1" data-batch="b1" tabindex="-1">`, `<span class="ask-id">A1</span><a href="#b1/P">P</a>`, `<details class="strip st-park" id="b1/P">`,
 		`<a class="chip owed" href="#b1/ask-A1">Waits on you: A1</a>`, `<span class="ask-id">A2</span><span>the whole batch</span>`,
 		// A session's label is its link, to copy from the phone.
 		`<summary><span class="sum"><span class="l1"><a class="name" href="#b1/W" title="Link to this session">W</a>`,
@@ -380,7 +380,7 @@ func TestThePageReadsOnRequest(t *testing.T) {
 	defer srv.Close()
 
 	code, h, body := get(t, srv.URL)
-	if code != 200 || h.Get("Cache-Control") != "no-store" || !strings.Contains(body, "Batch b1") || !strings.Contains(body, "Build the importer.") {
+	if code != 200 || h.Get("Cache-Control") != "no-store" || !strings.Contains(body, "<h1>b1</h1>") || !strings.Contains(body, "Build the importer.") {
 		t.Fatalf("the page: %d %v\n%s", code, h, body)
 	}
 	reads := prog.reads.Load()
@@ -473,13 +473,13 @@ func TestABatchStartedMeanwhileShowsAtOnce(t *testing.T) {
 	r, _ := pageBatch(t)
 	srv := httptest.NewServer(drive.NewPage(r.d))
 	defer srv.Close()
-	if _, _, body := get(t, srv.URL); !strings.Contains(body, "Batch b1") {
+	if _, _, body := get(t, srv.URL); !strings.Contains(body, "<h1>b1</h1>") {
 		t.Fatalf("b1's page:\n%s", body)
 	}
 	if _, _, err := r.d.Store.New(batch.Meta{Name: "b2", Started: r.w.Clock.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, body := get(t, srv.URL); !strings.Contains(body, "Batch b2") || !strings.Contains(body, "No session has joined the batch yet.") {
+	if _, _, body := get(t, srv.URL); !strings.Contains(body, "<h1>b2</h1>") || !strings.Contains(body, "No session has joined the batch yet.") {
 		t.Fatalf("b2's page at once, though b1's read is fresh:\n%s", body)
 	}
 }
@@ -536,12 +536,12 @@ func TestThePageShowsEveryDriversBatch(t *testing.T) {
 	defer srv.Close()
 	_, _, body := get(t, srv.URL)
 	for _, want := range []string{
-		// Each batch is a tab, named for its project, beside All.
+		// Each batch is a tab under its own name, beside All.
 		`<a class="tab" href="#all" data-tab="all">`, `<a class="tab" href="#b1" data-tab="b1"><span class="tab-name">b1</span>`,
-		`<a class="tab" href="#itell-2026-10-28" data-tab="itell-2026-10-28"><span class="tab-name">itell</span>`,
-		`<section class="batch" id="itell-2026-10-28" data-batch="itell-2026-10-28" data-view>`, "Batch itell-2026-10-28 · started", "Driven by itell, which waits itself",
+		`<a class="tab" href="#itell-2026-10-28" data-tab="itell-2026-10-28"><span class="tab-name">itell-2026-10-28</span>`,
+		`<section class="batch" id="itell-2026-10-28" data-batch="itell-2026-10-28" data-view>`, "<h1>itell-2026-10-28</h1>", "Driven by itell, which waits itself", "<li>Your decisions: <b>0 answered</b>, 2 waiting on you</li>",
 		`id="b1/ask-A1"`, `id="itell-2026-10-28/ask-A1"`,
-		`<span class="ask-id">A1</span><span class="bt">itell</span><a href="#itell-2026-10-28/P">P</a>`,
+		`<span class="ask-id">A1</span><span class="bt">itell-2026-10-28</span><a href="#itell-2026-10-28/P">P</a>`,
 		`id="b1/P"`, `id="itell-2026-10-28/P"`, "Take the payment milestone first?", "Build the importer.",
 	} {
 		if !strings.Contains(body, want) {
@@ -560,7 +560,7 @@ func TestThePageShowsEveryDriversBatch(t *testing.T) {
 	defer os.Chmod(log, 0o644)
 	code, _, body := get(t, srv.URL)
 	if code != 200 || !strings.Contains(body, "Not read live: its record could not be read") ||
-		!strings.Contains(body, `<span class="tab-name">itell</span><span class="count" title="questions waiting on you">1</span><span class="warn" title="not read live">!</span>`) ||
+		!strings.Contains(body, `<span class="tab-name">itell-2026-10-28</span><span class="count" title="questions waiting on you">1</span><span class="warn" title="not read live">!</span>`) ||
 		!strings.Contains(body, "What follows is its last read, from ") ||
 		!strings.Contains(body, "Build the importer.") {
 		t.Fatalf("an unreadable batch keeps none of the others off the page: %d\n%s", code, body)
@@ -578,16 +578,15 @@ func TestThePageShowsEveryDriversBatch(t *testing.T) {
 	r.d.DriverName = "itell"
 	one := httptest.NewServer(drive.NewPage(r.d))
 	defer one.Close()
-	if _, _, body := get(t, one.URL); !strings.Contains(body, "Batch itell-2026-10-28 · started") || strings.Contains(body, "Build the importer.") || strings.Contains(body, `data-tab=`) {
+	if _, _, body := get(t, one.URL); !strings.Contains(body, "<h1>itell-2026-10-28</h1>") || strings.Contains(body, "Build the importer.") || strings.Contains(body, `data-tab=`) {
 		t.Fatalf("--driver shows that driver's batch alone:\n%s", body)
 	}
 }
 
-// Each batch is named for its project: the Rex session its sessions open
-// in, else its driver, else its own name. Two batches that would read alike
-// are told apart by their drivers, and a Rex session an older drive
-// recorded by its id names nothing.
-func TestTheTabsNameEachBatchByItsProject(t *testing.T) {
+// Each batch is called by its own name, which its links and its driver's
+// commands use, with who drives it and its Rex session beside it. A Rex
+// session an older drive recorded by its id names nothing.
+func TestEachBatchIsCalledByItsOwnName(t *testing.T) {
 	now := time.Date(2026, 10, 29, 13, 17, 0, 0, time.UTC)
 	ov := func(m batch.Meta) *drive.Overview {
 		m.Started = now.Add(-time.Hour)
@@ -595,22 +594,23 @@ func TestTheTabsNameEachBatchByItsProject(t *testing.T) {
 	}
 	page := string(drive.PageHTML([]*drive.Overview{
 		ov(batch.Meta{Name: "2026-10-28", Driver: "session-driver", RexSession: "planlab", Wake: "webhook"}),
-		ov(batch.Meta{Name: "planlab-2", Driver: "nightly", RexSession: "planlab"}),
+		ov(batch.Meta{Name: "spike-2", Driver: "spike", RexSession: "spike"}),
 		ov(batch.Meta{Name: "verify", Driver: "attest", RexSession: "session:01a17cd1"}),
 		ov(batch.Meta{Name: "dogfood-verify", RexSession: "session:01a17cd1"}),
 	}, now))
 	for _, want := range []string{
-		`data-tab="2026-10-28"><span class="tab-name">planlab · session-driver</span>`,
-		`data-tab="planlab-2"><span class="tab-name">planlab · nightly</span>`,
-		`data-tab="verify"><span class="tab-name">attest</span>`,
-		`data-tab="dogfood-verify"><span class="tab-name">dogfood-verify</span>`,
+		`<span class="tab-name">2026-10-28</span><span class="tab-sub">session-driver · planlab</span>`,
+		`<span class="tab-name">spike-2</span><span class="tab-sub">spike</span>`,
+		`<span class="tab-name">verify</span><span class="tab-sub">attest</span>`,
+		`<span class="tab-name">dogfood-verify</span><span class="tab-sub"></span>`,
+		`<h3>2026-10-28</h3><p class="sub">session-driver · planlab · started 12:17</p>`, `<h3>dogfood-verify</h3><p class="sub">started 12:17</p>`,
 		"Rex session <b>planlab</b>", "Driven by session-driver, woken by webhook",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page says %q", want)
 		}
 	}
-	if strings.Contains(page, "<b>session:") {
+	if strings.Contains(page, "session:01") {
 		t.Error("a Rex session recorded by its id is never shown as a name")
 	}
 }
@@ -653,12 +653,11 @@ func TestTheRecordShowsWhatHappenedSinceThePark(t *testing.T) {
 	for _, want := range []string{
 		`<span class="why">waits on the S3 baseline</span>`,
 		`<span class="since">Since the park: A1 was recorded moot ` + answered + `.</span>`,
-		`<div class="row st-done" id="b1/ask-A1">`, `Recorded moot</span>the baseline landed meanwhile`,
-		`<div class="row st-work" id="b1/ask-A2">`, `As recommended</span>&#34;yes, tonight&#34; (14:02)`,
+		`<details class="line st-done" id="b1/ask-A1">`, `<span class="took">Recorded moot</span>`, `<p class="said">the baseline landed meanwhile</p>`,
+		`<details class="line st-work" id="b1/ask-A2">`, `<span class="took">As recommended</span>`, `<p class="said">&#34;yes, tonight&#34; (14:02)</p>`,
 		`<span class="kind">A1 was recorded moot</span> the baseline landed meanwhile`,
 		`<span class="kind">Note N1</span><span class="note">N1: baseline landed; P waits for its next step</span>`,
 		"Notes for the whole batch", "plan: W builds, P reviews",
-		"<dt>Your decisions</dt><dd>1 answered<small>1 as recommended, 1 recorded moot</small>",
 		`<p class="empty" data-none>Nothing waits on you.</p>`,
 		`<li class="on"><b></b><span>onboard</span><em>1h00m</em></li>`, `<li class=""><b></b><span>spec</span><em>·</em></li>`,
 		`<li class="on newest"><b></b><span>build</span>`,
@@ -667,7 +666,7 @@ func TestTheRecordShowsWhatHappenedSinceThePark(t *testing.T) {
 			t.Errorf("the page says %q", want)
 		}
 	}
-	if !strings.Contains(page, "Authority you handed over") || !strings.Contains(page, "merge app#2 once its checks pass<small>In your words: &#34;merge when green&#34; (14:00)</small>") {
+	if !strings.Contains(page, "Authority you handed over") || !strings.Contains(page, `<p>merge app#2 once its checks pass</p><p class="said">&#34;merge when green&#34; (14:00)</p>`) {
 		t.Error("the grant shows, in the owner's words")
 	}
 	if a2, a1 := strings.Index(page, `id="b1/ask-A2"`), strings.Index(page, `id="b1/ask-A1"`); a2 < 0 || a2 > a1 {
@@ -756,8 +755,8 @@ func TestTheLastDriverActionIsNeverAWatchs(t *testing.T) {
 	if e := ov.Acted; e == nil || e.Kind != batch.KindClose || e.Session != "D" {
 		t.Fatalf("the newest thing a driver did is D's close: %+v", e)
 	}
-	if page := string(ov.HTML(r.w.Clock.Now())); !strings.Contains(page, "<dt>Last driver action</dt><dd>"+strings.TrimPrefix(closed, "at ")+"<small>5m ago, D closed</small>") {
-		t.Errorf("the page says when and what:\n%s", page[strings.Index(page, `<dl class="health">`):][:300])
+	if page := string(ov.HTML(r.w.Clock.Now())); !strings.Contains(page, "<dt>Driver acted</dt><dd>"+strings.TrimPrefix(closed, "at ")+", <small>5m ago, D closed</small>") {
+		t.Errorf("the page says when and what:\n%s", page[strings.Index(page, `<dl class="vitals">`):][:300])
 	}
 
 	// A step the driver sent is its action, not the wake it armed, nor one
@@ -778,8 +777,8 @@ func TestTheLastDriverActionIsNeverAWatchs(t *testing.T) {
 	if ov, err = r.d.Overview(true); err != nil || ov.Acted.Kind != batch.KindSend || ov.Acted.Session != "E" {
 		t.Fatalf("the step to E is still the driver's last action: %+v %v", ov.Acted, err)
 	}
-	if page := string(ov.HTML(r.w.Clock.Now())); !strings.Contains(page, "<small>3m ago, a step to E</small>") {
-		t.Errorf("the page says the step:\n%s", page[strings.Index(page, `<dl class="health">`):][:300])
+	if page := string(ov.HTML(r.w.Clock.Now())); !strings.Contains(page, ", <small>3m ago, a step to E</small>") {
+		t.Errorf("the page says the step:\n%s", page[strings.Index(page, `<dl class="vitals">`):][:300])
 	}
 }
 
@@ -820,8 +819,8 @@ func TestAWakeCountWithEverySessionUnreadIsNotRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := string(ov.HTML(r.w.Clock.Now()))
-	if !strings.Contains(page, `<div class="alert"><dt>Wakes</dt><dd>Not read<small>1 not read</small>`) || strings.Contains(page, "None needed") {
-		t.Errorf("an unread session's wake is not read:\n%s", page[strings.Index(page, `<dl class="health">`):][:400])
+	if !strings.Contains(page, `<div class="alert"><dt>Wakes</dt><dd>Not read, <small>1 not read</small>`) || strings.Contains(page, "None needed") {
+		t.Errorf("an unread session's wake is not read:\n%s", page[strings.Index(page, `<dl class="vitals">`):][:400])
 	}
 }
 
@@ -877,8 +876,8 @@ func TestPullRequestsCountOncePerRepositoryAndNumber(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := string(ov.HTML(r.w.Clock.Now()))
-	if want := `<dt>Pull requests</dt><dd>2 merged, 1 open<small>1 open with failing checks, 1 session whose steps were not read</small>`; !strings.Contains(page, want) {
-		t.Errorf("the page says %q:\n%s", want, page[strings.Index(page, `<dl class="health">`):][:500])
+	if want := `<dt>Pull requests</dt><dd>2 merged, 1 open, <small>1 open with failing checks, 1 session whose steps were not read</small>`; !strings.Contains(page, want) {
+		t.Errorf("the page says %q:\n%s", want, page[strings.Index(page, `<dl class="vitals">`):][:500])
 	}
 	if !strings.Contains(page, `>cms#1 <span class="pr-st">merged</span></a>`) {
 		t.Error("a pull request names its repository")
@@ -1065,8 +1064,8 @@ func TestPageExpiresOnlyAfterFiveDaysWithoutADriver(t *testing.T) {
 	check := func(url string, want bool) {
 		t.Helper()
 		code, _, body := get(t, url)
-		if code != 200 || strings.Contains(body, "Batch b1 · started") != want {
-			t.Fatalf("page %s, want b1 visible %v, got HTTP %d, visible %v", url, want, code, strings.Contains(body, "Batch b1 · started"))
+		if code != 200 || strings.Contains(body, `<section class="batch" id="b1"`) != want {
+			t.Fatalf("page %s, want b1 visible %v, got HTTP %d, visible %v", url, want, code, strings.Contains(body, `<section class="batch" id="b1"`))
 		}
 	}
 	r.w.Clock.Sleep(5*24*time.Hour - time.Second)
@@ -1180,7 +1179,7 @@ func TestAVisiblePageLearnsTheQuestionsChangedFromTheRecordAlone(t *testing.T) {
 	// questions, and is drawn with the key it shows them at.
 	_, _, page = get(t, srv.URL)
 	if !strings.Contains(page, `<article class="ask" id="b1/ask-A2"`) || strings.Contains(page, `<article class="ask" id="b1/ask-A3"`) ||
-		strings.Contains(page, "Waits on you: A3") || keyOf(t, page) != key() || !strings.Contains(page, "1 answered") {
+		strings.Contains(page, "Waits on you: A3") || keyOf(t, page) != key() || !strings.Contains(page, `<details class="line st-work" id="b1/ask-A3">`) {
 		t.Fatalf("a reload shows the questions the key names:\n%s", page)
 	}
 }
@@ -1249,7 +1248,91 @@ func TestWhatClosedSessionsLeftFoldsAway(t *testing.T) {
 	page := string(ov.HTML(r.w.Clock.Now()))
 	fold := strings.Index(page, `<summary class="sec-h">Left by closed sessions <span class="n">1</span>`)
 	line := strings.Index(page, "2 closed sessions not yet checked")
-	if fold < 0 || line < fold || fold < strings.Index(page, `<details class="strip st-done"`) || strings.Count(page, "not yet checked") != 1 {
+	if fold < 0 || line < fold || fold < strings.Index(page, `<div class="record" id="b1/@record">`) || strings.Count(page, "not yet checked") != 1 {
 		t.Fatalf("one fold after the sessions holds what they left: fold %d, line %d", fold, line)
+	}
+}
+
+// Now holds what is open and the record the rest, each under a link of its
+// own that no session's label can take, since a label holds no @.
+func TestABatchIsReadAsNowAndItsRecord(t *testing.T) {
+	r, _ := pageBatch(t)
+	ov, err := r.d.Overview(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(ov.HTML(r.w.Clock.Now()))
+	now, record := strings.Index(page, `<div class="now">`), strings.Index(page, `<div class="record" id="b1/@record">`)
+	if now < 0 || record < now || !strings.Contains(page, `<a href="#b1">Now<span class="count" title="questions waiting on you">2</span></a><a href="#b1/@record">Record</a>`) {
+		t.Fatalf("both parts, and a link to each: %d %d", now, record)
+	}
+	for label, past := range map[string]bool{"W": false, "E": false, "P": false, "Q": false, "C": true, "D": true} {
+		if at := strings.Index(page, `id="b1/`+label+`"`); at < now || past != (at > record) {
+			t.Errorf("%s, closed %v, sits at %d", label, past, at)
+		}
+	}
+	if _, err := r.d.Open("@record", drive.Step{}, drive.OpenOptions{Dir: filepath.Join(r.w.Root, "work")}); err == nil {
+		t.Error("a label takes the record's link")
+	}
+
+	bare := string(drive.PageHTML([]*drive.Overview{{Batch: &batch.Meta{Name: "b2"}, Zone: time.UTC,
+		Groups: []drive.Group{{Title: drive.GroupClosed, Cards: ov.Groups[len(ov.Groups)-1].Cards}}}}, r.w.Clock.Now()))
+	if !strings.Contains(bare, "No session is open. Its record holds 2 closed sessions.") {
+		t.Error("a batch with nothing open says where its sessions are")
+	}
+}
+
+// A closed session's line has room for one badge, which counts the
+// questions about it that still wait on the owner.
+func TestAClosedSessionsLineCountsItsQuestions(t *testing.T) {
+	r, _ := pageBatch(t)
+	badge := func() string {
+		t.Helper()
+		ov, err := r.d.Overview(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := string(ov.HTML(r.w.Clock.Now()))
+		strip := page[strings.Index(page, `id="b1/C"`):]
+		strip = strip[:strings.Index(strip, "</summary>")]
+		_, after, ok := strings.Cut(strip, `<a class="chip owed owes" href="#b1/ask-A3" title="Waits on you">`)
+		if !ok {
+			return ""
+		}
+		return after[:strings.Index(after, "<")]
+	}
+	if got := badge(); got != "" {
+		t.Fatalf("no question names C: %q", got)
+	}
+	for _, want := range []string{"A3", "2 questions", "3 questions"} {
+		if _, err := r.d.Ask("C", "Keep the field?", "Yes", "it stays", ""); err != nil {
+			t.Fatal(err)
+		}
+		if got := badge(); got != want {
+			t.Fatalf("want %q, got %q", want, got)
+		}
+	}
+}
+
+// Every open question is listed above them all once there are two, so the
+// owner sees how many wait before reading the first.
+func TestOpenQuestionsAreListedOnceThereAreTwo(t *testing.T) {
+	r, _ := pageBatch(t)
+	page := func() string {
+		ov, err := r.d.Overview(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(ov.HTML(r.w.Clock.Now()))
+	}
+	if got := page(); strings.Count(got, "data-ask=") != 2 || !strings.Contains(got, `<a href="#b1/ask-A2" data-ask="b1/ask-A2"><span class="id">A2</span><span class="who">the whole batch</span>`) ||
+		!strings.Contains(got, "<span data-tally>2 questions</span>") || strings.Contains(got, `class="index-send"`) {
+		t.Fatal("two open questions are listed, with nothing to send for a reader who may not answer")
+	}
+	if _, err := r.d.Answer("A1", "moot now", "moot", false); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(page(), "<nav class=\"index\"") {
+		t.Fatal("one question needs no list")
 	}
 }

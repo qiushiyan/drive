@@ -6,7 +6,8 @@ Arguments:
   <session>                  The session the question holds, or - for the batch.
 
 Flags:
-      --question=QUESTION    The question, as the owner reads it (required).
+      --question=QUESTION    The question, as the owner reads it. Number its options (1), (2): their
+                             page sets each on a line of its own (required).
       --recommendation=RECOMMENDATION
                              What you recommend.
       --if-unanswered=IF-UNANSWERED

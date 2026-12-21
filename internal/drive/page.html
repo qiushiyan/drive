@@ -8,7 +8,7 @@
 /* A strip board: each batch a tab, each session a strip in the group of
    where it stands. Colour means state; the chrome stays ink. */
 :root {
-  --ground: #f1f2f4; --surface: #ffffff; --sunk: #e9ebef; --ink: #14161a; --ink-2: #3b414b; --muted: #5b626e; --line: #dcdfe5; --line-2: #c6cbd3;
+  --ground: #f1f2f4; --surface: #ffffff; --sunk: #e9ebef; --ink: #14161a; --ink-2: #3b414b; --muted: #5b626e; --line: #dcdfe5; --line-2: #c6cbd3; --raised: #ffffff;
   --you: #8f5200; --you-bg: #fcefd8; --you-mark: #e08a00;
   --next: #1d4cc0; --next-bg: #e3eafb; --next-mark: #3b6ee8;
   --work: #16703d; --work-bg: #dcf1e4; --work-mark: #25a35d;
@@ -21,7 +21,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --ground: #0e1014; --surface: #171a1f; --sunk: #20242b; --ink: #e8eaee; --ink-2: #c2c7d0; --muted: #959dab; --line: #282d35; --line-2: #3a4049;
+    --ground: #0e1014; --surface: #171a1f; --sunk: #20242b; --ink: #e8eaee; --ink-2: #c2c7d0; --muted: #959dab; --line: #282d35; --line-2: #3a4049; --raised: #3a4049;
     --you: #f3b55c; --you-bg: #3a2a12; --you-mark: #f0a030;
     --next: #9bb7ff; --next-bg: #1a2746; --next-mark: #5b88ff;
     --work: #78d8a3; --work-bg: #12321f; --work-mark: #34b46c;
@@ -70,18 +70,24 @@ footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
 .legend li::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--k-mark); }
 .legend b { font: 600 13px var(--mono); }
 
-.bh { display: flex; flex-direction: column; gap: 12px; padding: 26px 0 22px; border-bottom: 1px solid var(--line); }
-.eyebrow { font: 600 11.5px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.bh h1 { font: 700 25px/1.05 var(--mono); letter-spacing: -.03em; text-wrap: balance; }
+.bh h1 { font: 700 24px/1.2 var(--mono); letter-spacing: -.02em; overflow-wrap: anywhere; }
+.bh > .banner, .bh > .holds { margin-top: 14px; }
 .who { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; color: var(--ink-2); }
 .who b { font-family: var(--mono); font-weight: 600; }
 .banner { padding: 10px 12px; border-radius: 8px; background: var(--alert-bg); color: var(--alert); font-size: 14px; }
-.health { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; }
-.health div { min-width: 0; }
-.health dt { font: 600 11px/1.3 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
-.health dd { margin-top: 5px; font-weight: 600; font-size: 16px; line-height: 1.3; font-variant-numeric: tabular-nums; }
-.health dd small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 2px; }
-.health .alert dd small { color: var(--alert); }
+.vitals { display: flex; flex-direction: column; gap: 3px; margin-top: 10px; font-size: 14px; }
+.vitals div { display: flex; gap: 10px; }
+.vitals dt { flex: none; width: 98px; color: var(--muted); }
+.vitals dd { min-width: 0; color: var(--ink-2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.vitals .alert small { font-size: inherit; font-weight: 600; color: var(--alert); }
+.vitals small { font-size: inherit; }
+/* A batch is read in two parts, each with its own link: what is open, and
+   its record. Without the script both show, one after the other. */
+.parts { display: none; }
+.tabbed .parts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; max-width: 420px; margin-top: 18px; padding: 4px; border-radius: 12px; background: var(--sunk); }
+.parts a { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; border-radius: 8px; color: var(--ink-2); font-weight: 600; text-decoration: none; }
+.parts a[aria-current="page"] { background: var(--raised); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(0, 0, 0, .06); }
+.tabbed .batch:not(.on-record) .record, .tabbed .on-record .now, .tabbed .on-record #needs-you { display: none; }
 .holds { font-size: 14px; color: var(--ink-2); padding-left: 18px; }
 .holds li { max-width: 76ch; overflow-wrap: anywhere; }
 
@@ -89,7 +95,7 @@ footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
 /* A link to a whole batch, or to All, opens at the top of the page, where its
    questions are: the browser scrolls to an anchor itself, after the script
    has run, and past them. */
-.tabbed [data-view] { scroll-margin-top: 1000000px; }
+.tabbed :is([data-view], .record) { scroll-margin-top: 1000000px; }
 .sec-h { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 12px; font: 700 12px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
 .sec-h::before { content: ""; width: 10px; height: 10px; border-radius: 2px; background: var(--k-mark, var(--ink)); }
 .sec-h .n { color: var(--muted); }
@@ -99,7 +105,7 @@ footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
 .empty { font-size: 14.5px; color: var(--muted); }
 
 .asks { display: flex; flex-direction: column; gap: 12px; }
-.ask { background: var(--surface); border: 1px solid var(--you-mark); border-radius: 12px; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 110px; }
+.ask { background: var(--surface); border: 1px solid var(--you-mark); border-radius: 12px; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 10px; scroll-margin-top: calc(var(--rail, 95px) + 15px); }
 .ask:target { box-shadow: 0 0 0 2px var(--ink); }
 .ask-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; color: var(--muted); }
 .ask-id { font: 700 13px/24px var(--mono); padding: 0 9px; border-radius: 6px; background: var(--you-bg); color: var(--you); }
@@ -107,11 +113,30 @@ footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
 .bt { font: 600 12px/20px var(--mono); padding: 0 7px; border-radius: 5px; border: 1px solid var(--line-2); color: var(--ink-2); }
 .of-one .bt { display: none; } /* under a batch's own tab, its name says nothing */
 .ask-goal { font-size: 14px; color: var(--muted); max-width: 76ch; }
-.ask-q { font-weight: 600; font-size: 15.5px; line-height: 1.45; max-width: 72ch; overflow-wrap: anywhere; }
+.ask-q { display: flex; flex-direction: column; gap: 9px; max-width: 68ch; font-size: 15.5px; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; text-wrap: pretty; }
+.ask-q .lead { font-weight: 600; color: var(--ink); }
+.ask-q ol { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ask-q li { display: grid; grid-template-columns: 26px minmax(0, 1fr); }
+.ask-q li b { font: 700 13.5px/1.7 var(--mono); color: var(--ink); }
 .ask-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 24px; padding-top: 12px; border-top: 1px solid var(--line); }
 .ask-grid dt { font: 600 11px/1.3 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
 .ask-grid dd { margin-top: 4px; font-size: 14.5px; overflow-wrap: anywhere; }
 .ask-grid .rec dd { font-weight: 600; color: var(--you); }
+/* Every question that waits, in sight while they are answered: which are
+   done, and where the reader is. A strip under the tabs on a phone, a list
+   beside the questions where there is room. */
+.index { position: sticky; top: var(--rail, 95px); z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin: 0 -16px 12px; padding: 8px 16px; background: var(--ground); border-bottom: 1px solid var(--line); }
+.index-top { min-height: 24px; line-height: 24px; font-size: 13.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.index ol { grid-column: 1 / -1; position: relative; list-style: none; display: flex; gap: 6px; margin: 6px -16px 0; padding: 2px 16px; overflow-x: auto; scrollbar-width: none; }
+.index li { flex: none; }
+.index li a { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 48px; min-height: 44px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); color: var(--ink-2); font: 600 13px/1.3 var(--mono); text-decoration: none; }
+.index .who, .index .says { display: none; }
+.index .ok { color: var(--work); }
+.index .ok:empty { display: none; }
+.index .done { background: var(--work-bg); border-color: transparent; color: var(--work); }
+.index [aria-current] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); color: var(--ink); }
+.index button { min-height: 36px; margin: -6px 0; padding: 0 14px; } /* within the row it shares, so the strip keeps its height when it appears */
+.indexed > .asks > .ask { scroll-margin-top: calc(var(--rail, 95px) + 110px); }
 .ask.replied { border-color: var(--line-2); }
 .replied-asks { margin-top: 14px; }
 .replied-asks > summary { font-size: 13.5px; font-weight: 600; color: var(--muted); cursor: pointer; padding: 6px 0; }
@@ -123,24 +148,24 @@ details.ask-form > summary { font-size: 13px; color: var(--muted); cursor: point
 details.ask-form[open] > summary { margin-bottom: 8px; }
 .ask-rec { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 600; min-height: 32px; cursor: pointer; }
 .ask-rec input { width: 18px; height: 18px; accent-color: var(--you-mark); }
-.ask-form textarea { width: 100%; min-height: 64px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--ground); color: var(--ink); font: 16px/1.45 var(--sans); resize: vertical; field-sizing: content; }
+.ask-form textarea { width: 100%; min-height: 64px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--ground); color: var(--ink); font: 16px/1.45 var(--sans); resize: vertical; field-sizing: content; scroll-margin: calc(var(--rail, 95px) + 300px) 0 24px; } /* a field left blank comes into view with its question over it */
 .ask-form textarea:focus-visible { outline: 2px solid var(--you-mark); outline-offset: 1px; }
 .send { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; font-size: 13px; color: var(--muted); }
-.send button { padding: 10px 18px; border: 0; border-radius: 8px; background: var(--ink); color: var(--surface); font: 600 15px var(--sans); cursor: pointer; transition: transform .15s ease-out; }
-.send button:active { transform: scale(.97); }
-.send button:disabled { opacity: .6; cursor: progress; }
-.send button[aria-busy=true]::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+.send button, .index button { border: 0; border-radius: 8px; background: var(--ink); color: var(--surface); font: 600 15px var(--sans); cursor: pointer; transition: transform .15s ease-out; }
+.send button { padding: 10px 18px; }
+:is(.send, .index) button:active { transform: scale(.97); }
+:is(.send, .index) button:disabled { opacity: .6; cursor: progress; }
+:is(.send, .index) button[aria-busy=true]::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .send button[aria-busy=true]::before { animation-duration: 2s; } }
+@media (prefers-reduced-motion: reduce) { :is(.send, .index) button[aria-busy=true]::before { animation-duration: 2s; } }
 .banner.ok { background: var(--work-bg); color: var(--work); }
 
 .bay { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.strip { border-top: 1px solid var(--line); scroll-margin-top: 110px; }
+.strip { border-top: 1px solid var(--line); scroll-margin-top: calc(var(--rail, 95px) + 15px); }
 .strip:first-child { border-top: 0; }
 .strip:target { box-shadow: inset 0 0 0 2px var(--ink); }
 .strip > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) 16px; gap: 12px; padding: 12px 14px; }
 .strip > summary::-webkit-details-marker { display: none; }
-.strip > summary:hover .name { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .name { font: 700 14.5px/1.5 var(--mono); letter-spacing: -.01em; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
 .sum { display: block; min-width: 0; }
 .l1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
@@ -158,12 +183,11 @@ details.ask-form[open] > summary { margin-bottom: 8px; }
 .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .strip[open] .clamp { display: block; -webkit-line-clamp: unset; }
 .chev { align-self: start; margin-top: 3px; color: var(--muted); display: block; transition: transform .15s; }
-.strip[open] .chev, .notes[open] > summary .chev { transform: rotate(180deg); }
+.strip[open] .chev, .line[open] .chev, .notes[open] > summary .chev { transform: rotate(180deg); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 8px; }
 .chip { display: inline-block; font: 12.5px/24px var(--mono); padding: 0 8px; border-radius: 6px; background: var(--sunk); color: var(--ink-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.chip { text-decoration: none; }
 .chip.pr { border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
-.chip.pr:hover { border-color: var(--ink); }
 .chip.pr::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--p, var(--done-mark)); }
 .chip.pr .pr-st { color: var(--muted); }
 .chip.owed { background: var(--you-bg); color: var(--you); font-weight: 700; }
@@ -202,16 +226,35 @@ a.chip { text-decoration: none; }
 .tl .note { display: block; margin-top: 3px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted); font: 12.5px/1.55 var(--mono); white-space: pre-wrap; }
 .earlier > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); padding: 6px 0 0 92px; }
 
-.rows { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-.row { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 4px 12px; align-items: baseline; padding: 12px 14px 12px 12px; border-top: 1px solid var(--line); scroll-margin-top: 110px; }
-.row:first-child { border-top: 0; }
-.row:target { box-shadow: inset 0 0 0 2px var(--ink); }
-.row .lab { font: 700 13.5px var(--mono); color: var(--k); text-align: center; }
-.row .txt { min-width: 0; font-size: 14px; color: var(--ink-2); overflow-wrap: anywhere; }
-.row .txt a:not(.addr) { font-family: var(--mono); font-weight: 600; color: var(--ink); }
-.row .txt small { display: block; color: var(--muted); font-size: 13px; margin-top: 4px; }
-.row .when { grid-column: 2; font: 12.5px var(--mono); color: var(--muted); }
-.took { font: 600 11px/20px var(--mono); letter-spacing: .04em; text-transform: uppercase; padding: 0 7px; border-radius: 5px; background: var(--k-bg); color: var(--k); margin-right: 8px; white-space: nowrap; }
+/* The record is a line for each thing past, opening on the whole of it. */
+.lines { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.line { border-top: 1px solid var(--line); scroll-margin-top: calc(var(--rail, 95px) + 15px); }
+.line:first-child { border-top: 0; }
+.line:target { box-shadow: inset 0 0 0 2px var(--ink); }
+.line > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 10px; min-height: 44px; padding: 11px 14px; font-size: 14px; }
+.line > summary::-webkit-details-marker { display: none; }
+.line .id { flex: none; width: 34px; font: 700 13px/1.5 var(--mono); color: var(--k); }
+.line .by { display: none; }
+.line .says { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.line[open] .says, .line.st-done .says { color: var(--muted); }
+.line .at { flex: none; font: 12.5px/1.5 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.line .chev { flex: none; align-self: center; margin: 0; }
+.line-body { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 16px; font-size: 14.5px; }
+.line-body p { max-width: 68ch; overflow-wrap: anywhere; text-wrap: pretty; }
+.line-body .said { padding-left: 12px; border-left: 3px solid var(--line-2); }
+.line-body .meta { font-size: 13px; color: var(--muted); }
+.record .strip > summary { min-height: 44px; padding: 10px 14px; }
+.record .strip:not([open]) .sum { display: flex; align-items: baseline; gap: 12px; }
+.record .strip:not([open]) .l1 { display: contents; }
+.record .strip:not([open]) .name { flex: 1 1 0; min-width: 0; }
+.record .strip:not([open]) .chips { order: 1; flex: none; flex-wrap: nowrap; margin: 0; }
+.record .strip:not([open]) .chip { line-height: 22px; }
+.record .strip:not([open]) .for { order: 2; flex: none; }
+.record .strip:not([open]) :is(.state, .stage, .pr-st), .record .strip:not([open]) .chip:not(.owes, .alert, .pr), .strip[open] .owes { display: none; }
+@media (max-width: 759px) {
+  .record .strip:not([open]) :is(.goal, .chip.pr:not(.pr-failing)), .line:not([open]) .took { display: none; }
+}
+.took { font: 600 11px/20px var(--mono); letter-spacing: .04em; text-transform: uppercase; padding: 0 7px; border-radius: 5px; background: var(--k-bg); color: var(--k); white-space: nowrap; }
 .notes > summary { cursor: pointer; min-height: 32px; margin-bottom: 0; }
 .notes[open] > summary { margin-bottom: 12px; }
 .notes > summary .chev { margin-top: 0; align-self: center; }
@@ -220,10 +263,8 @@ a.chip { text-decoration: none; }
 
 .go { display: block; padding: 12px 14px; border-top: 1px solid var(--line); text-decoration: none; }
 .go:first-child { border-top: 0; }
-.go:hover { background: var(--sunk); }
 .bgrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .bcard { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; text-decoration: none; }
-.bcard:hover { border-color: var(--ink); }
 .bcard h3 { font: 700 21px/1.1 var(--mono); letter-spacing: -.02em; }
 .bcard .sub { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .bcard ul { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--ink-2); }
@@ -231,8 +272,10 @@ a.chip { text-decoration: none; }
 
 @media (min-width: 760px) {
   main { padding-left: 40px; padding-right: 40px; }
-  .bh h1 { font-size: 32px; }
-  .health { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 28px; }
+  .bh h1 { font-size: 28px; }
+  .vitals { flex-direction: row; flex-wrap: wrap; gap: 6px 28px; }
+  .vitals dt { width: auto; }
+  .index { margin-inline: -40px; padding-inline: 40px; }
   .ask { padding: 16px 20px 18px; }
   .ask-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   .strip > summary { grid-template-columns: minmax(0, 1fr) 18px; gap: 14px; padding: 14px 18px; }
@@ -240,8 +283,12 @@ a.chip { text-decoration: none; }
   .facts { grid-template-columns: max-content minmax(0, 1fr); gap: 7px 18px; }
   .facts dd { margin-bottom: 0; }
   .track { grid-template-columns: repeat(10, minmax(0, 1fr)); }
-  .row { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 4px 14px; padding: 12px 18px 12px 16px; }
-  .row .when { grid-column: auto; text-align: right; white-space: nowrap; }
+  .line > summary, .record .strip > summary { padding-inline: 18px; }
+  .line-body { padding: 0 18px 18px 62px; }
+  .line .by { display: block; flex: none; width: 168px; font: 600 13px/1.6 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .line .at, .record .strip:not([open]) .for { width: 92px; text-align: end; }
+  .record .strip:not([open]) .name { flex: 0 0 212px; }
+  .record .strip:not([open]) .goal { display: -webkit-box; -webkit-line-clamp: 1; flex: 1 1 0; min-width: 0; max-width: none; margin: 0; font-size: 14px; word-break: break-all; }
   .go { padding: 14px 18px; }
   .bgrid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 }
@@ -257,7 +304,34 @@ a.chip { text-decoration: none; }
   .several .tab-sub { display: block; grid-column: 1 / -1; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
   .several .tab[aria-current="page"] .tab-sub { color: inherit; opacity: .7; }
   .several .tab .bar { display: flex; grid-column: 1 / -1; margin-top: 7px; }
-  .strip, .ask, .row { scroll-margin-top: 16px; }
+}
+@media (min-width: 1100px) {
+  .indexed { display: grid; grid-template-columns: minmax(0, 1fr) 264px; column-gap: 28px; align-items: start; }
+  .indexed > * { grid-column: 1; }
+  .indexed > .index { grid-column: 2; grid-row: 1 / span 9; top: calc(var(--rail, 0px) + 20px); max-height: calc(100vh - var(--rail, 0px) - 40px); display: flex; flex-direction: column; align-items: stretch; margin: 0; padding: 0; border: 0; }
+  .index-top { padding: 0 10px 8px; }
+  .index ol { flex: 0 1 auto; min-height: 0; flex-direction: column; gap: 1px; margin: 0; padding: 2px; overflow: hidden auto; scrollbar-width: thin; }
+  .index li a { display: grid; grid-template-columns: 32px minmax(0, 1fr) 16px; gap: 0 6px; min-height: 48px; padding: 6px 8px; border: 0; background: none; align-content: center; justify-content: stretch; }
+  .index .done { background: none; }
+  .index [aria-current] { background: var(--surface); box-shadow: 0 0 0 1px var(--line-2); }
+  .index .who, .index .says { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .index .who { color: var(--ink); }
+  .index .says { grid-column: 2 / span 2; font: 13px/1.4 var(--sans); color: var(--muted); }
+  .index .index-send { order: 1; min-height: 44px; margin: 12px 2px 2px; }
+  .indexed > .asks > .ask { scroll-margin-top: calc(var(--rail, 0px) + 16px); }
+  .indexed .ask-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
+@media (hover: hover) and (pointer: fine) {
+  .strip > summary:hover .name { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+  .chip.pr:hover, .bcard:hover { border-color: var(--ink); }
+  .go:hover { background: var(--sunk); }
+  .line > summary:hover, .record .strip > summary:hover { background: color-mix(in srgb, var(--sunk) 55%, transparent); }
+  .index li a:hover, .parts a:hover { color: var(--ink); }
+}
+@media (pointer: coarse) {
+  .ask-rec { min-height: 44px; }
+  .tab { position: relative; }
+  .tab::before { content: ""; position: absolute; inset: -5px 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .st-work .state::before { animation: none; }
@@ -279,9 +353,9 @@ a.chip { text-decoration: none; }
 </header>
 <main>
 <p class="banner" data-missing hidden>The link you followed names nothing live on this page. Its batch may have ended.</p>
+<p class="banner" data-changed hidden>The questions changed since this read.<button type="button">Reload</button></p>
 <section class="sec st-you" id="needs-you" data-key="{{.Key}}">
 <h2 class="sec-h">Needs you <span class="n" id="checked"></span></h2>
-<p class="banner" data-changed hidden>The questions changed since this read.<button type="button">Reload</button></p>
 {{- range .Outcomes}}
 <p class="banner{{if .OK}} ok{{end}}">{{.Text}}</p>
 {{- end}}
@@ -317,7 +391,7 @@ a.chip { text-decoration: none; }
 <div class="bgrid">
 {{- range .Batches}}
 <a class="bcard" href="#{{.Name}}">
-<div><h3>{{.Title}}</h3><p class="sub">{{.Eyebrow}}</p></div>
+<div><h3>{{.Name}}</h3><p class="sub">{{.Sub}}</p></div>
 {{- with .Segs}}
 <div><span class="bar" aria-hidden="true">{{range .}}<span class="st-{{.Kind}}" style="flex-grow: {{.N}}"></span>{{end}}</span><ul class="legend">{{range .}}<li class="st-{{.Kind}}"><b>{{.N}}</b> {{.Title}}</li>{{end}}</ul></div>
 {{- end}}
@@ -334,55 +408,39 @@ a.chip { text-decoration: none; }
 {{- range .Batches}}
 <section class="batch" id="{{.Name}}" data-batch="{{.Name}}" data-view>
 <header class="bh">
-<p class="eyebrow">{{.Eyebrow}}</p>
-<h1>{{.Title}}</h1>
-{{- if or .Driver .Rex}}
-<p class="who">{{with .Driver}}<span>{{.}}</span>{{end}}{{with .Rex}}<span>Rex session <b>{{.}}</b></span>{{end}}</p>
-{{- end}}
+<h1>{{.Name}}</h1>
+<dl class="vitals">{{range .Vitals}}<div{{if .Alert}} class="alert"{{end}}><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Sub}}, <small>{{.}}</small>{{end}}</dd></div>{{end}}</dl>
 {{- with .Live}}
 <p class="banner">{{.}}</p>
-{{- end}}
-<dl class="health">{{range .Health}}<div{{if .Alert}} class="alert"{{end}}><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Sub}}<small>{{.}}</small>{{end}}</dd></div>{{end}}</dl>
-{{- with .Segs}}
-<div><span class="bar" aria-hidden="true">{{range .}}<span class="st-{{.Kind}}" style="flex-grow: {{.N}}"></span>{{end}}</span><ul class="legend">{{range .}}<li class="st-{{.Kind}}"><b>{{.N}}</b> {{.Title}}</li>{{end}}</ul></div>
 {{- end}}
 {{- with .Holds}}
 <ul class="holds">{{range .}}<li>{{.}}</li>{{end}}</ul>
 {{- end}}
+<nav class="parts" aria-label="Parts of this batch"><a href="#{{.Name}}">Now{{if .Asks}}<span class="count" title="questions waiting on you">{{.Asks}}</span>{{end}}</a><a href="#{{.Name}}/@record">Record</a></nav>
 </header>
-{{- with .Empty}}
-<p class="empty sec">{{.}}</p>
-{{- end}}
-{{- range .Groups}}
+<div class="now">
+{{- range .Open}}
 <section class="sec st-{{.Kind}}">
 <h2 class="sec-h">{{.Title}} <span class="n">{{len .Strips}}</span></h2>
 <div class="bay">
-{{- range $strip := .Strips}}
-<details class="strip st-{{.Kind}}" id="{{.Anchor}}">
-<summary><span class="sum"><span class="l1"><a class="name" href="{{.Href}}" title="Link to this session">{{.Label}}</a><span class="state">{{.State}}</span>{{with .For}}<span class="for">{{.}}</span>{{end}}{{if .Stage}}<span class="stage">{{.Stage}} <em>{{.StageAt}}</em></span>{{end}}</span>
-{{- with .Why}}<span class="why">{{.}}</span>{{end}}
-{{- range .Since}}<span class="since">{{.}}</span>{{end}}
-{{- if .Goal}}<span class="goal clamp">{{.Goal}}</span>{{else}}<span class="goal none">No goal recorded.</span>{{end}}
-{{- if or .Asks .Alerts .PRs .Chips}}<span class="chips">{{range .Alerts}}<span class="chip alert">{{.}}</span>{{end}}{{range .Asks}}{{if .Replied}}<a class="chip" href="{{.Href}}">You replied to {{.ID}}</a>{{else}}<a class="chip owed" href="{{.Href}}">Waits on you: {{.ID}}</a>{{end}}{{end}}{{range .PRs}}<a class="chip pr pr-{{.Kind}}" href="{{.URL}}">{{.Text}}{{with .State}} <span class="pr-st">{{.}}</span>{{end}}</a>{{end}}{{range .Chips}}<span class="chip">{{.}}</span>{{end}}</span>{{end}}</span>
-{{template "chev"}}</summary>
-<div class="strip-body">
-{{- with .Facts}}
-<dl class="facts">{{range .}}<div{{if .Error}} class="error"{{end}}><dt>{{.Title}}</dt><dd>{{.Text}}{{range $i, $l := .Links}}{{if $i}};{{end}} <a href="{{.URL}}">{{.Text}}</a>{{with .State}} {{.}}{{end}}{{end}}</dd></div>{{end}}</dl>
-{{- end}}
-{{- with .Labels}}
-<div><p class="sub-h">Stages <span>· how long ago its step under each was taken, then each step, as its transcript shows it</span></p><ol class="track">{{range .}}<li class="{{if .Newest}}on newest{{else if .On}}on{{end}}"><b></b><span>{{.Name}}</span><em>{{.Age}}</em></li>{{end}}</ol>
-{{- with $strip.Steps}}<ul class="steps">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
-{{- end}}
-{{- if .History}}
-<div><p class="sub-h">What the record holds <span>· newest first, with the driver's notes</span></p>
-<ol class="tl">{{range .History}}{{template "entry" .}}{{end}}</ol>
-{{- with .Earlier}}
-<details class="earlier"><summary>{{len .}} earlier</summary><ol class="tl">{{range .}}{{template "entry" .}}{{end}}</ol></details>
+{{- range .Strips}}
+{{template "strip" .}}
 {{- end}}
 </div>
+</section>
+{{- end}}
+{{- with .Quiet}}
+<p class="empty sec">{{.}}</p>
 {{- end}}
 </div>
-</details>
+<div class="record" id="{{.Name}}/@record">
+<p class="who sec"><span>{{.Started}}</span>{{with .Driver}}<span>{{.}}</span>{{end}}{{with .Rex}}<span>Rex session <b>{{.}}</b></span>{{end}}</p>
+{{- if .Closed}}
+<section class="sec st-done">
+<h2 class="sec-h">Closed <span class="n">{{len .Closed}}</span></h2>
+<div class="bay">
+{{- range .Closed}}
+{{template "strip" .}}
 {{- end}}
 </div>
 </section>
@@ -390,9 +448,10 @@ a.chip { text-decoration: none; }
 {{- if .Decided}}
 <section class="sec st-you">
 <h2 class="sec-h">Your decisions <span class="n">{{len .Decided}}</span></h2>
-<div class="rows">
+<div class="lines">
 {{- range .Decided}}
-<div class="row st-{{.Kind}}" id="{{.Anchor}}"><span class="lab">{{.ID}}</span><span class="txt">{{if .Card}}<a href="{{.Card}}">{{.Session}}</a>{{else}}{{.Session}}{{end}} · {{linked .Question}}<small><span class="took">{{.Took}}</span>{{linked .Said}}</small></span><span class="when">{{.When}}</span></div>
+<details class="line st-{{.Kind}}" id="{{.Anchor}}"><summary><span class="id">{{.ID}}</span><span class="by">{{.Session}}</span><span class="says">{{.Question}}</span><span class="took">{{.Took}}</span><span class="at">{{.At}}</span>{{template "chev"}}</summary>
+<div class="line-body"><p>{{linked .Question}}</p>{{with .Said}}<p class="said">{{linked .}}</p>{{end}}<p class="meta">{{if .Card}}<a href="{{.Card}}">{{.Session}}</a>{{else}}{{.Session}}{{end}} · {{.When}}</p></div></details>
 {{- end}}
 </div>
 </section>
@@ -400,9 +459,10 @@ a.chip { text-decoration: none; }
 {{- if .Grants}}
 <section class="sec st-you">
 <h2 class="sec-h">Authority you handed over <span class="n">{{len .Grants}}</span></h2>
-<div class="rows">
+<div class="lines">
 {{- range .Grants}}
-<div class="row st-you"><span class="lab">{{.ID}}</span><span class="txt">{{linked .Scope}}<small>In your words: {{linked .Source}}</small></span><span class="when">{{.When}}</span></div>
+<details class="line st-you"><summary><span class="id">{{.ID}}</span><span class="says">{{.Scope}}</span><span class="at">{{.At}}</span>{{template "chev"}}</summary>
+<div class="line-body"><p>{{linked .Scope}}</p><p class="said">{{linked .Source}}</p></div></details>
 {{- end}}
 </div>
 </section>
@@ -419,13 +479,28 @@ a.chip { text-decoration: none; }
 <ul class="holds">{{range .Left}}<li>{{.}}</li>{{end}}</ul>
 </details>
 {{- end}}
+</div>
 </section>
 {{- end}}
 {{- end}}
 <footer>{{with .Quiet}}{{.}} {{end}}While visible, the page checks every five seconds whether the questions changed. A reload reuses a read of the sessions for 30 seconds.</footer>
 </main>
 </div>
-{{define "decisions"}}<div class="asks">
+{{define "decisions"}}
+{{- if gt (len .Asks) 1}}
+<nav class="index" data-index aria-label="Open questions">
+<p class="index-top"><span data-tally>{{len .Asks}} questions</span></p>
+{{- if .Write}}
+<button class="index-send" type="submit" hidden>Send answers</button>
+{{- end}}
+<ol>
+{{- range .Asks}}
+<li><a href="{{.Href}}" data-ask="{{.Anchor}}"><span class="id">{{.ID}}</span><span class="who">{{or .Session "the whole batch"}}</span><span class="ok"></span><span class="says">{{.Question}}</span></a></li>
+{{- end}}
+</ol>
+</nav>
+{{- end}}
+<div class="asks">
 {{- range .Asks}}
 {{template "ask" .}}
 {{- end}}
@@ -444,11 +519,13 @@ a.chip { text-decoration: none; }
 {{end}}
 <script>
 // The page is whole without this script, every batch one after another.
-// With it, each batch is a tab: the link's anchor picks the tab and opens
-// the session or question it names.
+// With it, each batch is a tab and is read in two parts, Now and its Record:
+// the link's anchor picks both and opens the session or question it names.
 (function () {
   document.documentElement.classList.add("tabbed");
   var all = document.getElementById("all");
+  var batches = document.querySelectorAll("section.batch");
+  var needs = document.getElementById("needs-you"), home = needs.previousElementSibling;
   var views = document.querySelectorAll("[data-view]");
   var decisions = document.getElementById("decisions");
   var answers = document.getElementById("answers");
@@ -462,17 +539,21 @@ a.chip { text-decoration: none; }
   // its way and takes no second press. The fields stay enabled, since a
   // disabled field is not submitted. A page restored by Back is usable again.
   if (answers) (function () {
-    var button = answers.querySelector(".send button"), label = button.textContent;
+    var buttons = answers.querySelectorAll("button[type=submit]"), label = buttons[0].textContent;
     answers.addEventListener("submit", function (e) {
-      if (button.disabled) { e.preventDefault(); return; }
-      button.disabled = true;
-      button.setAttribute("aria-busy", "true");
-      button.textContent = "Sending…";
+      if (buttons[0].disabled) { e.preventDefault(); return; }
+      buttons.forEach(function (b) {
+        b.disabled = true;
+        b.setAttribute("aria-busy", "true");
+        b.textContent = "Sending…";
+      });
     });
     window.addEventListener("pageshow", function () {
-      button.disabled = false;
-      button.removeAttribute("aria-busy");
-      button.textContent = label;
+      buttons.forEach(function (b) {
+        b.disabled = false;
+        b.removeAttribute("aria-busy");
+        b.textContent = label;
+      });
     });
   })();
   // What the owner has written and not sent is kept in this browser, under
@@ -513,6 +594,74 @@ a.chip { text-decoration: none; }
       }
     } catch (e) {}
   })();
+  // The list of open questions says which are answered and where the reader
+  // is, and offers to send once every one is.
+  var index = document.querySelector("[data-index]");
+  var entries = index ? [].map.call(index.querySelectorAll("a"), function (a) { return {link: a, ask: document.getElementById(a.dataset.ask)}; }) : [];
+  function shownEntries() { return entries.filter(function (e) { return !e.ask.hidden; }); }
+  function answered(ask) {
+    var words = ask.querySelector("textarea"), rec = ask.querySelector("input[type=checkbox]");
+    return !!(words && words.value.trim() || rec && rec.checked);
+  }
+  function tally() {
+    if (!index) return;
+    var on = shownEntries(), asked = on.filter(function (e) { return e.ask.querySelector("textarea"); });
+    var done = asked.filter(function (e) { return answered(e.ask); }).length, every = done > 0 && done === asked.length;
+    entries.forEach(function (e) {
+      var ok = answered(e.ask);
+      e.link.parentElement.hidden = e.ask.hidden;
+      e.link.classList.toggle("done", ok);
+      e.link.querySelector(".ok").textContent = ok ? "✓" : "";
+      e.link.setAttribute("aria-label", e.link.querySelector(".id").textContent + ", " + e.link.querySelector(".who").textContent + (asked.indexOf(e) < 0 ? "" : ok ? ", answered" : ", not answered"));
+    });
+    index.hidden = on.length < 2;
+    decisions.classList.toggle("indexed", !index.hidden);
+    index.querySelector("[data-tally]").textContent = !asked.length ? on.length + " questions" : every ? "All " + asked.length + " answered" : done + " of " + asked.length + " answered";
+    var send = index.querySelector("button");
+    if (send) send.hidden = !every;
+    follow();
+  }
+  // follow marks the question being read, keeping it in sight in the list
+  // without moving the page.
+  function follow() {
+    if (!index || index.hidden) return;
+    var on = shownEntries(), list = index.querySelector("ol"), beside = matchMedia("(min-width: 1100px)").matches;
+    var line = beside ? 160 : index.getBoundingClientRect().bottom + 60, now = on[0];
+    on.forEach(function (e) { if (e.ask.getBoundingClientRect().top <= line) now = e; });
+    if (!now || now.link.hasAttribute("aria-current")) return;
+    entries.forEach(function (e) { if (e === now) e.link.setAttribute("aria-current", "true"); else e.link.removeAttribute("aria-current"); });
+    var item = now.link.parentElement;
+    if (!beside) list.scrollLeft = item.offsetLeft - (list.clientWidth - item.offsetWidth) / 2;
+    else if (item.offsetTop < list.scrollTop || item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = item.offsetTop - list.clientHeight / 2;
+  }
+  if (index) {
+    if (answers) answers.addEventListener("input", tally);
+    var waiting = false;
+    window.addEventListener("scroll", function () {
+      if (waiting) return;
+      waiting = true;
+      requestAnimationFrame(function () { waiting = false; follow(); });
+    }, {passive: true});
+    index.addEventListener("click", function (e) {
+      var link = e.target.closest("a");
+      if (!link || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      var ask = document.getElementById(link.dataset.ask);
+      ask.scrollIntoView();
+      ask.focus({preventScroll: true});
+      // Under its batch's tab the address names the question, so the page
+      // comes back to it; All stays All.
+      if (current) history.replaceState(null, "", link.getAttribute("href"));
+      follow();
+    });
+  }
+  // What sticks under the tabs starts where they end, except beside them.
+  function rail() {
+    var side = document.querySelector(".shell.several") && matchMedia("(min-width: 1000px)").matches;
+    document.documentElement.style.setProperty("--rail", (side ? 0 : document.querySelector(".rail").offsetHeight) + "px");
+  }
+  window.addEventListener("resize", function () { rail(); follow(); });
+  rail();
   // Sending waits for something to send: a question that waits on the owner,
   // or a reply they opened to change.
   function showSend(waiting) {
@@ -550,9 +699,11 @@ a.chip { text-decoration: none; }
     decisions.classList.toggle("of-one", !!batch);
     decisions.querySelector("[data-none]").hidden = shown > 0 || (!!batch && all > 0);
     decisions.querySelector("[data-none-here]").hidden = !batch || shown > 0 || all === 0;
+    tally();
   }
   var missing = document.querySelector("[data-missing]");
   var tabs = document.querySelectorAll("[data-tab]");
+  var current = ""; // the batch shown, "" for All
   function route() {
     // The server cannot see a fragment. Ask for a quiet batch only
     // when following its link, and drop it again on return to All.
@@ -569,28 +720,37 @@ a.chip { text-decoration: none; }
       return;
     }
     if (missing) missing.hidden = !id || id === "all" || !!named;
-    var el = named || all;
-    if (all) {
-      var holder = el && el.closest("[data-batch]");
-      var batch = holder ? holder.getAttribute("data-batch") : "";
-      views.forEach(function (v) { v.hidden = batch ? v.getAttribute("data-batch") !== batch : v !== all; });
-      filterAsks(batch);
-      tabs.forEach(function (t) {
-        var current = t.getAttribute("data-tab") === (batch || "all"), strip = t.parentElement;
-        t.setAttribute("aria-current", current ? "page" : "false");
-        // On a phone the tabs run past the edge: bring the current one in.
-        if (current) strip.scrollLeft = t.offsetLeft - (strip.clientWidth - t.offsetWidth) / 2;
+    var el = named || all || batches[0];
+    if (!el) { filterAsks(""); return; }
+    var holder = el.closest("[data-batch]");
+    current = holder ? holder.getAttribute("data-batch") : "";
+    views.forEach(function (v) { v.hidden = current ? v.getAttribute("data-batch") !== current : v !== all; });
+    // A batch's questions sit under its own heading, on its Now.
+    var section = current && document.getElementById(current), above = section ? section.querySelector(".bh") : home;
+    var record = !!section && !!el.closest(".record");
+    if (needs.previousElementSibling !== above) above.after(needs);
+    if (section) {
+      section.classList.toggle("on-record", record);
+      section.querySelectorAll(".parts a").forEach(function (a, i) {
+        if (record === (i === 1)) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
       });
-    } else filterAsks("");
-    if (!el) return;
+    }
+    filterAsks(current);
+    tabs.forEach(function (t) {
+      var on = t.getAttribute("data-tab") === (current || "all"), strip = t.parentElement;
+      t.setAttribute("aria-current", on ? "page" : "false");
+      // On a phone the tabs run past the edge: bring the current one in.
+      if (on) strip.scrollLeft = t.offsetLeft - (strip.clientWidth - t.offsetWidth) / 2;
+    });
     for (var d = el; d; d = d.parentElement) if (d.tagName === "DETAILS") d.open = true;
-    if (el !== all && id.indexOf("/") > 0) el.scrollIntoView();
-    else if (all) requestAnimationFrame(function () { window.scrollTo(0, 0); });
+    if (named && named !== all && named !== section && !named.classList.contains("record")) el.scrollIntoView();
+    else requestAnimationFrame(function () { window.scrollTo(0, 0); });
+    follow();
   }
   window.addEventListener("hashchange", route);
-  // A tab opens at the top of the page, where its questions are, rather
-  // than where the browser would scroll its anchor to.
-  document.querySelectorAll("a[data-tab], a.bcard").forEach(function (a) {
+  // A tab, or a batch's part, opens at the top of the page rather than where
+  // the browser would scroll its anchor to.
+  document.querySelectorAll("a[data-tab], a.bcard, .parts a").forEach(function (a) {
     a.addEventListener("click", function (e) {
       e.preventDefault();
       if (location.hash !== a.getAttribute("href")) history.pushState(null, "", a.getAttribute("href"));
@@ -613,7 +773,6 @@ a.chip { text-decoration: none; }
   // While visible, ask whether the open questions changed and say so. The
   // page never draws itself again on its own, so what its owner reads
   // stays where it is until they reload.
-  var needs = document.getElementById("needs-you");
   var changed = document.querySelector("[data-changed]");
   var checked = document.getElementById("checked");
   var pending = false;
@@ -650,12 +809,12 @@ a.chip { text-decoration: none; }
 </script>
 </body>
 </html>
-{{define "ask"}}<article class="ask{{if .Receipt}} replied{{end}}" id="{{.Anchor}}" data-batch="{{.Batch}}">
+{{define "ask"}}<article class="ask{{if .Receipt}} replied{{end}}" id="{{.Anchor}}" data-batch="{{.Batch}}" tabindex="-1">
 <p class="ask-head"><span class="ask-id">{{.ID}}</span>{{with .BatchTitle}}<span class="bt">{{.}}</span>{{end}}{{if .Card}}<a href="{{.Card}}">{{.Session}}</a>{{else if .Session}}<span>{{.Session}} · reload for session details</span>{{else}}<span>the whole batch</span>{{end}}<span>{{.Asked}}</span></p>
 {{- with .Goal}}
 <p class="ask-goal">{{.}}</p>
 {{- end}}
-<p class="ask-q">{{linked .Question}}</p>
+<div class="ask-q">{{with .Text}}<p class="lead">{{linked .Lead}}</p>{{with .Rest}}<p>{{linked .}}</p>{{end}}{{with .Options}}<ol>{{range .}}<li><b>{{.Key}}</b><span>{{linked .Text}}</span></li>{{end}}</ol>{{end}}{{end}}</div>
 <dl class="ask-grid">{{with .Recommendation}}<div class="rec"><dt>Recommended</dt><dd>{{linked .}}</dd></div>{{end}}<div><dt>If nobody answers</dt><dd>{{linked .IfUnanswered}}{{range .Since}}<span class="since">{{.}}</span>{{end}}</dd></div></dl>
 {{- with .Receipt}}
 <p class="ask-receipt">{{.}}</p>
@@ -675,3 +834,28 @@ a.chip { text-decoration: none; }
 </article>{{end}}
 {{define "chev"}}<svg class="chev" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>{{end}}
 {{define "entry"}}<li class="st-{{.Kind}}"><time>{{.When}}</time><span class="pt"></span><span class="what"><span class="kind">{{.Head}}</span>{{if .Note}}<span class="note">{{linked .Text}}</span>{{else}}{{with .Text}} {{linked .}}{{end}}{{end}}</span></li>{{end}}
+{{define "strip"}}<details class="strip st-{{.Kind}}" id="{{.Anchor}}">
+<summary><span class="sum"><span class="l1"><a class="name" href="{{.Href}}" title="Link to this session">{{.Label}}</a><span class="state">{{.State}}</span>{{with .For}}<span class="for">{{.}}</span>{{end}}{{if .Stage}}<span class="stage">{{.Stage}} <em>{{.StageAt}}</em></span>{{end}}</span>
+{{- with .Why}}<span class="why">{{.}}</span>{{end}}
+{{- range .Since}}<span class="since">{{.}}</span>{{end}}
+{{- if .Goal}}<span class="goal clamp">{{.Goal}}</span>{{else}}<span class="goal none">No goal recorded.</span>{{end}}
+{{- if or .Asks .Alerts .PRs .Chips}}<span class="chips">{{range .Alerts}}<span class="chip alert">{{.}}</span>{{end}}{{with .Owes}}<a class="chip owed owes" href="{{.Href}}" title="Waits on you">{{.ID}}</a>{{end}}{{range .Asks}}{{if .Replied}}<a class="chip" href="{{.Href}}">You replied to {{.ID}}</a>{{else}}<a class="chip owed" href="{{.Href}}">Waits on you: {{.ID}}</a>{{end}}{{end}}{{range .PRs}}<a class="chip pr pr-{{.Kind}}" href="{{.URL}}">{{.Text}}{{with .State}} <span class="pr-st">{{.}}</span>{{end}}</a>{{end}}{{range .Chips}}<span class="chip">{{.}}</span>{{end}}</span>{{end}}</span>
+{{template "chev"}}</summary>
+<div class="strip-body">
+{{- with .Facts}}
+<dl class="facts">{{range .}}<div{{if .Error}} class="error"{{end}}><dt>{{.Title}}</dt><dd>{{.Text}}{{range $i, $l := .Links}}{{if $i}};{{end}} <a href="{{.URL}}">{{.Text}}</a>{{with .State}} {{.}}{{end}}{{end}}</dd></div>{{end}}</dl>
+{{- end}}
+{{- with .Labels}}
+<div><p class="sub-h">Stages <span>· how long ago its step under each was taken, then each step, as its transcript shows it</span></p><ol class="track">{{range .}}<li class="{{if .Newest}}on newest{{else if .On}}on{{end}}"><b></b><span>{{.Name}}</span><em>{{.Age}}</em></li>{{end}}</ol>
+{{- with $.Steps}}<ul class="steps">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
+{{- end}}
+{{- if .History}}
+<div><p class="sub-h">What the record holds <span>· newest first, with the driver's notes</span></p>
+<ol class="tl">{{range .History}}{{template "entry" .}}{{end}}</ol>
+{{- with .Earlier}}
+<details class="earlier"><summary>{{len .}} earlier</summary><ol class="tl">{{range .}}{{template "entry" .}}{{end}}</ol></details>
+{{- end}}
+</div>
+{{- end}}
+</div>
+</details>{{end}}

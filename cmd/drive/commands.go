@@ -834,7 +834,7 @@ func (c *GrantCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 
 type AskCmd struct {
 	Session        string `arg:"" help:"The session the question holds, or - for the batch."`
-	Question       string `required:"" help:"The question, as the owner reads it."`
+	Question       string `required:"" help:"The question, as the owner reads it. Number its options (1), (2): their page sets each on a line of its own."`
 	Recommendation string `help:"What you recommend."`
 	IfUnanswered   string `required:"" help:"What happens while nobody answers."`
 	Replaces       string `placeholder:"ASK" help:"The open ask this question replaces, such as A4, recorded moot in the same write."`
@@ -1040,13 +1040,14 @@ func (c *PageCmd) Help() string {
 The page hides live batches after five days without driver activity.
 A direct link still opens a quiet live batch. Selecting a batch again
 with batch use brings it back. The page lists questions waiting on the
-owner first, then each batch under a tab named for its project, the Rex
-session its sessions open in. All lists the sessions waiting on a driver.
-Each session opens to its stages and history, including driver notes,
-closed sessions and answered questions. --batch or
---driver shows one batch instead. A session's anchor is
-the batch's name and its label, such as #2026-10-27/search, so a link opens
-that batch's tab and the session. #2026-10-27 opens the tab.
+owner first, then each batch under a tab of its own name. All lists the
+sessions waiting on a driver. A batch opens on Now, its questions and open
+sessions; its Record holds what is past: closed sessions, answered
+questions, authority handed over and notes. Each session opens to its
+stages and history. --batch or --driver shows one batch instead. A
+session's anchor is the batch's name and its label, such as
+#2026-10-27/search, so a link opens that batch's tab and the session.
+#2026-10-27 opens the tab, and #2026-10-27/@record its Record.
 
 While visible, the page checks the record every five seconds and says
 when the open questions changed; a reload shows them. A read of the

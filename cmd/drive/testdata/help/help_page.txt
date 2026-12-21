@@ -5,13 +5,14 @@ Serve the live batches as a web page their owner opens: each session's goal, whe
 The page hides live batches after five days without driver activity.
 A direct link still opens a quiet live batch. Selecting a batch again
 with batch use brings it back. The page lists questions waiting on the
-owner first, then each batch under a tab named for its project, the Rex
-session its sessions open in. All lists the sessions waiting on a driver.
-Each session opens to its stages and history, including driver notes,
-closed sessions and answered questions. --batch or
---driver shows one batch instead. A session's anchor is
-the batch's name and its label, such as #2026-10-27/search, so a link opens
-that batch's tab and the session. #2026-10-27 opens the tab.
+owner first, then each batch under a tab of its own name. All lists the
+sessions waiting on a driver. A batch opens on Now, its questions and open
+sessions; its Record holds what is past: closed sessions, answered
+questions, authority handed over and notes. Each session opens to its
+stages and history. --batch or --driver shows one batch instead. A
+session's anchor is the batch's name and its label, such as
+#2026-10-27/search, so a link opens that batch's tab and the session.
+#2026-10-27 opens the tab, and #2026-10-27/@record its Record.
 
 While visible, the page checks the record every five seconds and says
 when the open questions changed; a reload shows them. A read of the

@@ -106,26 +106,29 @@ type healthView struct {
 // batchView is one batch's section of the page.
 type batchView struct {
 	Name    string // also its anchor
-	Title   string // what the page calls it: its project
-	Eyebrow string
+	Sub     string // its driver, its Rex session and when it started
+	Started string
+	Asks    int    // its open asks that wait on the owner
 	Driver  string // who drives it, and how they hear
 	Rex     string // the Rex session its sessions open in
 	Live    string // why it was not read live
 	Health  []healthView
+	Vitals  []healthView // Health as the batch's own header shows it
 	Segs    []segView
-	Groups  []groupView
+	Open    []groupView // the sessions still open, which its Now shows
+	Closed  []stripView // the rest of its sessions, a line each on its Record
+	Quiet   string      // what Now says with no session open
 	Decided []decisionView
 	Grants  []grantView
 	Notes   []entryView // notes on no one session, the driver's and drive's own, newest first
 	Holds   []string    // what holds the batch's work back now, a timer held for its driver included
 	Left    []string    // what closed sessions left, folded away since none of it asks for anything
-	Empty   string
 }
 
 // grantView is authority the owner handed over, beside the words they gave
 // it in.
 type grantView struct {
-	ID, When, Scope, Source string
+	ID, At, Scope, Source string
 }
 
 type groupView struct {
@@ -149,6 +152,7 @@ type stripView struct {
 	Since   []string // what happened after the park
 	Goal    string
 	Asks    []askLink // the open asks that name it, each linking to its question
+	Owes    *askLink  // those that wait on the owner, as one badge for a line
 	PRs     []link    // the pull requests it opened
 	Chips   []string
 	Alerts  []string // what keeps it from being heard or read, on its summary
@@ -206,12 +210,14 @@ type decisionView struct {
 	Took     string
 	Kind     string
 	Said     string
-	When     string
+	At       string // when it was answered, as its line shows it
+	When     string // asked, answered and how long between
 }
 
 type askView struct {
 	ID             string
 	Anchor         string       // the batch's name and the ask's, since every batch numbers its asks from A1
+	Href           template.URL // the link to it
 	Batch          string       // the batch it was asked in, which the page's tabs show it under
 	BatchTitle     string       // named when the page shows several
 	Session        string       // the session it holds, whose card it links to; "" for the whole batch
@@ -219,6 +225,7 @@ type askView struct {
 	Asked          string
 	Goal           string
 	Question       string
+	Text           questionView // Question, laid out to be read
 	Recommendation string
 	IfUnanswered   string
 	Since          []string // what happened to its session after it was asked or restated
@@ -226,6 +233,15 @@ type askView struct {
 	Said           string   // that reply's words, shown only to a reader who may answer
 	Form           *askForm // nil for a reader who may not answer, or a batch no listener reads
 }
+
+// questionView is a question as the page sets it: its opening sentence, what
+// follows, and the options it numbers, each on a line of its own.
+type questionView struct {
+	Lead, Rest string
+	Options    []optionView
+}
+
+type optionView struct{ Key, Text string }
 
 // waitView is a session waiting on its driver, as All lists it beside
 // every other batch's.
@@ -260,7 +276,7 @@ func PageHTML(ovs []*Overview, now time.Time) []byte {
 	return pageHTML(ovs, now, 0, nil)
 }
 
-func (v *pageView) questions(ovs []*Overview, now time.Time, form *PageForm) ([]*Overview, []string) {
+func (v *pageView) questions(ovs []*Overview, now time.Time, form *PageForm) []*Overview {
 	var shown []*Overview
 	for _, ov := range ovs {
 		if ov.Batch != nil {
@@ -268,9 +284,8 @@ func (v *pageView) questions(ovs []*Overview, now time.Time, form *PageForm) ([]
 		}
 	}
 	v.Several = len(shown) > 1
-	names := pageNames(shown)
 	v.Key = decisionKey(shown)
-	for i, ov := range shown {
+	for _, ov := range shown {
 		for _, a := range ov.Asks {
 			av := askOf(ov, a, now)
 			if r := a.Said; r != nil {
@@ -290,7 +305,7 @@ func (v *pageView) questions(ovs []*Overview, now time.Time, form *PageForm) ([]
 				av.Form, v.Write = f, true
 			}
 			if v.Several {
-				av.BatchTitle = names[i]
+				av.BatchTitle = ov.Batch.Name
 			}
 			if a.Said != nil {
 				v.Replied = append(v.Replied, av)
@@ -299,7 +314,7 @@ func (v *pageView) questions(ovs []*Overview, now time.Time, form *PageForm) ([]
 			}
 		}
 	}
-	return shown, names
+	return shown
 }
 
 // decisionKey names the open questions of the batches shown, each by where
@@ -333,12 +348,12 @@ func pageHTML(ovs []*Overview, now time.Time, quiet int, form *PageForm) []byte 
 	} else if quiet > 1 {
 		v.Quiet = fmt.Sprintf("%d live batches hidden after five quiet days.", quiet)
 	}
-	shown, names := v.questions(ovs, now, form)
+	shown := v.questions(ovs, now, form)
 	switch len(shown) {
 	case 0:
 		v.Empty = "No recent live batches."
 	case 1:
-		v.Title = "drive · " + names[0]
+		v.Title = "drive · " + shown[0].Batch.Name
 	}
 	if len(ovs) > 0 {
 		first := ovs[0]
@@ -349,18 +364,18 @@ func pageHTML(ovs []*Overview, now time.Time, quiet int, form *PageForm) []byte 
 		}
 		v.Read = "Sessions read at " + first.At.In(first.Zone).Format("15:04:05")
 	}
-	for i, ov := range shown {
-		bv := batchOf(ov, names[i], now)
-		for _, g := range bv.Groups {
+	for _, ov := range shown {
+		bv := batchOf(ov, now)
+		for _, g := range bv.Open {
 			if g.Title != GroupPrompt && g.Title != GroupNext {
 				continue
 			}
 			for _, s := range g.Strips {
-				v.Waiting = append(v.Waiting, waitView{Href: href(s.Anchor), Label: s.Label, Batch: names[i], Kind: s.Kind,
+				v.Waiting = append(v.Waiting, waitView{Href: href(s.Anchor), Label: s.Label, Batch: bv.Name, Kind: s.Kind,
 					State: strings.TrimSpace(s.State + " " + s.For), Goal: s.Goal})
 			}
 		}
-		v.Tabs = append(v.Tabs, tabView{Anchor: bv.Name, Name: names[i], Sub: tabSub(ov.Batch), Asks: waitingOnOwner(ov.Asks), Unread: ov.Live != "", Segs: bv.Segs})
+		v.Tabs = append(v.Tabs, tabView{Anchor: bv.Name, Name: bv.Name, Sub: tabSub(ov.Batch), Asks: bv.Asks, Unread: ov.Live != "", Segs: bv.Segs})
 		v.Batches = append(v.Batches, bv)
 	}
 	if v.Several {
@@ -389,53 +404,25 @@ func waitingOnOwner(asks []*batch.Ask) int {
 	return n
 }
 
-// pageNames is what the page calls each batch: the Rex session its
-// sessions open in, which names the project, else its driver, else its
-// own name. Two batches the same name would give are told apart by their
-// drivers, or their own names.
-func pageNames(ovs []*Overview) []string {
-	names := make([]string, len(ovs))
-	count := map[string]int{}
-	for i, ov := range ovs {
-		names[i] = projectOf(ov.Batch)
-		count[names[i]]++
-	}
-	for i, ov := range ovs {
-		if count[names[i]] < 2 {
-			continue
-		}
-		if d := batch.DriverOf(*ov.Batch); d != "" && d != names[i] {
-			names[i] += " · " + d
-		} else {
-			names[i] += " · " + ov.Batch.Name
-		}
-	}
-	return names
-}
-
-// projectOf names the project a batch works on. An older drive recorded a
-// Rex session by its id, which names nothing.
-func projectOf(m *batch.Meta) string {
-	if l := m.RexSession; l != "" && !strings.HasPrefix(l, "session:") {
-		return l
-	}
-	if d := batch.DriverOf(*m); d != "" {
-		return d
-	}
-	return m.Name
-}
-
+// tabSub is what a batch's name leaves out: who drives it, and the Rex
+// session its sessions open in. An older drive recorded a Rex session by its
+// id, which names nothing.
 func tabSub(m *batch.Meta) string {
+	var parts []string
 	if d := batch.DriverOf(*m); d != "" {
-		return d + " · " + m.Name
+		parts = append(parts, d)
 	}
-	return m.Name
+	if l := m.RexSession; l != "" && !strings.HasPrefix(l, "session:") && !slices.Contains(parts, l) {
+		parts = append(parts, l)
+	}
+	return strings.Join(parts, " · ")
 }
 
 func askOf(ov *Overview, a *batch.Ask, now time.Time) askView {
 	name := ov.Batch.Name
 	av := askView{ID: a.ID, Anchor: name + "/ask-" + a.ID, Batch: name, Session: a.Session, Asked: "asked " + when(a.At, now, ov.Zone),
-		Question: a.Question, Recommendation: a.Recommendation, IfUnanswered: a.IfUnanswered}
+		Question: a.Question, Text: questionOf(a.Question), Recommendation: a.Recommendation, IfUnanswered: a.IfUnanswered}
+	av.Href = href(av.Anchor)
 	if a.Ref != "" {
 		av.Asked += ", replaces " + a.Ref
 	}
@@ -493,10 +480,13 @@ func sinceTheAsk(ov *Overview, a *batch.Ask, c Card, now time.Time) []string {
 	return out
 }
 
-func batchOf(ov *Overview, title string, now time.Time) batchView {
-	at := func(t time.Time) string { return when(t, now, ov.Zone) }
+func batchOf(ov *Overview, now time.Time) batchView {
 	m := ov.Batch
-	bv := batchView{Name: m.Name, Title: title, Eyebrow: "Batch " + m.Name + " · started " + pageClock(m.Started, now, ov.Zone), Holds: slices.Concat(ov.Holds, ov.TimersHeld), Left: ov.Leftovers}
+	started := pageClock(m.Started, now, ov.Zone)
+	bv := batchView{Name: m.Name, Sub: "started " + started, Started: "Started " + started, Asks: waitingOnOwner(ov.Asks), Holds: slices.Concat(ov.Holds, ov.TimersHeld), Left: ov.Leftovers}
+	if sub := tabSub(m); sub != "" {
+		bv.Sub = sub + " · " + bv.Sub
+	}
 	driver := batch.DriverOf(*m)
 	switch {
 	case driver != "" && m.Wake == batch.WakeSession:
@@ -518,21 +508,34 @@ func batchOf(ov *Overview, title string, now time.Time) batchView {
 		bv.Live = "Not read live: " + ov.Live + ". What follows is what the batch's record holds."
 	}
 	bv.Health = healthOf(ov, now)
+	for _, h := range bv.Health {
+		// The questions and the decisions are on the page themselves.
+		if h.Title != decisionsTitle || h.Alert {
+			bv.Vitals = append(bv.Vitals, h)
+		}
+	}
 	for _, g := range ov.Groups {
 		bv.Segs = append(bv.Segs, segView{Kind: groupKind(g.Title), N: len(g.Cards), Title: strings.ToLower(g.Title[:1]) + g.Title[1:]})
 		gv := groupView{Title: g.Title, Kind: groupKind(g.Title)}
 		for _, c := range g.Cards {
 			gv.Strips = append(gv.Strips, stripOf(ov, c, g.Title, now))
 		}
-		bv.Groups = append(bv.Groups, gv)
+		if g.Title == GroupClosed {
+			bv.Closed = gv.Strips
+			continue
+		}
+		bv.Open = append(bv.Open, gv)
 	}
-	if len(ov.Groups) == 0 {
-		bv.Empty = "No session has joined the batch yet."
+	switch {
+	case len(ov.Groups) == 0:
+		bv.Quiet = "No session has joined the batch yet."
+	case len(bv.Open) == 0:
+		bv.Quiet = "No session is open. Its record holds " + plural(len(bv.Closed), "closed session") + "."
 	}
 	answered := slices.Clone(ov.Answered)
 	slices.SortStableFunc(answered, func(a, b *batch.Ask) int { return b.Answer.At.Compare(a.Answer.At) })
 	for _, a := range answered {
-		d := decisionView{Anchor: m.Name + "/ask-" + a.ID, ID: a.ID, Session: a.Session, Question: a.Question, Said: a.Answer.Source,
+		d := decisionView{Anchor: m.Name + "/ask-" + a.ID, ID: a.ID, Session: a.Session, Question: a.Question, Said: a.Answer.Source, At: pageClock(a.Answer.At, now, ov.Zone),
 			When: fmt.Sprintf("asked %s, answered %s, %s later", pageClock(a.At, now, ov.Zone), pageClock(a.Answer.At, now, ov.Zone), ago(a.Answer.At.Sub(a.At)))}
 		d.Took, d.Kind = answerTook(a.Answer)
 		if a.Session != "" {
@@ -543,7 +546,7 @@ func batchOf(ov *Overview, title string, now time.Time) batchView {
 		bv.Decided = append(bv.Decided, d)
 	}
 	for _, g := range ov.Grants {
-		bv.Grants = append(bv.Grants, grantView{ID: g.ID, When: at(g.At), Scope: g.Scope, Source: g.Source})
+		bv.Grants = append(bv.Grants, grantView{ID: g.ID, At: pageClock(g.At, now, ov.Zone), Scope: g.Scope, Source: g.Source})
 	}
 	for _, n := range slices.Backward(ov.Notes) {
 		bv.Notes = append(bv.Notes, entryOf(n, nil, now, ov.Zone))
@@ -573,7 +576,7 @@ func groupKind(title string) string {
 // read says so, rather than reading as none.
 func healthOf(ov *Overview, now time.Time) []healthView {
 	var out []healthView
-	acted := healthView{Title: "Last driver action", Value: "None yet", Sub: "no step sent, open or park"}
+	acted := healthView{Title: "Driver acted", Value: "Not yet", Sub: "no step sent, open or park"}
 	if e := ov.Acted; e != nil {
 		acted.Value = pageClock(e.At, now, ov.Zone)
 		acted.Sub = ago(now.Sub(e.At)) + " ago, " + actedWords(*e)
@@ -634,12 +637,8 @@ func healthOf(ov *Overview, now time.Time) []healthView {
 			if yours > 0 {
 				sub = append(sub, fmt.Sprintf("%d with you, which wake no one", yours))
 			}
-			if len(sub) == 0 && open > 0 {
-				says := "every open session"
-				if armed < open {
-					says = "the rest would wake no one"
-				}
-				sub = append(sub, says)
+			if len(sub) == 0 && armed < open {
+				sub = append(sub, "the rest would wake no one")
 			}
 			wakes.Sub = strings.Join(sub, ", ")
 		}
@@ -707,8 +706,10 @@ func healthOf(ov *Overview, now time.Time) []healthView {
 	return append(out, prs, decisionHealth(ov))
 }
 
+const decisionsTitle = "Your decisions"
+
 func decisionHealth(ov *Overview) healthView {
-	decided := healthView{Title: "Your decisions", Value: "None asked yet"}
+	decided := healthView{Title: decisionsTitle, Value: "None asked yet"}
 	if ov.recordUnread {
 		decided.Value, decided.Alert = "Not read now", true
 		decided.Sub = "the record could not be read, so its questions are as last read"
@@ -820,9 +821,22 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 	if staged {
 		s.Stage, s.StageAt = stage.cell(), pageClock(stage.Step.At, now, ov.Zone)
 	}
+	owed := 0
 	for _, a := range ov.Asks {
 		if a.Session == m.Label {
 			s.Asks = append(s.Asks, askLink{ID: a.ID, Href: href(ov.Batch.Name + "/ask-" + a.ID), Replied: a.Said != nil})
+		}
+	}
+
+	for _, l := range s.Asks {
+		switch {
+		case l.Replied:
+		case s.Owes == nil:
+			s.Owes = &askLink{ID: l.ID, Href: l.Href}
+			owed = 1
+		default:
+			owed++
+			s.Owes.ID = plural(owed, "question")
 		}
 	}
 
@@ -1288,4 +1302,69 @@ func trimAddress(url string) string {
 		}
 		url = short
 	}
+}
+
+// optionMark is a number or letter a driver sets before an option: (1), (a).
+var optionMark = regexp.MustCompile(`(?:^|\s)\(([1-9]|[a-i])\)\s+`)
+
+// questionOf lays a question out to be read. A driver writes it as one run
+// of text, so what is an option is read from its numbering: two or more in
+// order from (1) or (a), each saying something. Anything else stays prose,
+// since a sentence can name (1) and (2) without listing them.
+func questionOf(q string) questionView {
+	q = strings.TrimSpace(q)
+	head, options := q, []optionView(nil)
+	var marks [][]int
+	for _, m := range optionMark.FindAllStringSubmatchIndex(q, -1) {
+		want := q[m[2]] // the first starts the count
+		if len(marks) > 0 {
+			want = q[marks[len(marks)-1][2]] + 1
+		} else if want != '1' && want != 'a' {
+			continue
+		}
+		if q[m[2]] == want {
+			marks = append(marks, m)
+		}
+	}
+	if len(marks) > 1 {
+		for i, m := range marks {
+			end := len(q)
+			if i+1 < len(marks) {
+				end = marks[i+1][0]
+			}
+			text := strings.TrimSuffix(strings.TrimSpace(q[m[1]:end]), ";")
+			if len(strings.Fields(text)) < 2 {
+				options = nil
+				break
+			}
+			options = append(options, optionView{Key: q[m[2]:m[3]], Text: text})
+		}
+		if options != nil {
+			head = strings.TrimSpace(q[:marks[0][0]])
+		}
+	}
+	v := questionView{Lead: head, Options: options}
+	if n := sentenceEnd(head); n > 0 {
+		v.Lead, v.Rest = head[:n], strings.TrimSpace(head[n:])
+	}
+	return v
+}
+
+// sentenceEnd is where the opening sentence of a question ends, 0 when the
+// whole is short, or its first sentence is too short or too long to stand
+// for the rest.
+func sentenceEnd(s string) int {
+	const least, most, rest = 24, 260, 30
+	for i := least; i < len(s)-rest && i < most; i++ {
+		if s[i] != '?' && s[i] != '.' && s[i] != '!' || s[i+1] != ' ' && s[i+1] != '\n' {
+			continue
+		}
+		// "e.g. a" ends no sentence.
+		next := strings.TrimLeft(s[i+1:], " \n")
+		if s[i] == '.' && next != "" && next[0] >= 'a' && next[0] <= 'z' {
+			continue
+		}
+		return i + 1
+	}
+	return 0
 }
