@@ -158,7 +158,7 @@ details.ask-form[open] > summary { margin-bottom: 8px; }
 .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .strip[open] .clamp { display: block; -webkit-line-clamp: unset; }
 .chev { align-self: start; margin-top: 3px; color: var(--muted); display: block; transition: transform .15s; }
-.strip[open] .chev { transform: rotate(180deg); }
+.strip[open] .chev, .notes[open] > summary .chev { transform: rotate(180deg); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 8px; }
 .chip { display: inline-block; font: 12.5px/24px var(--mono); padding: 0 8px; border-radius: 6px; background: var(--sunk); color: var(--ink-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.chip { text-decoration: none; }
@@ -212,7 +212,9 @@ a.chip { text-decoration: none; }
 .row .txt small { display: block; color: var(--muted); font-size: 13px; margin-top: 4px; }
 .row .when { grid-column: 2; font: 12.5px var(--mono); color: var(--muted); }
 .took { font: 600 11px/20px var(--mono); letter-spacing: .04em; text-transform: uppercase; padding: 0 7px; border-radius: 5px; background: var(--k-bg); color: var(--k); margin-right: 8px; white-space: nowrap; }
-.notes > summary { cursor: pointer; }
+.notes > summary { cursor: pointer; min-height: 32px; margin-bottom: 0; }
+.notes[open] > summary { margin-bottom: 12px; }
+.notes > summary .chev { margin-top: 0; align-self: center; }
 .notes .tl { margin-top: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
 .notes .tl::before { left: 96px; }
 
@@ -362,7 +364,7 @@ a.chip { text-decoration: none; }
 {{- range .Since}}<span class="since">{{.}}</span>{{end}}
 {{- if .Goal}}<span class="goal clamp">{{.Goal}}</span>{{else}}<span class="goal none">No goal recorded.</span>{{end}}
 {{- if or .Asks .Alerts .PRs .Chips}}<span class="chips">{{range .Alerts}}<span class="chip alert">{{.}}</span>{{end}}{{range .Asks}}{{if .Replied}}<a class="chip" href="{{.Href}}">You replied to {{.ID}}</a>{{else}}<a class="chip owed" href="{{.Href}}">Waits on you: {{.ID}}</a>{{end}}{{end}}{{range .PRs}}<a class="chip pr pr-{{.Kind}}" href="{{.URL}}">{{.Text}}{{with .State}} <span class="pr-st">{{.}}</span>{{end}}</a>{{end}}{{range .Chips}}<span class="chip">{{.}}</span>{{end}}</span>{{end}}</span>
-<svg class="chev" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg></summary>
+{{template "chev"}}</summary>
 <div class="strip-body">
 {{- with .Facts}}
 <dl class="facts">{{range .}}<div{{if .Error}} class="error"{{end}}><dt>{{.Title}}</dt><dd>{{.Text}}{{range $i, $l := .Links}}{{if $i}};{{end}} <a href="{{.URL}}">{{.Text}}</a>{{with .State}} {{.}}{{end}}{{end}}</dd></div>{{end}}</dl>
@@ -407,13 +409,13 @@ a.chip { text-decoration: none; }
 {{- end}}
 {{- if .Notes}}
 <details class="sec notes">
-<summary class="sec-h">Notes for the whole batch <span class="n">{{len .Notes}}</span></summary>
+<summary class="sec-h">Notes for the whole batch <span class="n">{{len .Notes}}</span>{{template "chev"}}</summary>
 <ol class="tl">{{range .Notes}}{{template "entry" .}}{{end}}</ol>
 </details>
 {{- end}}
 {{- if .Left}}
 <details class="sec notes">
-<summary class="sec-h">Left by closed sessions <span class="n">{{len .Left}}</span></summary>
+<summary class="sec-h">Left by closed sessions <span class="n">{{len .Left}}</span>{{template "chev"}}</summary>
 <ul class="holds">{{range .Left}}<li>{{.}}</li>{{end}}</ul>
 </details>
 {{- end}}
@@ -540,6 +542,9 @@ a.chip { text-decoration: none; }
     }
     if (answers) {
       answers.elements.scope.value = batch || "";
+      // The browser carries this fragment through the redirect, so an owner
+      // who answered under a batch's tab comes back to it.
+      answers.action = "/answers" + (batch ? "#" + encodeURIComponent(batch) : "");
       showSend(shown);
     }
     decisions.classList.toggle("of-one", !!batch);
@@ -668,4 +673,5 @@ a.chip { text-decoration: none; }
 {{if .Amend}}</details>{{else}}</div>{{end}}
 {{- end}}
 </article>{{end}}
+{{define "chev"}}<svg class="chev" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>{{end}}
 {{define "entry"}}<li class="st-{{.Kind}}"><time>{{.When}}</time><span class="pt"></span><span class="what"><span class="kind">{{.Head}}</span>{{if .Note}}<span class="note">{{linked .Text}}</span>{{else}}{{with .Text}} {{linked .}}{{end}}{{end}}</span></li>{{end}}

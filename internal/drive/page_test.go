@@ -1247,7 +1247,7 @@ func TestWhatClosedSessionsLeftFoldsAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := string(ov.HTML(r.w.Clock.Now()))
-	fold := strings.Index(page, `<summary class="sec-h">Left by closed sessions <span class="n">1</span></summary>`)
+	fold := strings.Index(page, `<summary class="sec-h">Left by closed sessions <span class="n">1</span>`)
 	line := strings.Index(page, "2 closed sessions not yet checked")
 	if fold < 0 || line < fold || fold < strings.Index(page, `<details class="strip st-done"`) || strings.Count(page, "not yet checked") != 1 {
 		t.Fatalf("one fold after the sessions holds what they left: fold %d, line %d", fold, line)
