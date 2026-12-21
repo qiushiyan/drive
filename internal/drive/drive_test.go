@@ -403,6 +403,25 @@ func contains(xs []string, x string) bool {
 	return slices.Contains(xs, x)
 }
 
+// Claude Code folds a long write into pasted content, where a slash command
+// never runs, so no step is typed long enough to fold: past maxLine it goes
+// as a file. A desk session's /drive-session prompt, sent by hand as one
+// paste, was lost that way (2026-12-21).
+func TestNoStepIsTypedLongEnoughToFold(t *testing.T) {
+	for _, n := range []int{400, 600, 801, 2000} {
+		r := newRig(t, "none")
+		c := r.w.Add("T1")
+		done(c, "onboard", "analysis")
+		line := "/strategic-review " + strings.Repeat("x", n)
+		if _, err := r.d.Send(r.joins(c, "T1"), drive.Step{Line: line}, drive.SendOptions{}); err != nil {
+			t.Errorf("a line of %d: %v", len(line), err)
+		}
+		if raw, _ := os.ReadFile(c.Transcript()); strings.Contains(string(raw), "pasted_content") {
+			t.Errorf("a line of %d reached the session as pasted content", len(line))
+		}
+	}
+}
+
 // /strategic-review sent as a file pointer was refused inside the session
 // three times in one batch, and drive's refusal of it 15 times since, each
 // time a bot typed the line with the rest attached: drive does that itself,

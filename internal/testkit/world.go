@@ -28,6 +28,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/qiushiyan/drive/internal/harness"
 	"github.com/qiushiyan/drive/internal/rex"
@@ -118,6 +119,7 @@ type Claude struct {
 	ProcStart  string // as ps prints lstart in UTC
 
 	Input      string // typed into the box, not sent
+	folded     string // the long text Input shows as foldedMark
 	Suggestion string // Claude Code's example or guess at the next prompt, drawn grey
 	// Vim is the account's vim editor mode, as VimMode sets it. Escape on an
 	// idle box puts it in NORMAL mode, where typed letters are commands up
@@ -1058,6 +1060,16 @@ func (c *Claude) VimMode() {
 	c.Edit(func(c *Claude) { c.Vim = true })
 }
 
+// foldedMark stands in Claude Code's box for one write of over 800 characters
+// or of three or more newlines, with or without paste markers. Sent, it is
+// the whole text marked as pasted, and a slash command in it never runs
+// (2.1.353, as seen live).
+const foldedMark = "[Pasted text #1]"
+
+func folds(text string) bool {
+	return utf8.RuneCountInString(text) > 800 || strings.Count(text, "\n") >= 3
+}
+
 func (w *World) Type(block, text string) error {
 	w.mu.Lock()
 	c, ok := w.blocks[block]
@@ -1102,6 +1114,9 @@ func (w *World) Type(block, text string) error {
 		// "\nopy-handoff-distill merged and deployed".
 		text = "\n" + text[c.DropHead:]
 		c.DropHead = 0
+	}
+	if c.Running && (c.Harness == "" || c.Harness == harness.Claude) && folds(text) {
+		c.folded, text = text, foldedMark
 	}
 	c.Input += text
 	return nil
@@ -1178,6 +1193,7 @@ func (w *World) Key(block string, keys ...string) error {
 			if text == "" {
 				continue
 			}
+			text = strings.Replace(text, foldedMark, "\n\n<pasted_content id=\"d61f\">\n"+c.folded+"\n</pasted_content id=\"d61f\">\n", 1)
 			if c.Activity == "busy" {
 				// Queued: a slash command without its text. Its prompt hook fires now.
 				op := map[string]any{"type": "queue-operation", "operation": "enqueue"}

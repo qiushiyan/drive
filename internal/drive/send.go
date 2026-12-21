@@ -93,6 +93,9 @@ func stepOf(e batch.Event) string {
 	return e.Text
 }
 
+// maxLine is the longest line typed, in bytes. Keep it under 800: Claude Code
+// folds a longer write into pasted content, where a slash command never runs
+// (rex-submit, in the dotfiles repository, tells how it folds).
 const maxLine = 500
 
 // Send sends a session its next step, decided on view.
