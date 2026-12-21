@@ -2,6 +2,18 @@
 
 ## 2026-12-21
 
+### The page waited for every live read
+
+**Decision: the page opens on the record and fills in the rest, and no older read stands in for one under way.** It took 4 to 18 s to open whenever its last read was over 30 s old, and it reloads itself after a minute away, so every return to it waited. A read has three steps in a row for each batch: Rex and the processes, `claude-steps summary`, then `gh` once per pull request. One profiled read of four batches finished them at 1.8, 3.8 and 5.7 s with 22 pull requests. A page drawn from a fresh read took 5 ms, and one drawn from the record alone 104 ms with nothing cached.
+
+`claude-steps` listed its whole store for every session it was asked about. Under load a summary reached drive's 10 s limit in both reads timed, and the page showed that batch without stages or pull requests. Since its `ea7bc56`, two reads under similar load took 7.7 and 5.8 s, against 18.2 and 13.8 s, and no summary took over 1.4 s.
+
+**Rejected: showing the last read, dated, until the new one ends.** It is the usual answer, and it was the first proposal. The owner would rather wait than read where a session no longer stands, and a date beside a wrong state does not make it right.
+
+**Rejected: reading in the background so that a fresh read is always at hand.** At 22 pull requests a read, one every 30 s or so is over 2,000 `gh` lookups an hour against a limit of 5,000, whether or not anyone looks.
+
+**Browser check.** Hold the live read of a fake batch for 5 s and open the page at 390px. In Chrome, at the top, scrolled, on All and at a session's link, the parts filled in place, an opened session stayed open and the questions were the same element. A linked session stayed where the link put it. With the server stopped during the read, the page said the sessions could not be read and offered Reload. Telling a reader's scroll from the browser's own jump to an anchor by the scroll position failed, which is why the script goes by input. Repeat after a change to `fill`, `take` or `route`.
+
 ### How a batch's page is laid out
 
 **Decision: a batch opens on Now, with every open question unfolded and all of them listed in view, and keeps what is past on its Record, a line each.** On a 390px screen one night's batch ran 12,072px, 59% of it past decisions, 15% authority and 5% the sessions at work. Up to 12 questions had been open at once in it, and with 12 open, Send sat 9,446px down. Of 698 questions on record the median was 339 characters and the longest 1,627; 92 numbered their options and 47 held an address. Of 317 session labels, 293 were longer than the five characters or so their tile showed.
