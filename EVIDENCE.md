@@ -2,6 +2,10 @@
 
 ## 2026-12-21
 
+### Transcripts read through encoding/json/v2
+
+At `c4eadcc` the ten longest Claude Code transcripts (543 MB) read in 0.74 s of CPU against 1.26 s before, and the ten longest Codex rollouts (270 MB) in 0.44 s against 1.18 s, the two readers taking turns in one process. A Codex row used to be decoded twice and is now decoded once, which is 37% of that reader's gain over a plain port. Reusing a row's buffers is 4%. Both readers gave the same result on 461 Claude Code, 73 Codex and 710 Antigravity transcripts.
+
 ### The page waited for every live read
 
 **Decision: the page opens on the record and fills in the rest, and no older read stands in for one under way.** It took 4 to 18 s to open whenever its last read was over 30 s old, and it reloads itself after a minute away, so every return to it waited. A read has three steps in a row for each batch: Rex and the processes, `claude-steps summary`, then `gh` once per pull request. One profiled read of four batches finished them at 1.8, 3.8 and 5.7 s with 22 pull requests. A page drawn from a fresh read took 5 ms, and one drawn from the record alone 104 ms with nothing cached.
@@ -92,7 +96,7 @@ A handoff during a read let the old driver take the reply. A replacement driver 
 
 ### Decision on clipped reads
 
-**Keep the current text format for now.** The alternative in `prototype/counted-read` (`9fbbf9d`) puts the same line count and long-output ranges as `listen` above every text read. It changes 23 text fixtures, leaves JSON alone and passed uncached `make check` in 49.2 s. No driver instructions changed.
+**Keep the current text format for now.** The alternative, a prototype since deleted (`9fbbf9d`), puts the same line count and long-output ranges as `listen` above every text read. It changes 23 text fixtures, leaves JSON alone and passed uncached `make check` in 49.2 s. No driver instructions changed.
 
 Of 171 calls classified as reads, 43 included a head filter and 48 a tail filter as their first recognized filter. In the narrower sample of simple single reads with a numeric limit, optional column cut and a complete indexed result, three of 15 head outputs filled the limit without a view. None of 21 tails filled it. The next matched call after each of those three heads sent a step to **a different session**. That is weak evidence for changing the first line every caller sees.
 
