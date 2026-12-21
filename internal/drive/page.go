@@ -26,12 +26,14 @@ type pageView struct {
 	Quiet   string // what the activity filter left off the page
 	Title   string
 	Read    string // when the page's batches were read
+	Reading bool   // a batch's live read is under way: the script fetches the parts that wait on it
 	Several bool   // several batches, each a tab, with All beside them
 	Tabs    []tabView
 	Asks    []askView  // every open ask of every batch shown that waits on the owner, each once
 	Replied []askView  // the open asks the owner replied to, which wait on their drivers
 	Key     string     // decisionKey of the questions shown, which a visible page compares
 	Waiting []waitView // the sessions waiting on their driver, every batch's
+	NoWait  string     // what to say with none
 	Batches []batchView
 	Empty   string // what to say when there is nothing to show
 	// Write says this reader may answer here: some ask carries a form.
@@ -111,7 +113,7 @@ type batchView struct {
 	Asks    int    // its open asks that wait on the owner
 	Driver  string // who drives it, and how they hear
 	Rex     string // the Rex session its sessions open in
-	Live    string // why it was not read live
+	Live    string // why it was not read live, "" while that read runs
 	Health  []healthView
 	Vitals  []healthView // Health as the batch's own header shows it
 	Segs    []segView
@@ -364,7 +366,12 @@ func pageHTML(ovs []*Overview, now time.Time, quiet int, form *PageForm) []byte 
 		}
 		v.Read = "Sessions read at " + first.At.In(first.Zone).Format("15:04:05")
 	}
+	unread := 0
 	for _, ov := range shown {
+		v.Reading = v.Reading || ov.Reading
+		if ov.Live != "" {
+			unread++
+		}
 		bv := batchOf(ov, now)
 		for _, g := range bv.Open {
 			if g.Title != GroupPrompt && g.Title != GroupNext {
@@ -375,8 +382,17 @@ func pageHTML(ovs []*Overview, now time.Time, quiet int, form *PageForm) []byte 
 					State: strings.TrimSpace(s.State + " " + s.For), Goal: s.Goal})
 			}
 		}
-		v.Tabs = append(v.Tabs, tabView{Anchor: bv.Name, Name: bv.Name, Sub: tabSub(ov.Batch), Asks: bv.Asks, Unread: ov.Live != "", Segs: bv.Segs})
+		v.Tabs = append(v.Tabs, tabView{Anchor: bv.Name, Name: bv.Name, Sub: tabSub(ov.Batch), Asks: bv.Asks, Unread: ov.Live != "" && !ov.Reading, Segs: bv.Segs})
 		v.Batches = append(v.Batches, bv)
+	}
+	// None listed is none only once every batch was read.
+	switch {
+	case v.Reading:
+		v.Read, v.NoWait = "Reading the sessions…", "Reading where each session stands…"
+	case unread > 0:
+		v.NoWait = "None found, with " + plural(unread, "batch") + " not read live."
+	default:
+		v.NoWait = "No session waits on its driver."
 	}
 	if v.Several {
 		all := tabView{Anchor: "all", Name: "All", Sub: fmt.Sprintf("%d live batches, and what waits in each", len(shown))}
@@ -502,6 +518,7 @@ func batchOf(ov *Overview, now time.Time) batchView {
 		bv.Rex = l
 	}
 	switch {
+	case ov.Reading: // each part that waits says so where it stands
 	case !ov.lastRead.IsZero():
 		bv.Live = "Not read live: " + ov.Live + ". What follows is its last read, from " + ov.lastRead.In(ov.Zone).Format("15:04:05") + "."
 	case ov.Live != "":
@@ -515,10 +532,14 @@ func batchOf(ov *Overview, now time.Time) batchView {
 		}
 	}
 	for _, g := range ov.Groups {
-		bv.Segs = append(bv.Segs, segView{Kind: groupKind(g.Title), N: len(g.Cards), Title: strings.ToLower(g.Title[:1]) + g.Title[1:]})
-		gv := groupView{Title: g.Title, Kind: groupKind(g.Title)}
+		title := g.Title
+		if title == GroupUnread && ov.Reading {
+			title = groupReading
+		}
+		bv.Segs = append(bv.Segs, segView{Kind: groupKind(title), N: len(g.Cards), Title: strings.ToLower(title[:1]) + title[1:]})
+		gv := groupView{Title: title, Kind: groupKind(title)}
 		for _, c := range g.Cards {
-			gv.Strips = append(gv.Strips, stripOf(ov, c, g.Title, now))
+			gv.Strips = append(gv.Strips, stripOf(ov, c, title, now))
 		}
 		if g.Title == GroupClosed {
 			bv.Closed = gv.Strips
@@ -554,6 +575,10 @@ func batchOf(ov *Overview, now time.Time) batchView {
 	return bv
 }
 
+// groupReading is GroupUnread while the read that will place its sessions
+// runs.
+const groupReading = "Reading where each stands"
+
 // groupKind is the state a group's sessions are coloured as.
 func groupKind(title string) string {
 	switch title {
@@ -567,6 +592,8 @@ func groupKind(title string) string {
 		return "alert"
 	case GroupClosed:
 		return "done"
+	case groupReading:
+		return "read"
 	}
 	return "next"
 }
@@ -576,6 +603,10 @@ func groupKind(title string) string {
 // read says so, rather than reading as none.
 func healthOf(ov *Overview, now time.Time) []healthView {
 	var out []healthView
+	notRead, why := "Not read", "the sessions' steps were not read"
+	if ov.Reading {
+		notRead, why = "Reading…", ""
+	}
 	acted := healthView{Title: "Driver acted", Value: "Not yet", Sub: "no step sent, open or park"}
 	if e := ov.Acted; e != nil {
 		acted.Value = pageClock(e.At, now, ov.Zone)
@@ -588,7 +619,7 @@ func healthOf(ov *Overview, now time.Time) []healthView {
 		cards = append(cards, g.Cards...)
 	}
 	if ov.Wakes {
-		wakes := healthView{Title: "Wakes", Value: "Not read"}
+		wakes := healthView{Title: "Wakes", Value: notRead}
 		if ov.Live == "" {
 			var open, armed, parked, yours, woken, unread int
 			for _, c := range cards {
@@ -648,7 +679,7 @@ func healthOf(ov *Overview, now time.Time) []healthView {
 		out = append(out, wakes)
 	}
 
-	prs := healthView{Title: "Pull requests", Value: "Not read", Sub: "the sessions' steps were not read"}
+	prs := healthView{Title: "Pull requests", Value: notRead, Sub: why}
 	if ov.Live == "" {
 		seen := map[prKey]bool{}
 		var merged, open, closed, unread, failing int
@@ -803,6 +834,8 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 		s.State, s.For = "Parked", at(m.Stand.At)
 	case read:
 		s.State, s.For = stateWords(r.State), "for "+ago(r.For)
+	case ov.Reading:
+		s.State = "Reading…"
 	default:
 		s.State = "Not read live"
 	}
@@ -850,6 +883,9 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 		}
 	}
 	s.PRs = opened
+	if ov.Reading && s.Kind != groupKind(groupReading) {
+		s.Chips = append(s.Chips, "reading its pull requests…") // its state is the record's, and stands
+	}
 	if read && len(r.Jobs) > 0 && !m.Closed {
 		s.Chips = append(s.Chips, plural(len(r.Jobs), "job")+" running")
 	}

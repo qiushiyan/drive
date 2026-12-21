@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{.Title}}</title>
+{{- if and .Reading (not .Posted)}}
+<noscript><meta http-equiv="refresh" content="5"></noscript>
+{{- end}}
 <style>
 /* A strip board: each batch a tab, each session a strip in the group of
    where it stands. Colour means state; the chrome stays ink. */
@@ -44,6 +47,7 @@ a { color: inherit; }
 .st-work { --k: var(--work); --k-bg: var(--work-bg); --k-mark: var(--work-mark); }
 .st-park { --k: var(--park); --k-bg: var(--park-bg); --k-mark: var(--park-mark); }
 .st-alert { --k: var(--alert); --k-bg: var(--alert-bg); --k-mark: var(--alert-mark); }
+.st-read { --k: var(--muted); --k-bg: var(--sunk); --k-mark: var(--line-2); }
 .st-done { --k: var(--done); --k-bg: var(--done-bg); --k-mark: var(--done-mark); }
 
 .shell { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -171,7 +175,7 @@ details.ask-form[open] > summary { margin-bottom: 8px; }
 .l1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .state { font-weight: 650; color: var(--k); }
 .state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; vertical-align: 1px; border-radius: 50%; background: var(--k-mark); }
-.st-work .state::before { animation: breathe 2.4s ease-in-out infinite; }
+.st-work .state::before, .st-read .state::before { animation: breathe 2.4s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .3; } }
 .for { font: 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
 .stage { font: 12.5px/22px var(--mono); color: var(--ink-2); background: var(--sunk); padding: 0 8px; border-radius: 5px; min-width: 0; overflow-wrap: anywhere; }
@@ -334,7 +338,7 @@ a.chip { text-decoration: none; }
   .tab::before { content: ""; position: absolute; inset: -5px 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .st-work .state::before { animation: none; }
+  .st-work .state::before, .st-read .state::before { animation: none; }
   .chev { transition: none; }
 }
 </style>
@@ -342,17 +346,18 @@ a.chip { text-decoration: none; }
 <body>
 <div class="shell{{if .Several}} several{{end}}">
 <header class="rail">
-<div class="rail-top"><p class="brand"><b>drive</b><span>owner's page</span></p>{{with .Read}}<p class="read">{{.}}</p>{{end}}</div>
+<div class="rail-top"><p class="brand"><b>drive</b><span>owner's page</span></p>{{with .Read}}<p class="read" data-live="read">{{.}}</p>{{end}}</div>
 {{- if .Several}}
 <nav class="tabs" aria-label="Batches">
 {{- range .Tabs}}
-<a class="tab" href="#{{.Anchor}}" data-tab="{{.Anchor}}"><span class="tab-name">{{.Name}}</span>{{if .Asks}}<span class="count" title="questions waiting on you">{{.Asks}}</span>{{end}}{{if .Unread}}<span class="warn" title="not read live">!</span>{{end}}<span class="tab-sub">{{.Sub}}</span>{{with .Segs}}<span class="bar" aria-hidden="true">{{range .}}<span class="st-{{.Kind}}" style="flex-grow: {{.N}}"></span>{{end}}</span>{{end}}</a>
+<a class="tab" href="#{{.Anchor}}" data-tab="{{.Anchor}}" data-live="tab {{.Anchor}}"><span class="tab-name">{{.Name}}</span>{{if .Asks}}<span class="count" title="questions waiting on you">{{.Asks}}</span>{{end}}{{if .Unread}}<span class="warn" title="not read live">!</span>{{end}}<span class="tab-sub">{{.Sub}}</span>{{with .Segs}}<span class="bar" aria-hidden="true">{{range .}}<span class="st-{{.Kind}}" style="flex-grow: {{.N}}"></span>{{end}}</span>{{end}}</a>
 {{- end}}
 </nav>
 {{- end}}
 </header>
-<main>
+<main{{if .Reading}} data-reading{{end}}>
 <p class="banner" data-missing hidden>The link you followed names nothing live on this page. Its batch may have ended.</p>
+<p class="banner" data-unread hidden>Where the sessions stand could not be read.<button type="button">Reload</button></p>
 <p class="banner" data-changed hidden>The questions changed since this read.<button type="button">Reload</button></p>
 <section class="sec st-you" id="needs-you" data-key="{{.Key}}">
 <h2 class="sec-h">Needs you <span class="n" id="checked"></span></h2>
@@ -373,7 +378,7 @@ a.chip { text-decoration: none; }
 <p class="empty">{{.Empty}}</p>
 {{- else}}
 {{- if .Several}}
-<section id="all" data-view>
+<section id="all" data-view data-live="all">
 <section class="sec st-next">
 <h2 class="sec-h">Waiting on a driver <span class="n">{{len .Waiting}}</span></h2>
 {{- if .Waiting}}
@@ -383,7 +388,7 @@ a.chip { text-decoration: none; }
 {{- end}}
 </div>
 {{- else}}
-<p class="empty">No session waits on its driver.</p>
+<p class="empty">{{.NoWait}}</p>
 {{- end}}
 </section>
 <section class="sec">
@@ -407,7 +412,7 @@ a.chip { text-decoration: none; }
 {{- end}}
 {{- range .Batches}}
 <section class="batch" id="{{.Name}}" data-batch="{{.Name}}" data-view>
-<header class="bh">
+<header class="bh" data-live="{{.Name}} head">
 <h1>{{.Name}}</h1>
 <dl class="vitals">{{range .Vitals}}<div{{if .Alert}} class="alert"{{end}}><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Sub}}, <small>{{.}}</small>{{end}}</dd></div>{{end}}</dl>
 {{- with .Live}}
@@ -418,7 +423,7 @@ a.chip { text-decoration: none; }
 {{- end}}
 <nav class="parts" aria-label="Parts of this batch"><a href="#{{.Name}}">Now{{if .Asks}}<span class="count" title="questions waiting on you">{{.Asks}}</span>{{end}}</a><a href="#{{.Name}}/@record">Record</a></nav>
 </header>
-<div class="now">
+<div class="now" data-live="{{.Name}} now">
 {{- range .Open}}
 <section class="sec st-{{.Kind}}">
 <h2 class="sec-h">{{.Title}} <span class="n">{{len .Strips}}</span></h2>
@@ -433,7 +438,7 @@ a.chip { text-decoration: none; }
 <p class="empty sec">{{.}}</p>
 {{- end}}
 </div>
-<div class="record" id="{{.Name}}/@record">
+<div class="record" id="{{.Name}}/@record" data-live="{{.Name}} record">
 <p class="who sec"><span>{{.Started}}</span>{{with .Driver}}<span>{{.}}</span>{{end}}{{with .Rex}}<span>Rex session <b>{{.}}</b></span>{{end}}</p>
 {{- if .Closed}}
 <section class="sec st-done">
@@ -483,7 +488,7 @@ a.chip { text-decoration: none; }
 </section>
 {{- end}}
 {{- end}}
-<footer>{{with .Quiet}}{{.}} {{end}}While visible, the page checks every five seconds whether the questions changed. A reload reuses a read of the sessions for 30 seconds.</footer>
+<footer>{{with .Quiet}}{{.}} {{end}}While visible, the page checks every five seconds whether the questions changed. A reload reuses a read of the sessions for 10 seconds.</footer>
 </main>
 </div>
 {{define "decisions"}}
@@ -523,10 +528,7 @@ a.chip { text-decoration: none; }
 // the link's anchor picks both and opens the session or question it names.
 (function () {
   document.documentElement.classList.add("tabbed");
-  var all = document.getElementById("all");
-  var batches = document.querySelectorAll("section.batch");
   var needs = document.getElementById("needs-you"), home = needs.previousElementSibling;
-  var views = document.querySelectorAll("[data-view]");
   var decisions = document.getElementById("decisions");
   var answers = document.getElementById("answers");
   // A page drawn in answer to a submission is asked for afresh, since a
@@ -702,9 +704,17 @@ a.chip { text-decoration: none; }
     tally();
   }
   var missing = document.querySelector("[data-missing]");
-  var tabs = document.querySelectorAll("[data-tab]");
   var current = ""; // the batch shown, "" for All
-  function route() {
+  // touched says the reader has moved or used the page since the last route.
+  // Its scroll position cannot: the browser goes to an anchor by itself.
+  var touched = false;
+  ["wheel", "touchmove", "pointerdown", "keydown"].forEach(function (input) {
+    window.addEventListener(input, function () { touched = true; }, {passive: true});
+  });
+  // route shows what the address names. After a fill the page stays where its
+  // reader has it, but for a session its link still names.
+  function route(filled) {
+    var all = document.getElementById("all");
     // The server cannot see a fragment. Ask for a quiet batch only
     // when following its link, and drop it again on return to All.
     var linked = new URLSearchParams(location.search).get("batch");
@@ -720,11 +730,11 @@ a.chip { text-decoration: none; }
       return;
     }
     if (missing) missing.hidden = !id || id === "all" || !!named;
-    var el = named || all || batches[0];
+    var el = named || all || document.querySelector("section.batch");
     if (!el) { filterAsks(""); return; }
     var holder = el.closest("[data-batch]");
     current = holder ? holder.getAttribute("data-batch") : "";
-    views.forEach(function (v) { v.hidden = current ? v.getAttribute("data-batch") !== current : v !== all; });
+    document.querySelectorAll("[data-view]").forEach(function (v) { v.hidden = current ? v.getAttribute("data-batch") !== current : v !== all; });
     // A batch's questions sit under its own heading, on its Now.
     var section = current && document.getElementById(current), above = section ? section.querySelector(".bh") : home;
     var record = !!section && !!el.closest(".record");
@@ -736,43 +746,82 @@ a.chip { text-decoration: none; }
       });
     }
     filterAsks(current);
-    tabs.forEach(function (t) {
+    document.querySelectorAll("[data-tab]").forEach(function (t) {
       var on = t.getAttribute("data-tab") === (current || "all"), strip = t.parentElement;
       t.setAttribute("aria-current", on ? "page" : "false");
       // On a phone the tabs run past the edge: bring the current one in.
       if (on) strip.scrollLeft = t.offsetLeft - (strip.clientWidth - t.offsetWidth) / 2;
     });
     for (var d = el; d; d = d.parentElement) if (d.tagName === "DETAILS") d.open = true;
-    if (named && named !== all && named !== section && !named.classList.contains("record")) el.scrollIntoView();
-    else requestAnimationFrame(function () { window.scrollTo(0, 0); });
+    if (named && named !== all && named !== section && !named.classList.contains("record")) {
+      if (!filled || !touched) el.scrollIntoView();
+    } else if (!filled) requestAnimationFrame(function () { window.scrollTo(0, 0); });
+    if (!filled) touched = false;
     follow();
   }
-  window.addEventListener("hashchange", route);
-  // A tab, or a batch's part, opens at the top of the page rather than where
-  // the browser would scroll its anchor to.
-  document.querySelectorAll("a[data-tab], a.bcard, .parts a").forEach(function (a) {
-    a.addEventListener("click", function (e) {
+  window.addEventListener("hashchange", function () { route(); });
+  // Clicks are heard on the document, since a live read replaces the links.
+  document.addEventListener("click", function (e) {
+    // A tab, or a batch's part, opens at the top of the page rather than
+    // where the browser would scroll its anchor to.
+    var to = e.target.closest("a[data-tab], a.bcard, .parts a");
+    if (to) {
       e.preventDefault();
-      if (location.hash !== a.getAttribute("href")) history.pushState(null, "", a.getAttribute("href"));
+      if (location.hash !== to.getAttribute("href")) history.pushState(null, "", to.getAttribute("href"));
       route();
-    });
+      return;
+    }
+    // A session's name carries its address to copy, and a tap on it opens or
+    // closes the strip as a tap beside it does.
+    var name = e.target.closest("a.name");
+    if (!name || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    var strip = name.closest("details");
+    strip.open = !strip.open;
   });
-  window.addEventListener("popstate", route);
-  // A session's name carries its address to copy, and a tap on it opens or
-  // closes the strip as a tap beside it does.
-  document.querySelectorAll("a.name").forEach(function (a) {
-    a.addEventListener("click", function (e) {
-      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-      e.preventDefault();
-      var strip = a.closest("details");
-      strip.open = !strip.open;
-    });
-  });
+  window.addEventListener("popstate", function () { route(); });
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
   route();
+  // The page opens before its sessions are read. The server draws it again
+  // once they are, and each part that waited takes its place. The questions
+  // are no such part, so an answer being written is left alone.
+  var main = document.querySelector("main"), unread = document.querySelector("[data-unread]"), filling = false;
+  unread.querySelector("button").addEventListener("click", function () { reload(); });
+  async function fill() {
+    if (filling || document.hidden) return;
+    filling = true;
+    unread.hidden = true;
+    var failed = false;
+    for (var tries = 0; main.hasAttribute("data-reading") && !failed && tries < 6; tries++) {
+      try {
+        var response = await fetch("/?live" + (current ? "&batch=" + encodeURIComponent(current) : ""));
+        if (!response.ok) throw Error();
+        take(new DOMParser().parseFromString(await response.text(), "text/html"));
+      } catch (error) { failed = true; }
+    }
+    filling = false;
+    unread.hidden = !main.hasAttribute("data-reading");
+  }
+  function take(drawn) {
+    var parts = {};
+    drawn.querySelectorAll("[data-live]").forEach(function (p) { parts[p.dataset.live] = p; });
+    document.querySelectorAll("[data-live]").forEach(function (old) {
+      var part = parts[old.dataset.live];
+      if (!part) return;
+      old.querySelectorAll("details[open][id]").forEach(function (d) {
+        var same = [].find.call(part.querySelectorAll("details[id]"), function (n) { return n.id === d.id; });
+        if (same) same.open = true;
+      });
+      old.replaceWith(part);
+    });
+    if (!drawn.querySelector("main").hasAttribute("data-reading")) main.removeAttribute("data-reading");
+    rail();
+    route(true);
+  }
+  fill();
   // While visible, ask whether the open questions changed and say so. The
-  // page never draws itself again on its own, so what its owner reads
-  // stays where it is until they reload.
+  // questions are never drawn again on their own, so what their owner reads
+  // and writes stays where it is until they reload.
   var changed = document.querySelector("[data-changed]");
   var checked = document.getElementById("checked");
   var pending = false;
@@ -801,7 +850,7 @@ a.chip { text-decoration: none; }
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "hidden") hiddenAt = Date.now();
     else if (away()) reload();
-    else { hiddenAt = 0; check(); }
+    else { hiddenAt = 0; check(); fill(); }
   });
   window.addEventListener("pagehide", function () { hiddenAt = hiddenAt || Date.now(); });
   window.addEventListener("pageshow", function (e) { if (e.persisted && away()) reload(); });

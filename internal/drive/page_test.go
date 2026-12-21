@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -379,17 +380,17 @@ func TestThePageReadsOnRequest(t *testing.T) {
 	srv := httptest.NewServer(drive.NewPage(r.d))
 	defer srv.Close()
 
-	code, h, body := get(t, srv.URL)
+	code, h, body := get(t, srv.URL+"/?live")
 	if code != 200 || h.Get("Cache-Control") != "no-store" || !strings.Contains(body, "<h1>b1</h1>") || !strings.Contains(body, "Build the importer.") {
 		t.Fatalf("the page: %d %v\n%s", code, h, body)
 	}
 	reads := prog.reads.Load()
-	get(t, srv.URL)
-	if prog.reads.Load() != reads {
+	get(t, srv.URL+"/?live")
+	if _, _, body := get(t, srv.URL); prog.reads.Load() != reads || strings.Contains(body, "<main data-reading>") {
 		t.Fatal("a reload within the window reuses the read")
 	}
-	r.w.Clock.Sleep(31 * time.Second)
-	get(t, srv.URL)
+	r.w.Clock.Sleep(11 * time.Second)
+	get(t, srv.URL+"/?live")
 	if prog.reads.Load() == reads {
 		t.Fatal("a reload past the window reads again")
 	}
@@ -407,6 +408,96 @@ func TestThePageReadsOnRequest(t *testing.T) {
 	}
 }
 
+// The page opens before its sessions are read, on what the record proves:
+// the questions, the goals, a park and why. What waits on the read says so,
+// never as unread, as none or as an earlier read left it, since the owner
+// would act on where a session stood.
+func TestThePageOpensBeforeItsSessionsAreRead(t *testing.T) {
+	r, prog := pageBatch(t)
+	srv := httptest.NewServer(drive.NewPage(r.d))
+	defer srv.Close()
+	live := []string{"Login expired", "Working", "acme/app", "of 4 armed"} // what only a read knows
+	pending := func(when string) {
+		t.Helper()
+		release := prog.holdSteps()
+		_, _, body := get(t, srv.URL)
+		<-prog.waiting // the visit started the read it did not wait for
+		for _, want := range []string{"<main data-reading>", "Merge before the baseline?", "Build the importer.", "waits on the S3 baseline", "Reading where each stands", "reading its pull requests…", "<dt>Pull requests</dt><dd>Reading…"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s, the page opens without %q", when, want)
+			}
+		}
+		for _, no := range append([]string{"Not read", "not read live"}, live...) {
+			if strings.Contains(body, no) {
+				t.Errorf("%s, the page opens saying %q", when, no)
+			}
+		}
+		release()
+	}
+	pending("before any read")
+	_, _, body := get(t, srv.URL+"/?live")
+	for _, want := range []string{"Working", "acme/app"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("once read, the page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "<main data-reading>") || strings.Contains(body, "eading…") || strings.Contains(body, "pull requests…") || strings.Contains(body, "Reading where") {
+		t.Error("once read, the page still says it is reading")
+	}
+	r.w.Clock.Sleep(time.Minute)
+	pending("with an old read at hand")
+	get(t, srv.URL+"/?live") // the read it started ends with the test
+}
+
+// The script puts each part of the settled page where the part that waited
+// stood, by its name, so the two pages name the same parts, each once.
+func TestEveryPartThatWaitsHasOneToTakeItsPlace(t *testing.T) {
+	r, prog := pageBatch(t)
+	if _, _, err := r.d.Store.New(batch.Meta{Name: "b2", Started: r.w.Clock.Now(), Driver: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(drive.NewPage(r.d))
+	defer srv.Close()
+	parts := func(url string) []string {
+		var out []string
+		_, _, body := get(t, url)
+		for _, m := range regexp.MustCompile(`data-live="([^"]*)"`).FindAllStringSubmatch(body, -1) {
+			out = append(out, m[1])
+		}
+		return out
+	}
+	release := prog.holdSteps()
+	opened := parts(srv.URL)
+	release()
+	drawn := parts(srv.URL + "/?live")
+	want := []string{"read", "tab all", "tab b1", "tab b2", "all", "b1 head", "b1 now", "b1 record", "b2 head", "b2 now", "b2 record"}
+	slices.Sort(want)
+	for name, got := range map[string][]string{"opened": opened, "settled": drawn} {
+		if slices.Sort(got); !slices.Equal(got, want) {
+			t.Errorf("the page as %s names %q, want %q", name, got, want)
+		}
+	}
+}
+
+// All says no session waits on a driver only once every batch was read.
+func TestAllClaimsNoneWaitingOnlyOnceRead(t *testing.T) {
+	at := time.Now()
+	page := func(first drive.Overview) string {
+		first.Batch, first.Zone, first.At = &batch.Meta{Name: "b1"}, time.UTC, at
+		return string(drive.PageHTML([]*drive.Overview{&first, {Batch: &batch.Meta{Name: "b2"}, Zone: time.UTC, At: at}}, at))
+	}
+	const none = "No session waits on its driver."
+	if !strings.Contains(page(drive.Overview{}), none) {
+		t.Error("with both batches read, All says none waits")
+	}
+	if body := page(drive.Overview{Live: "Rex is down"}); strings.Contains(body, none) || !strings.Contains(body, "None found, with 1 batch not read live.") {
+		t.Error("with a batch not read, All says none waits")
+	}
+	if body := page(drive.Overview{Live: "still being read", Reading: true}); strings.Contains(body, none) || !strings.Contains(body, "Reading where each session stands…") {
+		t.Error("with a batch still being read, All says none waits")
+	}
+}
+
 // A read slower than the window is still fresh when it ends: the window
 // counts from when it ended, so the next visit shows it instead of reading
 // again.
@@ -419,49 +510,44 @@ func TestASlowReadIsReusedOnceItEnds(t *testing.T) {
 	release := prog.holdSteps()
 	got := make(chan string)
 	go func() {
-		_, _, body := get(t, srv.URL)
+		_, _, body := get(t, srv.URL+"/?live")
 		got <- body
 	}()
 	<-prog.waiting
 	r.w.Clock.Sleep(40 * time.Second) // the read outlasts the window
 	release()
-	if body := <-got; strings.Contains(body, "Not read live") {
+	if body := <-got; strings.Contains(body, "<main data-reading>") {
 		t.Fatalf("the read that ended answers its request:\n%s", body)
 	}
 	reads := prog.reads.Load()
-	if _, _, body := get(t, srv.URL); strings.Contains(body, "Not read live") || prog.reads.Load() != reads {
+	if _, _, body := get(t, srv.URL); strings.Contains(body, "<main data-reading>") || prog.reads.Load() != reads {
 		t.Fatalf("the next visit reuses it: %d reads, then %d", reads, prog.reads.Load())
 	}
 }
 
-// A read that outlasts its deadline is answered from the record, every
-// visit while it runs and at once once it is overdue, with no second read
-// started beside it; one that runs past the point of giving up on it is
-// left to finish, and the next visit starts another.
+// A settled visit to a read that outlasts its deadline is answered from the
+// record, still saying it is being read, with no second read started beside
+// it; one that runs past the point of giving up on it is left to finish, and
+// the next visit starts another.
 func TestAnOverdueReadIsAnsweredFromTheRecord(t *testing.T) {
 	r, prog := pageBatch(t)
 	p := drive.NewPage(r.d)
-	p.Deadline = 400 * time.Millisecond
+	p.Deadline = 200 * time.Millisecond
 	srv := httptest.NewServer(p)
 	defer srv.Close()
 	release := prog.holdSteps()
 	defer release()
 
-	_, _, body := get(t, srv.URL)
-	if !strings.Contains(body, "still being read") || !strings.Contains(body, "Build the importer.") || !strings.Contains(body, "waits on the S3 baseline") {
+	_, _, body := get(t, srv.URL+"/?live")
+	if !strings.Contains(body, "<main data-reading>") || !strings.Contains(body, "Build the importer.") || !strings.Contains(body, "waits on the S3 baseline") {
 		t.Fatalf("a read past its deadline is answered from the record:\n%s", body)
 	}
 	reads := prog.reads.Load()
-	start := time.Now()
-	_, _, body = get(t, srv.URL)
-	if took := time.Since(start); took > 200*time.Millisecond || !strings.Contains(body, "still being read") {
-		t.Fatalf("a visit to an overdue read is answered at once, not after a deadline of its own: %s", took)
-	}
-	if prog.reads.Load() != reads {
+	if _, _, body = get(t, srv.URL+"/?live"); !strings.Contains(body, "<main data-reading>") || prog.reads.Load() != reads {
 		t.Fatal("one read at a time: the second visit started none")
 	}
 	p.GiveUpAfter = 0
-	get(t, srv.URL)
+	get(t, srv.URL+"/?live")
 	if prog.reads.Load() == reads {
 		t.Fatal("a read held past the point of giving up on it is replaced by a new one")
 	}
@@ -473,7 +559,7 @@ func TestABatchStartedMeanwhileShowsAtOnce(t *testing.T) {
 	r, _ := pageBatch(t)
 	srv := httptest.NewServer(drive.NewPage(r.d))
 	defer srv.Close()
-	if _, _, body := get(t, srv.URL); !strings.Contains(body, "<h1>b1</h1>") {
+	if _, _, body := get(t, srv.URL+"/?live"); !strings.Contains(body, "<h1>b1</h1>") {
 		t.Fatalf("b1's page:\n%s", body)
 	}
 	if _, _, err := r.d.Store.New(batch.Meta{Name: "b2", Started: r.w.Clock.Now()}); err != nil {
@@ -482,6 +568,7 @@ func TestABatchStartedMeanwhileShowsAtOnce(t *testing.T) {
 	if _, _, body := get(t, srv.URL); !strings.Contains(body, "<h1>b2</h1>") || !strings.Contains(body, "No session has joined the batch yet.") {
 		t.Fatalf("b2's page at once, though b1's read is fresh:\n%s", body)
 	}
+	get(t, srv.URL+"/?live") // the read that visit started ends with the test
 }
 
 // drive status shows each open session's newest pull request as read, and
@@ -534,11 +621,11 @@ func TestThePageShowsEveryDriversBatch(t *testing.T) {
 	r.d.DriverName = ""
 	srv := httptest.NewServer(drive.NewPage(r.d))
 	defer srv.Close()
-	_, _, body := get(t, srv.URL)
+	_, _, body := get(t, srv.URL+"/?live")
 	for _, want := range []string{
 		// Each batch is a tab under its own name, beside All.
-		`<a class="tab" href="#all" data-tab="all">`, `<a class="tab" href="#b1" data-tab="b1"><span class="tab-name">b1</span>`,
-		`<a class="tab" href="#itell-2026-10-28" data-tab="itell-2026-10-28"><span class="tab-name">itell-2026-10-28</span>`,
+		`<a class="tab" href="#all" data-tab="all" data-live="tab all">`, `<a class="tab" href="#b1" data-tab="b1" data-live="tab b1"><span class="tab-name">b1</span>`,
+		`<a class="tab" href="#itell-2026-10-28" data-tab="itell-2026-10-28" data-live="tab itell-2026-10-28"><span class="tab-name">itell-2026-10-28</span>`,
 		`<section class="batch" id="itell-2026-10-28" data-batch="itell-2026-10-28" data-view>`, "<h1>itell-2026-10-28</h1>", "Driven by itell, which waits itself", "<li>Your decisions: <b>0 answered</b>, 2 waiting on you</li>",
 		`id="b1/ask-A1"`, `id="itell-2026-10-28/ask-A1"`,
 		`<span class="ask-id">A1</span><span class="bt">itell-2026-10-28</span><a href="#itell-2026-10-28/P">P</a>`,
@@ -558,7 +645,7 @@ func TestThePageShowsEveryDriversBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Chmod(log, 0o644)
-	code, _, body := get(t, srv.URL)
+	code, _, body := get(t, srv.URL+"/?live")
 	if code != 200 || !strings.Contains(body, "Not read live: its record could not be read") ||
 		!strings.Contains(body, `<span class="tab-name">itell-2026-10-28</span><span class="count" title="questions waiting on you">1</span><span class="warn" title="not read live">!</span>`) ||
 		!strings.Contains(body, "What follows is its last read, from ") ||
@@ -791,8 +878,8 @@ func TestAllListsEverySessionWaitingOnItsDriver(t *testing.T) {
 	r.d.DriverName = ""
 	srv := httptest.NewServer(drive.NewPage(r.d))
 	defer srv.Close()
-	_, _, body := get(t, srv.URL)
-	all := body[strings.Index(body, `<section id="all" data-view>`):strings.Index(body, `<section class="batch"`)]
+	_, _, body := get(t, srv.URL+"/?live")
+	all := body[strings.Index(body, `<section id="all" data-view data-live="all">`):strings.Index(body, `<section class="batch"`)]
 	for _, want := range []string{`<a class="go st-next" href="#b1/Q">`, `<a class="go st-next" href="#b1/E">`, `<a class="go st-alert" href="#b1/L">`} {
 		if !strings.Contains(all, want) {
 			t.Errorf("All lists %q:\n%s", want, all)
@@ -980,7 +1067,7 @@ func TestEveryLinkOnThePageLandsInItsBatch(t *testing.T) {
 	r.d.DriverName = ""
 	srv := httptest.NewServer(drive.NewPage(r.d))
 	defer srv.Close()
-	_, _, body := get(t, srv.URL)
+	_, _, body := get(t, srv.URL+"/?live")
 	ids := map[string]int{}
 	for _, m := range regexp.MustCompile(` id="([^"]+)"`).FindAllStringSubmatchIndex(body, -1) {
 		ids[body[m[2]:m[3]]] = m[0]
@@ -1069,7 +1156,7 @@ func TestPageExpiresOnlyAfterFiveDaysWithoutADriver(t *testing.T) {
 		}
 	}
 	r.w.Clock.Sleep(5*24*time.Hour - time.Second)
-	check(srv.URL, true)
+	check(srv.URL+"/?live", true)
 	r.w.Clock.Sleep(time.Second)
 	if err := r.b.Append(batch.Event{At: r.w.Clock.Now(), Kind: batch.KindWatch, Session: "P"}); err != nil {
 		t.Fatal(err)
@@ -1084,25 +1171,25 @@ func TestPageExpiresOnlyAfterFiveDaysWithoutADriver(t *testing.T) {
 	if prog.reads.Load() != reads {
 		t.Fatal("a hidden batch still costs live session lookups")
 	}
-	check(srv.URL+"?batch=b1", true)
+	check(srv.URL+"/?live&batch=b1", true)
 	check(srv.URL, false)
 	if _, err := r.d.Note("", "resume work"); err != nil {
 		t.Fatal(err)
 	}
-	check(srv.URL, true)
+	check(srv.URL+"/?live", true)
 	r.w.Clock.Sleep(5 * 24 * time.Hour)
 	check(srv.URL, false)
 	// Arming a timer is a driver action even without another trace.
 	if err := r.b.Append(batch.Event{At: r.w.Clock.Now(), Kind: batch.KindWatch, Note: "check the build"}); err != nil {
 		t.Fatal(err)
 	}
-	check(srv.URL, true)
+	check(srv.URL+"/?live", true)
 	r.w.Clock.Sleep(5 * 24 * time.Hour)
 	check(srv.URL, false)
 	if _, err := r.d.UseBatch("b1"); err != nil {
 		t.Fatal(err)
 	}
-	check(srv.URL, true)
+	check(srv.URL+"/?live", true)
 	if _, err := r.d.EndBatch(); err != nil {
 		t.Fatal(err)
 	}
@@ -1141,7 +1228,7 @@ func TestAVisiblePageLearnsTheQuestionsChangedFromTheRecordAlone(t *testing.T) {
 	if prog.reads.Load() != reads || prog.prReads.Load() != prs {
 		t.Fatal("a key read before any page cost a live lookup")
 	}
-	_, _, page := get(t, srv.URL)
+	_, _, page := get(t, srv.URL+"/?live")
 	if keyOf(t, page) != cold || key() != cold {
 		t.Fatal("a page is drawn with the key the record gives")
 	}
@@ -1177,7 +1264,7 @@ func TestAVisiblePageLearnsTheQuestionsChangedFromTheRecordAlone(t *testing.T) {
 
 	// A reload within the session read's window still shows the record's
 	// questions, and is drawn with the key it shows them at.
-	_, _, page = get(t, srv.URL)
+	_, _, page = get(t, srv.URL+"/?live")
 	if !strings.Contains(page, `<article class="ask" id="b1/ask-A2"`) || strings.Contains(page, `<article class="ask" id="b1/ask-A3"`) ||
 		strings.Contains(page, "Waits on you: A3") || keyOf(t, page) != key() || !strings.Contains(page, `<details class="line st-work" id="b1/ask-A3">`) {
 		t.Fatalf("a reload shows the questions the key names:\n%s", page)
@@ -1206,16 +1293,16 @@ func TestDecisionForANewMemberHasNoLinkToAMissingCard(t *testing.T) {
 	r, _ := pageBatch(t)
 	srv := httptest.NewServer(drive.NewPage(r.d))
 	defer srv.Close()
-	get(t, srv.URL)
+	get(t, srv.URL+"/?live")
 	adopted(t, r, "U")
 	if _, err := r.d.Ask("U", "Add April?", "Yes", "March continues", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, html := get(t, srv.URL); !strings.Contains(html, "Add April?") || strings.Contains(html, `href="#b1/U"`) {
+	if _, _, html := get(t, srv.URL+"/?live"); !strings.Contains(html, "Add April?") || strings.Contains(html, `href="#b1/U"`) {
 		t.Fatal("missing question or dead link")
 	}
 	r.w.Clock.Sleep(time.Minute)
-	if _, _, html := get(t, srv.URL); !strings.Contains(html, `href="#b1/U"`) || !strings.Contains(html, `id="b1/U"`) {
+	if _, _, html := get(t, srv.URL+"/?live"); !strings.Contains(html, `href="#b1/U"`) || !strings.Contains(html, `id="b1/U"`) {
 		t.Fatal("the new card should be linked after a full read")
 	}
 }
@@ -1262,7 +1349,7 @@ func TestABatchIsReadAsNowAndItsRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := string(ov.HTML(r.w.Clock.Now()))
-	now, record := strings.Index(page, `<div class="now">`), strings.Index(page, `<div class="record" id="b1/@record">`)
+	now, record := strings.Index(page, `<div class="now" data-live="b1 now">`), strings.Index(page, `<div class="record" id="b1/@record" data-live="b1 record">`)
 	if now < 0 || record < now || !strings.Contains(page, `<a href="#b1">Now<span class="count" title="questions waiting on you">2</span></a><a href="#b1/@record">Record</a>`) {
 		t.Fatalf("both parts, and a link to each: %d %d", now, record)
 	}

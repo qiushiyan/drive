@@ -17,12 +17,15 @@ import (
 )
 
 // Page serves the batch's overview as a web page its owner opens when they
-// choose, read on demand and never pushed. One read of a batch runs at a
-// time and is reused for ReuseFor after it ends, since each costs a lookup
-// per session. A visit while a read runs waits for what is left of that
-// read's Deadline, then is answered from the record alone, so a stuck lookup
-// never stalls the page; a read still running after GiveUpAfter is left to
-// finish on its own, and the next visit starts another.
+// choose, read on demand and never pushed. A visit never waits for the live
+// reads: it is answered at once from the record, which says what is still
+// being read rather than showing an older read as where things stand, and the
+// page then asks for itself again, settled, and takes the parts that waited.
+// One read of a batch runs at a time and is reused for ReuseFor after it
+// ends, since each costs a lookup per session. A settled visit waits for it
+// up to Deadline, so a stuck lookup never stalls one; a read still running
+// after GiveUpAfter is left to finish on its own, and the next visit starts
+// another.
 type Page struct {
 	ReuseFor    time.Duration
 	Deadline    time.Duration
@@ -49,7 +52,7 @@ type pageReads struct {
 
 // pageRead is one read of a batch.
 type pageRead struct {
-	began time.Time     // on the wall clock, which the deadline counts on
+	began time.Time     // on the wall clock, which giving up counts on
 	done  chan struct{} // closed when it ends
 	ov    *Overview
 	err   error
@@ -59,8 +62,17 @@ type pageRead struct {
 // NewPage is the page of d's batches: recently active ones, or the
 // one --batch or --driver names.
 func NewPage(d *Driver) *Page {
-	return &Page{ReuseFor: 30 * time.Second, Deadline: 20 * time.Second, GiveUpAfter: 2 * time.Minute, sameOrigin: http.NewCrossOriginProtection(), d: d, reads: map[string]*pageReads{}}
+	return &Page{ReuseFor: 10 * time.Second, Deadline: 20 * time.Second, GiveUpAfter: 2 * time.Minute, sameOrigin: http.NewCrossOriginProtection(), d: d, reads: map[string]*pageReads{}}
 }
+
+// visit is how much of the live reads a request asks for.
+type visit int
+
+const (
+	asksOnly visit = iota // none: it starts no read and waits for none
+	atOnce                // a fresh read, else the record, with a read started
+	settled               // that read, waited for
+)
 
 func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -85,12 +97,19 @@ func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	ovs, quiet, err := p.overviews(r.URL.Query().Get("batch"), onlyAsks)
+	query, how := r.URL.Query(), atOnce
+	switch {
+	case onlyAsks:
+		how = asksOnly
+	case query.Has("live"):
+		how = settled // the page's script, for the parts that waited on a read
+	}
+	ovs, quiet, err := p.overviews(query.Get("batch"), how)
 	if err != nil {
 		http.Error(w, "the batch could not be read: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store") // a reload asks again, and is answered within ReuseFor
+	w.Header().Set("Cache-Control", "no-store") // a reload asks again, and reuses a read within ReuseFor
 	if onlyAsks {
 		// What a visible page compares with the key it was drawn with.
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -200,7 +219,7 @@ func (p *Page) answers(w http.ResponseWriter, r *http.Request, who string) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
-	ovs, quiet, err := p.overviews(scope, false)
+	ovs, quiet, err := p.overviews(scope, atOnce)
 	if err != nil {
 		http.Error(w, "the batch could not be read: "+err.Error(), http.StatusInternalServerError)
 		return
@@ -221,7 +240,7 @@ func askNumber(id string) int {
 // names, else recent live batches and the one a direct link names.
 // Batches are resolved once per visit and read at once, each on its own
 // deadline, so one slow batch keeps none of the others off the page.
-func (p *Page) overviews(linked string, onlyAsks bool) ([]*Overview, int, error) {
+func (p *Page) overviews(linked string, how visit) ([]*Overview, int, error) {
 	var bs []*batch.Batch
 	var quiet int
 	if p.d.BatchName != "" || p.d.DriverName != "" {
@@ -250,7 +269,7 @@ func (p *Page) overviews(linked string, onlyAsks bool) ([]*Overview, int, error)
 	ovs := make([]*Overview, len(bs))
 	var wg sync.WaitGroup
 	for i, b := range bs {
-		if onlyAsks {
+		if how == asksOnly {
 			// Never start or wait for a live read on a refresh.
 			last := p.lastRead(b)
 			ov, err := withDecisions(b, last)
@@ -261,7 +280,7 @@ func (p *Page) overviews(linked string, onlyAsks bool) ([]*Overview, int, error)
 			continue
 		}
 		wg.Go(func() {
-			ov, err := p.overview(b)
+			ov, err := p.overview(b, how == settled)
 			if err == nil {
 				ov, err = withDecisions(b, ov)
 			}
@@ -316,9 +335,10 @@ func withDecisions(b *batch.Batch, snapshot *Overview) (*Overview, error) {
 	return &ov, nil
 }
 
-// overview is b's last read if it is fresh, else what a read gives within
-// its deadline, else what the record holds.
-func (p *Page) overview(b *batch.Batch) (*Overview, error) {
+// overview is b's last read if it is fresh. Otherwise a read runs, and it is
+// what that gives when wait is set and it ends within the deadline, else what
+// the record holds, marked as still being read.
+func (p *Page) overview(b *batch.Batch, wait bool) (*Overview, error) {
 	p.mu.Lock()
 	rs := p.reads[b.Meta.Name]
 	if rs == nil {
@@ -337,17 +357,18 @@ func (p *Page) overview(b *batch.Batch) (*Overview, error) {
 	}
 	p.mu.Unlock()
 
-	wait := time.NewTimer(max(p.Deadline-time.Since(r.began), 0))
-	defer wait.Stop()
-	select {
-	case <-r.done:
-		return r.ov, r.err
-	case <-wait.C:
+	if wait {
+		select {
+		case <-r.done:
+			return r.ov, r.err
+		case <-time.After(p.Deadline):
+		}
 	}
 	ov, err := p.d.overviewOf(b, false)
 	if err != nil {
 		return nil, err
 	}
+	ov.Reading = true
 	ov.Live = "the sessions are still being read, since " + r.began.In(ov.Zone).Format("15:04:05")
 	return ov, nil
 }

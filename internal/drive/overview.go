@@ -24,6 +24,7 @@ type Overview struct {
 	Zone         *time.Location
 	At           time.Time    // when the reads began
 	Live         string       // why the sessions were not read live; "" when they were
+	Reading      bool         // with Live: a read of them is under way, so what it will say is pending rather than unknown
 	Wakes        bool         // the batch wakes its driver, so a session with no wake armed goes unheard
 	Asks         []*batch.Ask // questions put to the owner with no answer yet
 	Groups       []Group      // the sessions, by where each stands, in the order the page shows them

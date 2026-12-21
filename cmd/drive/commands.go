@@ -1051,8 +1051,9 @@ session's anchor is the batch's name and its label, such as
 
 While visible, the page checks the record every five seconds and says
 when the open questions changed; a reload shows them. A read of the
-sessions and pull requests is reused for 30 seconds. After 20 seconds the
-page shows the batch record while the live read finishes.
+sessions and pull requests is reused for 10 seconds. The page opens at once
+on what the batch's record holds and fills in the rest when that read ends,
+saying until then what is still being read.
 
 It runs until stopped, and exits once the drive binary it runs is
 replaced, so a supervisor such as launchd restarts it on the new one. It
