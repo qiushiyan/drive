@@ -49,8 +49,12 @@ func TestTheBriefSaysWhatEachSessionDoesWhileItsQuestionWaits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	look := "15:04"
+	if until.In(r.b.Zone()).Day() != r.w.Clock.Now().In(r.b.Zone()).Day() {
+		look = "01-02 15:04" // a run late in the evening looks again tomorrow
+	}
 	for _, want := range []string{
-		"A1 · P · 15m · parked for 5m, next look " + until.In(r.b.Zone()).Format("15:04"),
+		"A1 · P · 15m · parked for 5m, next look " + until.In(r.b.Zone()).Format(look),
 		"A2 · W · 15m · step sent 5m ago",
 		"A3 · Y · 15m · with you for 5m",
 		"A4 · C · 15m · session closed since asked",
