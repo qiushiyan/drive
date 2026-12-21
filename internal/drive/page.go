@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -109,16 +110,22 @@ type batchView struct {
 	Eyebrow string
 	Driver  string // who drives it, and how they hear
 	Rex     string // the Rex session its sessions open in
-	Read    string // when it was read, and how long that took
 	Live    string // why it was not read live
 	Health  []healthView
 	Segs    []segView
 	Groups  []groupView
 	Decided []decisionView
-	Grants  []string
+	Grants  []grantView
 	Notes   []entryView // notes on no one session, the driver's and drive's own, newest first
-	Holds   []string
+	Holds   []string    // what holds the batch's work back now, a timer held for its driver included
+	Left    []string    // what closed sessions left, folded away since none of it asks for anything
 	Empty   string
+}
+
+// grantView is authority the owner handed over, beside the words they gave
+// it in.
+type grantView struct {
+	ID, When, Scope, Source string
 }
 
 type groupView struct {
@@ -153,8 +160,9 @@ type stripView struct {
 }
 
 type askLink struct {
-	ID   string
-	Href template.URL
+	ID      string
+	Href    template.URL
+	Replied bool // the owner replied, so it waits on the driver
 }
 
 type factView struct {
@@ -488,7 +496,7 @@ func sinceTheAsk(ov *Overview, a *batch.Ask, c Card, now time.Time) []string {
 func batchOf(ov *Overview, title string, now time.Time) batchView {
 	at := func(t time.Time) string { return when(t, now, ov.Zone) }
 	m := ov.Batch
-	bv := batchView{Name: m.Name, Title: title, Eyebrow: "Batch " + m.Name + " · started " + pageClock(m.Started, now, ov.Zone), Holds: append(append([]string{}, ov.Holds...), ov.Leftovers...)}
+	bv := batchView{Name: m.Name, Title: title, Eyebrow: "Batch " + m.Name + " · started " + pageClock(m.Started, now, ov.Zone), Holds: slices.Concat(ov.Holds, ov.TimersHeld), Left: ov.Leftovers}
 	driver := batch.DriverOf(*m)
 	switch {
 	case driver != "" && m.Wake == batch.WakeSession:
@@ -508,8 +516,6 @@ func batchOf(ov *Overview, title string, now time.Time) batchView {
 		bv.Live = "Not read live: " + ov.Live + ". What follows is its last read, from " + ov.lastRead.In(ov.Zone).Format("15:04:05") + "."
 	case ov.Live != "":
 		bv.Live = "Not read live: " + ov.Live + ". What follows is what the batch's record holds."
-	default:
-		bv.Read = fmt.Sprintf("Read at %s, in %s.", ov.At.In(ov.Zone).Format("15:04:05"), ov.Took.Round(100*time.Millisecond))
 	}
 	bv.Health = healthOf(ov, now)
 	for _, g := range ov.Groups {
@@ -537,7 +543,7 @@ func batchOf(ov *Overview, title string, now time.Time) batchView {
 		bv.Decided = append(bv.Decided, d)
 	}
 	for _, g := range ov.Grants {
-		bv.Grants = append(bv.Grants, fmt.Sprintf("%s, %s: %s, in your words %s", g.ID, at(g.At), g.Scope, g.Source))
+		bv.Grants = append(bv.Grants, grantView{ID: g.ID, When: at(g.At), Scope: g.Scope, Source: g.Source})
 	}
 	for _, n := range slices.Backward(ov.Notes) {
 		bv.Notes = append(bv.Notes, entryOf(n, nil, now, ov.Zone))
@@ -629,7 +635,11 @@ func healthOf(ov *Overview, now time.Time) []healthView {
 				sub = append(sub, fmt.Sprintf("%d with you, which wake no one", yours))
 			}
 			if len(sub) == 0 && open > 0 {
-				sub = append(sub, "every open session")
+				says := "every open session"
+				if armed < open {
+					says = "the rest would wake no one"
+				}
+				sub = append(sub, says)
 			}
 			wakes.Sub = strings.Join(sub, ", ")
 		}
@@ -717,8 +727,12 @@ func decisionHealth(ov *Overview) healthView {
 				sub = append(sub, fmt.Sprintf("%d %s", took[t.key], t.word))
 			}
 		}
-		if len(ov.Asks) > 0 {
-			sub = append(sub, fmt.Sprintf("%d open", len(ov.Asks)))
+		waiting := waitingOnOwner(ov.Asks)
+		if waiting > 0 {
+			sub = append(sub, fmt.Sprintf("%d waiting on you", waiting))
+		}
+		if replied := len(ov.Asks) - waiting; replied > 0 {
+			sub = append(sub, fmt.Sprintf("%d replied, not settled yet", replied))
 		}
 		decided.Sub = strings.Join(sub, ", ")
 	}
@@ -808,7 +822,7 @@ func stripOf(ov *Overview, c Card, group string, now time.Time) stripView {
 	}
 	for _, a := range ov.Asks {
 		if a.Session == m.Label {
-			s.Asks = append(s.Asks, askLink{ID: a.ID, Href: href(ov.Batch.Name + "/ask-" + a.ID)})
+			s.Asks = append(s.Asks, askLink{ID: a.ID, Href: href(ov.Batch.Name + "/ask-" + a.ID), Replied: a.Said != nil})
 		}
 	}
 
@@ -1240,4 +1254,38 @@ func pageClock(t, now time.Time, zone *time.Location) string {
 //go:embed page.html
 var pageSource string
 
-var pageTemplate = template.Must(template.New("page").Parse(pageSource))
+var pageTemplate = template.Must(template.New("page").Funcs(template.FuncMap{"linked": linked}).Parse(pageSource))
+
+// webAddress is an address in a driver's or the owner's words, up to a space,
+// a quote or an angle bracket.
+var webAddress = regexp.MustCompile(`https?://[^\s<>"“”]+`)
+
+// linked is words with the addresses in them as links, since a question often
+// sends its owner to a page to approve or look at something.
+func linked(s string) template.HTML {
+	var b strings.Builder
+	last := 0
+	for _, at := range webAddress.FindAllStringIndex(s, -1) {
+		url := trimAddress(s[at[0]:at[1]])
+		b.WriteString(template.HTMLEscapeString(s[last:at[0]]))
+		fmt.Fprintf(&b, `<a class="addr" href="%[1]s">%[1]s</a>`, template.HTMLEscapeString(url))
+		last = at[0] + len(url)
+	}
+	b.WriteString(template.HTMLEscapeString(s[last:]))
+	return template.HTML(b.String())
+}
+
+// trimAddress drops the sentence's punctuation from the end of an address,
+// and a closing bracket the address did not open.
+func trimAddress(url string) string {
+	for {
+		short := strings.TrimRight(url, ".,;:!?'’")
+		if strings.HasSuffix(short, ")") && strings.Count(short, ")") > strings.Count(short, "(") {
+			short = strings.TrimSuffix(short, ")")
+		}
+		if short == url {
+			return url
+		}
+		url = short
+	}
+}

@@ -254,9 +254,9 @@ func TestTheOverviewGroupsSessionsByWhereTheyStand(t *testing.T) {
 		`Closed</span><span class="for">` + clockOf(t, r, batch.KindClose, "C"), `Closed</span><span class="for">` + clockOf(t, r, batch.KindClose, "D"),
 		// A question links to its session's card, and the card back to the question.
 		`<article class="ask" id="b1/ask-A1" data-batch="b1">`, `<span class="ask-id">A1</span><a href="#b1/P">P</a>`, `<details class="strip st-park" id="b1/P">`,
-		`<a class="chip ask" href="#b1/ask-A1">Waits on you: A1</a>`, `<span class="ask-id">A2</span><span>the whole batch</span>`,
+		`<a class="chip owed" href="#b1/ask-A1">Waits on you: A1</a>`, `<span class="ask-id">A2</span><span>the whole batch</span>`,
 		// A session's label is its link, to copy from the phone.
-		`<summary><a class="tile" href="#b1/W" title="Link to this session">W</a>`,
+		`<summary><span class="sum"><span class="l1"><a class="name" href="#b1/W" title="Link to this session">W</a>`,
 		// What keeps a session from being heard or read shows without opening it.
 		`<span class="chip alert">woken ` + strings.TrimPrefix(clockOf(t, r, batch.KindWake, "E"), "at ") + `, nothing done since</span>`,
 		`<span class="chip alert">stages and pull requests not read</span>`,
@@ -322,7 +322,7 @@ func TestTheWakeLineSaysWhatTheWakeIs(t *testing.T) {
 		t.Fatal("only N has no wake armed")
 	}
 	for label, chip := range map[string]string{"K": "its wake has not come", "N": "no wake armed"} {
-		summary := page[strings.Index(page, `<summary><a class="tile" href="#b1/`+label+`"`):]
+		summary := page[strings.Index(page, `<summary><span class="sum"><span class="l1"><a class="name" href="#b1/`+label+`"`):]
 		if summary = summary[:strings.Index(summary, "</summary>")]; !strings.Contains(summary, `<span class="chip alert">`+chip+`</span>`) {
 			t.Errorf("%s's summary says %q without opening it", label, chip)
 		}
@@ -667,7 +667,7 @@ func TestTheRecordShowsWhatHappenedSinceThePark(t *testing.T) {
 			t.Errorf("the page says %q", want)
 		}
 	}
-	if !strings.Contains(page, "Authority you handed over") || !strings.Contains(page, "merge app#2 once its checks pass, in your words &#34;merge when green&#34; (14:00)") {
+	if !strings.Contains(page, "Authority you handed over") || !strings.Contains(page, "merge app#2 once its checks pass<small>In your words: &#34;merge when green&#34; (14:00)</small>") {
 		t.Error("the grant shows, in the owner's words")
 	}
 	if a2, a1 := strings.Index(page, `id="b1/ask-A2"`), strings.Index(page, `id="b1/ask-A1"`); a2 < 0 || a2 > a1 {
@@ -1218,5 +1218,38 @@ func TestDecisionForANewMemberHasNoLinkToAMissingCard(t *testing.T) {
 	r.w.Clock.Sleep(time.Minute)
 	if _, _, html := get(t, srv.URL); !strings.Contains(html, `href="#b1/U"`) || !strings.Contains(html, `id="b1/U"`) {
 		t.Fatal("the new card should be linked after a full read")
+	}
+}
+
+// A question often sends its owner to a page, so an address in it is a link,
+// without the sentence's own punctuation, and nothing else in it is markup.
+func TestAnAddressInAQuestionIsALink(t *testing.T) {
+	r, _ := pageBatch(t)
+	if _, err := r.d.Ask("W", `Approve <b>both</b> sets (https://example.com/approve?set=1&all=(2)), then https://example.com/done.`, "Yes", "Nothing is approved", ""); err != nil {
+		t.Fatal(err)
+	}
+	ov, err := r.d.Overview(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `Approve &lt;b&gt;both&lt;/b&gt; sets (<a class="addr" href="https://example.com/approve?set=1&amp;all=(2)">https://example.com/approve?set=1&amp;all=(2)</a>), then <a class="addr" href="https://example.com/done">https://example.com/done</a>.</p>`
+	if page := string(ov.HTML(r.w.Clock.Now())); !strings.Contains(page, want) {
+		t.Fatalf("the page links the addresses:\n%s", page[strings.Index(page, "Approve &lt;"):][:400])
+	}
+}
+
+// What closed sessions left asks nothing of the owner, so it folds away at
+// the end of its batch instead of standing over the sessions.
+func TestWhatClosedSessionsLeftFoldsAway(t *testing.T) {
+	r, _ := pageBatch(t)
+	ov, err := r.d.Overview(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(ov.HTML(r.w.Clock.Now()))
+	fold := strings.Index(page, `<summary class="sec-h">Left by closed sessions <span class="n">1</span></summary>`)
+	line := strings.Index(page, "2 closed sessions not yet checked")
+	if fold < 0 || line < fold || fold < strings.Index(page, `<details class="strip st-done"`) || strings.Count(page, "not yet checked") != 1 {
+		t.Fatalf("one fold after the sessions holds what they left: fold %d, line %d", fold, line)
 	}
 }

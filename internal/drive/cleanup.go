@@ -333,7 +333,7 @@ func (d *Driver) leftoverLines(b *batch.Batch) []string {
 		lines = append(lines, fmt.Sprintf("what %d %s left could not be checked; to check again: %s", priorUnread, sess, d.runIn(b.Meta.Name, "cleanup")))
 	}
 	if unchecked > 0 {
-		lines = append(lines, fmt.Sprintf("%d closed sessions not yet checked for merged branches and worktrees; removes what merged, and says plainly what stays: %s", unchecked, d.runIn(b.Meta.Name, "cleanup")))
+		lines = append(lines, fmt.Sprintf("%s not yet checked for merged branches and worktrees; removes what merged, and says plainly what stays: %s", plural(unchecked, "closed session"), d.runIn(b.Meta.Name, "cleanup")))
 	}
 	return lines
 }

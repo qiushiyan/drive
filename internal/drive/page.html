@@ -35,6 +35,7 @@
 body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 var(--sans); -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
 p, h1, h2, h3, dl, dd, ol, ul { margin: 0; }
 a { color: inherit; }
+.addr { font-weight: 500; text-decoration-color: var(--muted); text-underline-offset: .2em; overflow-wrap: anywhere; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
 [hidden] { display: none !important; }
 
@@ -82,8 +83,13 @@ footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
 .health dd small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); margin-top: 2px; }
 .health .alert dd small { color: var(--alert); }
 .holds { font-size: 14px; color: var(--ink-2); padding-left: 18px; }
+.holds li { max-width: 76ch; overflow-wrap: anywhere; }
 
 .sec { margin-top: 26px; }
+/* A link to a whole batch, or to All, opens at the top of the page, where its
+   questions are: the browser scrolls to an anchor itself, after the script
+   has run, and past them. */
+.tabbed [data-view] { scroll-margin-top: 1000000px; }
 .sec-h { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 12px; font: 700 12px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
 .sec-h::before { content: ""; width: 10px; height: 10px; border-radius: 2px; background: var(--k-mark, var(--ink)); }
 .sec-h .n { color: var(--muted); }
@@ -99,6 +105,7 @@ footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
 .ask-id { font: 700 13px/24px var(--mono); padding: 0 9px; border-radius: 6px; background: var(--you-bg); color: var(--you); }
 .ask-head a { font-family: var(--mono); font-weight: 600; color: var(--ink); text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .bt { font: 600 12px/20px var(--mono); padding: 0 7px; border-radius: 5px; border: 1px solid var(--line-2); color: var(--ink-2); }
+.of-one .bt { display: none; } /* under a batch's own tab, its name says nothing */
 .ask-goal { font-size: 14px; color: var(--muted); max-width: 76ch; }
 .ask-q { font-weight: 600; font-size: 15.5px; line-height: 1.45; max-width: 72ch; overflow-wrap: anywhere; }
 .ask-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 24px; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -119,7 +126,8 @@ details.ask-form[open] > summary { margin-bottom: 8px; }
 .ask-form textarea { width: 100%; min-height: 64px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--ground); color: var(--ink); font: 16px/1.45 var(--sans); resize: vertical; field-sizing: content; }
 .ask-form textarea:focus-visible { outline: 2px solid var(--you-mark); outline-offset: 1px; }
 .send { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; font-size: 13px; color: var(--muted); }
-.send button { padding: 10px 18px; border: 0; border-radius: 8px; background: var(--ink); color: var(--surface); font: 600 15px var(--sans); cursor: pointer; }
+.send button { padding: 10px 18px; border: 0; border-radius: 8px; background: var(--ink); color: var(--surface); font: 600 15px var(--sans); cursor: pointer; transition: transform .15s ease-out; }
+.send button:active { transform: scale(.97); }
 .send button:disabled { opacity: .6; cursor: progress; }
 .send button[aria-busy=true]::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -1px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -130,15 +138,14 @@ details.ask-form[open] > summary { margin-bottom: 8px; }
 .strip { border-top: 1px solid var(--line); scroll-margin-top: 110px; }
 .strip:first-child { border-top: 0; }
 .strip:target { box-shadow: inset 0 0 0 2px var(--ink); }
-.strip > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 42px minmax(0, 1fr) 16px; gap: 12px; padding: 12px 14px 12px 12px; }
+.strip > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) 16px; gap: 12px; padding: 12px 14px; }
 .strip > summary::-webkit-details-marker { display: none; }
-.strip > summary:hover .tile { filter: saturate(1.3); }
-.tile { display: block; height: 34px; border-radius: 8px; background: var(--k-bg); color: var(--k); font: 700 13px/34px var(--mono); text-align: center; letter-spacing: -.01em; overflow: hidden; }
-a.tile { text-decoration: none; }
+.strip > summary:hover .name { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.name { font: 700 14.5px/1.5 var(--mono); letter-spacing: -.01em; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
 .sum { display: block; min-width: 0; }
 .l1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.state { display: inline-flex; align-items: center; gap: 7px; font-weight: 650; color: var(--k); }
-.state::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--k-mark); align-self: center; }
+.state { font-weight: 650; color: var(--k); }
+.state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; vertical-align: 1px; border-radius: 50%; background: var(--k-mark); }
 .st-work .state::before { animation: breathe 2.4s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .3; } }
 .for { font: 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -153,13 +160,13 @@ a.tile { text-decoration: none; }
 .chev { align-self: start; margin-top: 3px; color: var(--muted); display: block; transition: transform .15s; }
 .strip[open] .chev { transform: rotate(180deg); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 8px; }
-.chip { display: inline-flex; align-items: center; gap: 6px; font: 12.5px/24px var(--mono); padding: 0 8px; border-radius: 6px; background: var(--sunk); color: var(--ink-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip { display: inline-block; font: 12.5px/24px var(--mono); padding: 0 8px; border-radius: 6px; background: var(--sunk); color: var(--ink-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.chip { text-decoration: none; }
 .chip.pr { border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .chip.pr:hover { border-color: var(--ink); }
-.chip.pr::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--p, var(--done-mark)); flex: none; }
+.chip.pr::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--p, var(--done-mark)); }
 .chip.pr .pr-st { color: var(--muted); }
-.chip.ask { background: var(--you-bg); color: var(--you); font-weight: 700; }
+.chip.owed { background: var(--you-bg); color: var(--you); font-weight: 700; }
 .chip.alert { background: var(--alert-bg); color: var(--alert); font-weight: 600; }
 .pr-open { --p: var(--work-mark); }
 .pr-merged { --p: var(--park-mark); }
@@ -201,7 +208,7 @@ a.chip { text-decoration: none; }
 .row:target { box-shadow: inset 0 0 0 2px var(--ink); }
 .row .lab { font: 700 13.5px var(--mono); color: var(--k); text-align: center; }
 .row .txt { min-width: 0; font-size: 14px; color: var(--ink-2); overflow-wrap: anywhere; }
-.row .txt a { font-family: var(--mono); font-weight: 600; color: var(--ink); }
+.row .txt a:not(.addr) { font-family: var(--mono); font-weight: 600; color: var(--ink); }
 .row .txt small { display: block; color: var(--muted); font-size: 13px; margin-top: 4px; }
 .row .when { grid-column: 2; font: 12.5px var(--mono); color: var(--muted); }
 .took { font: 600 11px/20px var(--mono); letter-spacing: .04em; text-transform: uppercase; padding: 0 7px; border-radius: 5px; background: var(--k-bg); color: var(--k); margin-right: 8px; white-space: nowrap; }
@@ -209,7 +216,7 @@ a.chip { text-decoration: none; }
 .notes .tl { margin-top: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; }
 .notes .tl::before { left: 96px; }
 
-.go { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 12px; padding: 12px 14px 12px 12px; border-top: 1px solid var(--line); text-decoration: none; }
+.go { display: block; padding: 12px 14px; border-top: 1px solid var(--line); text-decoration: none; }
 .go:first-child { border-top: 0; }
 .go:hover { background: var(--sunk); }
 .bgrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -225,16 +232,15 @@ a.chip { text-decoration: none; }
   .bh h1 { font-size: 32px; }
   .health { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 28px; }
   .ask { padding: 16px 20px 18px; }
-  .ask-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr); }
-  .strip > summary { grid-template-columns: 52px minmax(0, 1fr) 18px; gap: 14px; padding: 14px 18px 14px 16px; }
-  .tile { height: 40px; line-height: 40px; font-size: 14px; }
-  .strip-body { padding: 4px 22px 20px 82px; }
+  .ask-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .strip > summary { grid-template-columns: minmax(0, 1fr) 18px; gap: 14px; padding: 14px 18px; }
+  .strip-body { padding: 4px 18px 20px; }
   .facts { grid-template-columns: max-content minmax(0, 1fr); gap: 7px 18px; }
   .facts dd { margin-bottom: 0; }
   .track { grid-template-columns: repeat(10, minmax(0, 1fr)); }
   .row { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 4px 14px; padding: 12px 18px 12px 16px; }
   .row .when { grid-column: auto; text-align: right; white-space: nowrap; }
-  .go { grid-template-columns: 52px minmax(0, 1fr); gap: 14px; padding: 14px 18px 14px 16px; }
+  .go { padding: 14px 18px; }
   .bgrid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 }
 @media (min-width: 1000px) {
@@ -281,7 +287,7 @@ a.chip { text-decoration: none; }
 <form method="post" action="/answers" id="answers"{{if .Posted}} data-posted{{end}}>
 <input type="hidden" name="scope" value="">
 <div id="decisions">{{template "decisions" .}}</div>
-<p class="send"><button type="submit">Send answers</button><span>Every question needs an answer: tick its recommendation or write one. Each batch's driver gets them all as one reply.</span></p>
+<p class="send"><button type="submit">Send answers</button><span data-rule>Every question needs an answer: tick its recommendation or write one. Each batch's driver gets them all as one reply.</span></p>
 </form>
 {{- else}}
 <div id="decisions">{{template "decisions" .}}</div>
@@ -297,7 +303,7 @@ a.chip { text-decoration: none; }
 {{- if .Waiting}}
 <div class="bay">
 {{- range .Waiting}}
-<a class="go st-{{.Kind}}" href="{{.Href}}"><span class="tile">{{.Label}}</span><span class="sum"><span class="l1"><span class="state">{{.State}}</span><span class="bt">{{.Batch}}</span></span>{{with .Goal}}<span class="goal clamp">{{.}}</span>{{end}}</span></a>
+<a class="go st-{{.Kind}}" href="{{.Href}}"><span class="sum"><span class="l1"><span class="name">{{.Label}}</span><span class="state">{{.State}}</span><span class="bt">{{.Batch}}</span></span>{{with .Goal}}<span class="goal clamp">{{.}}</span>{{end}}</span></a>
 {{- end}}
 </div>
 {{- else}}
@@ -334,9 +340,6 @@ a.chip { text-decoration: none; }
 {{- with .Live}}
 <p class="banner">{{.}}</p>
 {{- end}}
-{{- with .Read}}
-<p class="read">{{.}}</p>
-{{- end}}
 <dl class="health">{{range .Health}}<div{{if .Alert}} class="alert"{{end}}><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Sub}}<small>{{.}}</small>{{end}}</dd></div>{{end}}</dl>
 {{- with .Segs}}
 <div><span class="bar" aria-hidden="true">{{range .}}<span class="st-{{.Kind}}" style="flex-grow: {{.N}}"></span>{{end}}</span><ul class="legend">{{range .}}<li class="st-{{.Kind}}"><b>{{.N}}</b> {{.Title}}</li>{{end}}</ul></div>
@@ -354,11 +357,11 @@ a.chip { text-decoration: none; }
 <div class="bay">
 {{- range $strip := .Strips}}
 <details class="strip st-{{.Kind}}" id="{{.Anchor}}">
-<summary><a class="tile" href="{{.Href}}" title="Link to this session">{{.Label}}</a><span class="sum"><span class="l1"><span class="state">{{.State}}</span>{{with .For}}<span class="for">{{.}}</span>{{end}}{{if .Stage}}<span class="stage">{{.Stage}} <em>{{.StageAt}}</em></span>{{end}}</span>
+<summary><span class="sum"><span class="l1"><a class="name" href="{{.Href}}" title="Link to this session">{{.Label}}</a><span class="state">{{.State}}</span>{{with .For}}<span class="for">{{.}}</span>{{end}}{{if .Stage}}<span class="stage">{{.Stage}} <em>{{.StageAt}}</em></span>{{end}}</span>
 {{- with .Why}}<span class="why">{{.}}</span>{{end}}
 {{- range .Since}}<span class="since">{{.}}</span>{{end}}
 {{- if .Goal}}<span class="goal clamp">{{.Goal}}</span>{{else}}<span class="goal none">No goal recorded.</span>{{end}}
-{{- if or .Asks .Alerts .PRs .Chips}}<span class="chips">{{range .Alerts}}<span class="chip alert">{{.}}</span>{{end}}{{range .Asks}}<a class="chip ask" href="{{.Href}}">Waits on you: {{.ID}}</a>{{end}}{{range .PRs}}<a class="chip pr pr-{{.Kind}}" href="{{.URL}}">{{.Text}}{{with .State}} <span class="pr-st">{{.}}</span>{{end}}</a>{{end}}{{range .Chips}}<span class="chip">{{.}}</span>{{end}}</span>{{end}}</span>
+{{- if or .Asks .Alerts .PRs .Chips}}<span class="chips">{{range .Alerts}}<span class="chip alert">{{.}}</span>{{end}}{{range .Asks}}{{if .Replied}}<a class="chip" href="{{.Href}}">You replied to {{.ID}}</a>{{else}}<a class="chip owed" href="{{.Href}}">Waits on you: {{.ID}}</a>{{end}}{{end}}{{range .PRs}}<a class="chip pr pr-{{.Kind}}" href="{{.URL}}">{{.Text}}{{with .State}} <span class="pr-st">{{.}}</span>{{end}}</a>{{end}}{{range .Chips}}<span class="chip">{{.}}</span>{{end}}</span>{{end}}</span>
 <svg class="chev" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg></summary>
 <div class="strip-body">
 {{- with .Facts}}
@@ -387,7 +390,7 @@ a.chip { text-decoration: none; }
 <h2 class="sec-h">Your decisions <span class="n">{{len .Decided}}</span></h2>
 <div class="rows">
 {{- range .Decided}}
-<div class="row st-{{.Kind}}" id="{{.Anchor}}"><span class="lab">{{.ID}}</span><span class="txt">{{if .Card}}<a href="{{.Card}}">{{.Session}}</a>{{else}}{{.Session}}{{end}} · {{.Question}}<small><span class="took">{{.Took}}</span>{{.Said}}</small></span><span class="when">{{.When}}</span></div>
+<div class="row st-{{.Kind}}" id="{{.Anchor}}"><span class="lab">{{.ID}}</span><span class="txt">{{if .Card}}<a href="{{.Card}}">{{.Session}}</a>{{else}}{{.Session}}{{end}} · {{linked .Question}}<small><span class="took">{{.Took}}</span>{{linked .Said}}</small></span><span class="when">{{.When}}</span></div>
 {{- end}}
 </div>
 </section>
@@ -395,13 +398,23 @@ a.chip { text-decoration: none; }
 {{- if .Grants}}
 <section class="sec st-you">
 <h2 class="sec-h">Authority you handed over <span class="n">{{len .Grants}}</span></h2>
-<ul class="holds">{{range .Grants}}<li>{{.}}</li>{{end}}</ul>
+<div class="rows">
+{{- range .Grants}}
+<div class="row st-you"><span class="lab">{{.ID}}</span><span class="txt">{{linked .Scope}}<small>In your words: {{linked .Source}}</small></span><span class="when">{{.When}}</span></div>
+{{- end}}
+</div>
 </section>
 {{- end}}
 {{- if .Notes}}
 <details class="sec notes">
 <summary class="sec-h">Notes for the whole batch <span class="n">{{len .Notes}}</span></summary>
 <ol class="tl">{{range .Notes}}{{template "entry" .}}{{end}}</ol>
+</details>
+{{- end}}
+{{- if .Left}}
+<details class="sec notes">
+<summary class="sec-h">Left by closed sessions <span class="n">{{len .Left}}</span></summary>
+<ul class="holds">{{range .Left}}<li>{{.}}</li>{{end}}</ul>
 </details>
 {{- end}}
 </section>
@@ -432,6 +445,7 @@ a.chip { text-decoration: none; }
 // With it, each batch is a tab: the link's anchor picks the tab and opens
 // the session or question it names.
 (function () {
+  document.documentElement.classList.add("tabbed");
   var all = document.getElementById("all");
   var views = document.querySelectorAll("[data-view]");
   var decisions = document.getElementById("decisions");
@@ -497,6 +511,16 @@ a.chip { text-decoration: none; }
       }
     } catch (e) {}
   })();
+  // Sending waits for something to send: a question that waits on the owner,
+  // or a reply they opened to change.
+  function showSend(waiting) {
+    var changing = [].some.call(answers.querySelectorAll("details.ask-form[open]"), function (d) { return !d.closest("[hidden]"); });
+    answers.querySelector(".send").hidden = !waiting && !changing;
+    answers.querySelector("[data-rule]").hidden = !waiting;
+  }
+  if (answers) answers.addEventListener("toggle", function () {
+    showSend(answers.querySelectorAll(".ask:not(.replied):not([hidden])").length);
+  }, true);
   function filterAsks(batch) {
     if (!decisions) return;
     var asks = decisions.querySelectorAll(".ask");
@@ -516,8 +540,9 @@ a.chip { text-decoration: none; }
     }
     if (answers) {
       answers.elements.scope.value = batch || "";
-      answers.querySelector(".send").hidden = shown + replied === 0;
+      showSend(shown);
     }
+    decisions.classList.toggle("of-one", !!batch);
     decisions.querySelector("[data-none]").hidden = shown > 0 || (!!batch && all > 0);
     decisions.querySelector("[data-none-here]").hidden = !batch || shown > 0 || all === 0;
   }
@@ -545,8 +570,13 @@ a.chip { text-decoration: none; }
       var batch = holder ? holder.getAttribute("data-batch") : "";
       views.forEach(function (v) { v.hidden = batch ? v.getAttribute("data-batch") !== batch : v !== all; });
       filterAsks(batch);
-      tabs.forEach(function (t) { t.setAttribute("aria-current", t.getAttribute("data-tab") === (batch || "all") ? "page" : "false"); });
-    }
+      tabs.forEach(function (t) {
+        var current = t.getAttribute("data-tab") === (batch || "all"), strip = t.parentElement;
+        t.setAttribute("aria-current", current ? "page" : "false");
+        // On a phone the tabs run past the edge: bring the current one in.
+        if (current) strip.scrollLeft = t.offsetLeft - (strip.clientWidth - t.offsetWidth) / 2;
+      });
+    } else filterAsks("");
     if (!el) return;
     for (var d = el; d; d = d.parentElement) if (d.tagName === "DETAILS") d.open = true;
     if (el !== all && id.indexOf("/") > 0) el.scrollIntoView();
@@ -563,6 +593,16 @@ a.chip { text-decoration: none; }
     });
   });
   window.addEventListener("popstate", route);
+  // A session's name carries its address to copy, and a tap on it opens or
+  // closes the strip as a tap beside it does.
+  document.querySelectorAll("a.name").forEach(function (a) {
+    a.addEventListener("click", function (e) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      var strip = a.closest("details");
+      strip.open = !strip.open;
+    });
+  });
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
   route();
   // While visible, ask whether the open questions changed and say so. The
@@ -580,7 +620,7 @@ a.chip { text-decoration: none; }
       var response = await fetch("/decisions" + location.search, {signal: AbortSignal.timeout(10000)});
       if (!response.ok) throw Error();
       if (await response.text() !== needs.dataset.key) changed.hidden = false;
-      checked.textContent = "Checked " + new Date().toLocaleTimeString();
+      checked.textContent = "Checked " + new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"});
       checked.classList.remove("stale");
     } catch (error) {
       checked.textContent = "Could not check for new questions";
@@ -610,8 +650,8 @@ a.chip { text-decoration: none; }
 {{- with .Goal}}
 <p class="ask-goal">{{.}}</p>
 {{- end}}
-<p class="ask-q">{{.Question}}</p>
-<dl class="ask-grid">{{with .Recommendation}}<div class="rec"><dt>Recommended</dt><dd>{{.}}</dd></div>{{end}}<div><dt>If nobody answers</dt><dd>{{.IfUnanswered}}{{range .Since}}<span class="since">{{.}}</span>{{end}}</dd></div></dl>
+<p class="ask-q">{{linked .Question}}</p>
+<dl class="ask-grid">{{with .Recommendation}}<div class="rec"><dt>Recommended</dt><dd>{{linked .}}</dd></div>{{end}}<div><dt>If nobody answers</dt><dd>{{linked .IfUnanswered}}{{range .Since}}<span class="since">{{.}}</span>{{end}}</dd></div></dl>
 {{- with .Receipt}}
 <p class="ask-receipt">{{.}}</p>
 {{- end}}
@@ -628,4 +668,4 @@ a.chip { text-decoration: none; }
 {{if .Amend}}</details>{{else}}</div>{{end}}
 {{- end}}
 </article>{{end}}
-{{define "entry"}}<li class="st-{{.Kind}}"><time>{{.When}}</time><span class="pt"></span><span class="what"><span class="kind">{{.Head}}</span>{{if .Note}}<span class="note">{{.Text}}</span>{{else}}{{with .Text}} {{.}}{{end}}{{end}}</span></li>{{end}}
+{{define "entry"}}<li class="st-{{.Kind}}"><time>{{.When}}</time><span class="pt"></span><span class="what"><span class="kind">{{.Head}}</span>{{if .Note}}<span class="note">{{linked .Text}}</span>{{else}}{{with .Text}} {{linked .}}{{end}}{{end}}</span></li>{{end}}

@@ -22,19 +22,18 @@ type Overview struct {
 	lastRead     time.Time       // with recordUnread: when the read shown began; zero when there was none
 	Batch        *batch.Meta     // nil when there is no current batch
 	Zone         *time.Location
-	At           time.Time     // when the reads began
-	Took         time.Duration // how long they took
-	Live         string        // why the sessions were not read live; "" when they were
-	Wakes        bool          // the batch wakes its driver, so a session with no wake armed goes unheard
-	Asks         []*batch.Ask  // questions put to the owner with no answer yet
-	Groups       []Group       // the sessions, by where each stands, in the order the page shows them
+	At           time.Time    // when the reads began
+	Live         string       // why the sessions were not read live; "" when they were
+	Wakes        bool         // the batch wakes its driver, so a session with no wake armed goes unheard
+	Asks         []*batch.Ask // questions put to the owner with no answer yet
+	Groups       []Group      // the sessions, by where each stands, in the order the page shows them
 	Holds        []string
 	// Unheard says the batch's driver is not answering its wakes, and what
 	// that holds back.
 	Unheard string
-	// Leftovers are what the batch has waiting that belongs to no open session:
-	// timers held for a driver that is not answering, then what closed sessions
-	// left and what becomes of each.
+	// TimersHeld are timers due and held for a driver that is not answering.
+	TimersHeld []string
+	// Leftovers are what closed sessions left and what becomes of each.
 	Leftovers []string
 
 	Answered []*batch.Ask  // questions the owner answered, or that stopped mattering, in the order asked
@@ -120,7 +119,7 @@ func (d *Driver) overviewOf(b *batch.Batch, live bool) (*Overview, error) {
 	if ov.Wakes {
 		ov.Unheard = joinLines(unheardLine(hearing, ov.Zone), d.listenerLine(b, evs, ov.Zone, true))
 	}
-	ov.Leftovers = append(d.timersHeld(b, evs), d.leftoverLines(b)...)
+	ov.TimersHeld, ov.Leftovers = d.timersHeld(b, evs), d.leftoverLines(b)
 	grants, asks, notes := batch.Records(evs)
 	ov.Asks, ov.Answered = splitAsks(asks)
 	ov.Grants = grants
@@ -220,7 +219,6 @@ func (d *Driver) overviewOf(b *batch.Batch, live bool) (*Overview, error) {
 		}
 	}
 	ov.Groups = grouped(cards)
-	ov.Took = d.now().Sub(ov.At)
 	return ov, nil
 }
 

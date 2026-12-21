@@ -442,10 +442,14 @@ func TestOnlyTheOwnersOwnFormWritesThroughThePage(t *testing.T) {
 	if !strings.Contains(page, "Nothing waits on you.</p>") || strings.Contains(page, `data-none hidden`) || !strings.Contains(page, `<details class="replied-asks" data-replied><summary>Replied, waiting on the driver <span class="n" data-replied-n>2</span>`) {
 		t.Fatal("asks the owner replied to sit folded below, and nothing reads as waiting on them")
 	}
-	for _, want := range []string{"Replied ", "waiting for the driver&#39;s listener", `<p class="ask-said">Yes.</p>`, "Change your reply"} {
+	for _, want := range []string{"Replied ", "waiting for the driver&#39;s listener", `<p class="ask-said">Yes.</p>`, "Change your reply",
+		`<a class="chip" href="#b1/ask-A1">You replied to A1</a>`, "2 replied, not settled yet"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("the page shows the reply and where it is, missing %q", want)
 		}
+	}
+	if strings.Contains(page, "Waits on you: A1") {
+		t.Fatal("an ask the owner replied to waits on its driver, on its session's strip too")
 	}
 	if _, read := request(t, "GET", srv.URL, "", nil, nil); strings.Contains(read, "Yes.") || !strings.Contains(read, "Replied ") {
 		t.Fatal("another reader sees that the owner replied, and not their words")
