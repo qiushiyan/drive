@@ -31,15 +31,14 @@ func TestTheBriefComesFromTheConfiguration(t *testing.T) {
 	}
 }
 
-// Codex opens through cx unless the configuration names another launcher
-// (review r1, F20).
+// Leave launcher selection to the harness unless explicitly configured.
 func TestTheCodexLauncherComesFromTheConfiguration(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("DRIVE_CONFIG_DIR", dir)
 	t.Setenv("DRIVE_STATE_DIR", t.TempDir())
 	c, err := Load()
-	if err != nil || c.CodexLauncher != "cx" {
+	if err != nil || c.CodexLauncher != "" {
 		t.Fatalf("by default %q, %v", c.CodexLauncher, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("codex_launcher = \"cx-work\"\n"), 0o644); err != nil {

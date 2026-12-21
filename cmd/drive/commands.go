@@ -398,7 +398,7 @@ func (c *YieldCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 type OpenCmd struct {
 	Label   string `arg:"" help:"The label the new session gets in the batch and on its Rex block: a name for its work, such as search-repairs."`
 	Step    `embed:""`
-	CLI     string  `placeholder:"CLI" help:"Run on this coding-agent CLI: claude (default), neon / agy (Antigravity CLI, shown as agy) or codex / cx (Codex, launched by cx)."`
+	CLI     string  `placeholder:"CLI" help:"Run on this coding-agent CLI: claude (default), neon / agy (Antigravity CLI, shown as agy) or codex / cx (Codex, defaults to astra --long)."`
 	Dir     string  `type:"existingdir" placeholder:"DIR" help:"The directory the session starts in (default: the current one)."`
 	Resume  string  `placeholder:"ID" help:"Resume this session id instead of starting fresh, such as a session relaunched on another account. When it is this label's own conversation, what the command leaves unsaid is as it was: the directory it last stood in, its CLI, its model and its effort."`
 	Account string  `placeholder:"NAME" help:"Run it on this Claude account instead of the launcher's choice (refused on --cli neon and codex)."`

@@ -1347,7 +1347,7 @@ func (w *World) open(o rex.Open) string {
 	}
 	isCodex := false
 	for f := range strings.FieldsSeq(line) {
-		if tok := strings.TrimSuffix(f, ";"); tok == "cx" || strings.HasPrefix(tok, "cx-") {
+		if tok := strings.TrimSuffix(f, ";"); tok == "astra" || tok == "cx" || strings.HasPrefix(tok, "cx-") {
 			isCodex = true
 			break
 		}

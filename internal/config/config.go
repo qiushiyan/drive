@@ -33,9 +33,7 @@ type Config struct {
 	// It runs in a login zsh so the owner's `neon`/`agy` wrapper injects
 	// folder trust and any repository overlays.
 	AgyLauncher string `toml:"agy_launcher"`
-	// CodexLauncher starts a Codex session in a new block. It runs in a
-	// login zsh, so the owner's `cx` function places it on an account
-	// through headroom.
+	// CodexLauncher overrides the model-dependent login zsh launcher.
 	CodexLauncher string `toml:"codex_launcher"`
 	// PrimaryName is the name the launcher knows the primary account
 	// (~/.claude) by: Launcher-<name> starts a session there. It defaults to
@@ -89,16 +87,15 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	c := Config{
-		Home:          home,
-		ConfigDir:     envOr("DRIVE_CONFIG_DIR", filepath.Join(home, ".config/drive")),
-		StateDir:      envOr("DRIVE_STATE_DIR", filepath.Join(home, ".local/state/drive")),
-		Launcher:      "x",
-		AgyLauncher:   "neon",
-		CodexLauncher: "cx",
-		PrimaryName:   envOr("CLAUDE_PRIMARY_NAME", os.Getenv("HEADROOM_PRIMARY_NAME")),
-		LaunchEnv:     map[string]string{"PLANLAB_AGENT_NUDGES": "off"},
-		Brief:         filepath.Join(home, ".agents/skills/drive-session/BOT.md"),
-		SessionBrief:  filepath.Join(home, ".agents/skills/drive-session/SESSION.md"),
+		Home:         home,
+		ConfigDir:    envOr("DRIVE_CONFIG_DIR", filepath.Join(home, ".config/drive")),
+		StateDir:     envOr("DRIVE_STATE_DIR", filepath.Join(home, ".local/state/drive")),
+		Launcher:     "x",
+		AgyLauncher:  "neon",
+		PrimaryName:  envOr("CLAUDE_PRIMARY_NAME", os.Getenv("HEADROOM_PRIMARY_NAME")),
+		LaunchEnv:    map[string]string{"PLANLAB_AGENT_NUDGES": "off"},
+		Brief:        filepath.Join(home, ".agents/skills/drive-session/BOT.md"),
+		SessionBrief: filepath.Join(home, ".agents/skills/drive-session/SESSION.md"),
 	}
 	path := filepath.Join(c.ConfigDir, "config.toml")
 	if _, err := toml.DecodeFile(path, &c); err != nil && !os.IsNotExist(err) {

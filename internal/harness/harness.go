@@ -178,7 +178,7 @@ type LaunchOptions struct {
 }
 
 // LaunchLine builds the login-zsh command that launches a session through the
-// owner's own launcher (x for Claude, neon for Agy, cx for Codex), never
+// owner's own launcher (x for Claude, neon for Agy, astra or cx for Codex), never
 // bypassing shell wrappers such as agy()'s folder trust and Planlab --add-dir
 // overlay, or cx's account placement through headroom.
 func LaunchLine(cfg config.Config, opt LaunchOptions) string {
@@ -190,7 +190,15 @@ func LaunchLine(cfg config.Config, opt LaunchOptions) string {
 
 	kind := cmp.Or(opt.Harness, Claude)
 	if kind == Codex {
-		return codexLine(strings.TrimSpace(strings.Join(env, " ")+" "+cmp.Or(cfg.CodexLauncher, "cx")), opt)
+		launcher := cfg.CodexLauncher
+		if launcher == "" {
+			launcher = "astra --long"
+			if opt.Model != "" {
+				// Astra pins its own model. Pass an explicit selection only once.
+				launcher = "cx"
+			}
+		}
+		return codexLine(strings.TrimSpace(strings.Join(env, " ")+" "+launcher), opt)
 	}
 	var launcher string
 	switch kind {

@@ -613,7 +613,7 @@ func TestContractSessionDriver(t *testing.T) {
 	c.run("session-log", "log")
 }
 
-// A Codex session as a driver reads it: opened through cx, its read and
+// A Codex session as a driver reads it: opened through astra, its read and
 // status, as text and as JSON, naming codex; and an unknown CLI is an
 // argument error that opens nothing (review r1, F20).
 func TestContractCodex(t *testing.T) {
