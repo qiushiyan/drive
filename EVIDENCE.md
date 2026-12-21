@@ -4,7 +4,7 @@
 
 ### Transcripts read through encoding/json/v2
 
-At `c4eadcc` the ten longest Claude Code transcripts (543 MB) read in 0.74 s of CPU against 1.26 s before, and the ten longest Codex rollouts (270 MB) in 0.44 s against 1.18 s, the two readers taking turns in one process. A Codex row used to be decoded twice and is now decoded once, which is 37% of that reader's gain over a plain port. Reusing a row's buffers is 4%. Both readers gave the same result on 461 Claude Code, 73 Codex and 710 Antigravity transcripts.
+At `c4eadcc` the ten longest Claude Code transcripts (543 MB) read in 0.74 s of CPU against 1.26 s before, and the ten longest Codex rollouts (270 MB) in 0.44 s against 1.18 s, the two readers taking turns in one process. Decoding a Codex row once instead of twice saves about 37% over a plain port, and reusing a row's buffers about 4%. Both readers gave the same result on 461 Claude Code, 73 Codex and 710 Antigravity transcripts.
 
 ### The page waited for every live read
 
