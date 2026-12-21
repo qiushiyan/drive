@@ -25,7 +25,15 @@ A command acts in one batch, resolved once for the run (`Driver.Batch` in `inter
 
 A send or an open records an intent under the batch's lock before its first effect, and its outcome after. An intent with no outcome means its driver still owns the session (`docs/sessions.md` § One driver at a time) or has gone, often a chat driver whose shell timed out mid-send. The next driver to send, respond, park or close on the session settles it from the transcript: its own line arriving after the intent makes it `arrived`; another prompt makes it a failure naming what arrived instead; none, a failure that never reached the session. Time never decides it, since a legitimate send can take minutes to confirm, and an unreadable session decides nothing either: settling then refuses the action, to be tried again, and leaves the intent unsettled, since a step that arrived and still runs would otherwise read as one that never reached the session and free its hold (`settle` in `internal/drive/settle.go`). A session gone or closed holds nothing, and settles from what it shows. `status` lists an unsettled intent with the driver acting on it, or as left by one that has gone.
 
-`open` records its request whole in its intent (for an open from a note or a brief, the note or slug rather than the step it composed, so the open asked for again reads the note afresh and brief resumes the worktree), then its block the moment Rex opens it, before Claude Code has started, so a driver that ends mid-launch leaves the block on record. The member is starting until an open event says Claude Code runs in that block, written by the driver that opened it or the next one to act on it. A starting member that reads gone never started: its `next:` is the open again as asked (`openAgain` in `internal/drive/login.go`), and an older drive's intent, which kept only part of the step, names that part and replays none of it. An open whose driver left no block on record is settled by looking for a block under its label that no other live batch drives, since another driver's batch may open one under the same label.
+`open` records the original request, then the block as soon as Rex opens
+it. A retry re-reads the note or asks brief to resume the worktree. Older
+intents that kept only part of the step show that part without replaying it.
+
+The member stays `starting` until the opening driver or the next one to
+act records the running session. A timeout leaves readiness unknown.
+Inspect the block and check `drive status` before closing or retrying,
+since an agent may already be running. If the starting member reads
+`gone`, its `next:` repeats the original open. An open whose driver left no block on record is settled by looking for a block under its label that no other live batch drives, since another driver's batch may open one under the same label.
 
 ## Holds
 
