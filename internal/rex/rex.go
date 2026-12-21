@@ -7,7 +7,8 @@ package rex
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -111,6 +112,9 @@ type Terminal interface {
 	EnsureSession(ref string) (label string, started bool, err error)
 }
 
+// lenient takes JSON as rex prints it.
+var lenient = json.JoinOptions(jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true))
+
 // CLI runs the rex command.
 type CLI struct {
 	Bin string // default "rex" from PATH
@@ -186,7 +190,7 @@ func (c CLI) sessions() ([]sessionRow, error) {
 	var ls struct {
 		Sessions []sessionRow `json:"sessions"`
 	}
-	if err := json.Unmarshal(out, &ls); err != nil {
+	if err := json.Unmarshal(out, &ls, lenient); err != nil {
 		return nil, fmt.Errorf("rex session ls: %w", err)
 	}
 	return ls.Sessions, nil
@@ -257,7 +261,7 @@ func StatusOf(out []byte) (*Status, error) {
 			} `json:"owner"`
 		} `json:"records"`
 	}
-	if err := json.Unmarshal(out, &st); err != nil {
+	if err := json.Unmarshal(out, &st, lenient); err != nil {
 		return nil, err
 	}
 	for _, r := range st.Records {
@@ -292,7 +296,7 @@ func (c CLI) Blocks(session string) ([]Block, error) {
 				Label string `json:"label"`
 			} `json:"blocks"`
 		}
-		if err := json.Unmarshal(out, &ls); err != nil {
+		if err := json.Unmarshal(out, &ls, lenient); err != nil {
 			return nil, fmt.Errorf("rex block ls -s %s: %w", s.ID, err)
 		}
 		// The window number is only in the table form: WINDOW ID FLAVOR LABEL PLACEMENT.
@@ -319,7 +323,7 @@ func (c CLI) Blocks(session string) ([]Block, error) {
 					} `json:"layers"`
 				} `json:"windows"`
 			}
-			if json.Unmarshal(out, &ws) == nil {
+			if json.Unmarshal(out, &ws, lenient) == nil {
 				for _, w := range ws.Windows {
 					for _, l := range w.Layers {
 						for _, b := range l.Blocks {
@@ -377,7 +381,7 @@ func (c CLI) Run(o Open) (string, error) {
 	var res struct {
 		BlockIDs []string `json:"block_ids"`
 	}
-	if err := json.Unmarshal(out, &res); err != nil || len(res.BlockIDs) == 0 {
+	if err := json.Unmarshal(out, &res, lenient); err != nil || len(res.BlockIDs) == 0 {
 		return "", fmt.Errorf("rex run printed no block id: %s", firstLine(string(out)))
 	}
 	return res.BlockIDs[0], nil
@@ -394,7 +398,7 @@ func (c CLI) New(o Open) (string, error) {
 			BlockIDs []string `json:"block_ids"`
 		} `json:"initial_windows"`
 	}
-	if err := json.Unmarshal(out, &res); err != nil || len(res.Windows) == 0 || len(res.Windows[0].BlockIDs) == 0 {
+	if err := json.Unmarshal(out, &res, lenient); err != nil || len(res.Windows) == 0 || len(res.Windows[0].BlockIDs) == 0 {
 		return "", fmt.Errorf("rex new printed no block id: %s", firstLine(string(out)))
 	}
 	block := res.Windows[0].BlockIDs[0]
@@ -435,7 +439,7 @@ func (c CLI) Foreground(block string) (string, error) {
 			Name string `json:"name"`
 		} `json:"foreground"`
 	}
-	if err := json.Unmarshal(out, &p); err != nil {
+	if err := json.Unmarshal(out, &p, lenient); err != nil {
 		return "", fmt.Errorf("rex block call process: %w", err)
 	}
 	return p.Foreground.Name, nil

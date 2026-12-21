@@ -18,6 +18,8 @@ func TestStatusOfReadsTheRecordOfACLIDriveReads(t *testing.T) {
 			"codex", "idle", 18290},
 		{"antigravity", `{"records":[{"state":"working","app":"antigravity","effective_app":"antigravity","updated_at":"2026-12-14T10:00:00Z","owner":{"pid":31068}}]}`,
 			"antigravity", "working", 31068},
+		{"a message cut mid-character", `{"records":[{"id":"claude","state":"done","app":"claude","effective_app":"claude","msg":"ran ` + "\xe2\x80" + `","updated_at":"2026-12-14T14:04:35Z","owner":{"pid":97287}}]}`,
+			"claude", "done", 97287},
 	}
 	for _, c := range cases {
 		st, err := StatusOf([]byte(c.out))

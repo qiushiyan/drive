@@ -16,7 +16,7 @@ type Said struct {
 	// so the words are read against the question they were written under.
 	Stood       time.Time `json:"stood"`
 	Words       string    `json:"words,omitempty"`
-	Recommended bool      `json:"recommended,omitempty"` // the owner ticked the recommendation
+	Recommended bool      `json:"recommended,omitzero"` // the owner ticked the recommendation
 }
 
 // Standing is the owner's newest reply to an ask as it stands now.

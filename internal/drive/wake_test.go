@@ -1,7 +1,7 @@
 package drive_test
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -412,6 +412,15 @@ func TestAFailedPostLeavesTheTurnUnwatched(t *testing.T) {
 	}
 }
 
+// A note or a screen that holds bytes that are not UTF-8 still wakes the driver.
+func TestAWakePostsTextThatIsNotUTF8(t *testing.T) {
+	r := newRig(t, "webhook")
+	l := hook(t, r)
+	if err := r.d.Wake("", nil, "the caf\xe9 opens"); err != nil || l.count() != 1 || !strings.Contains(l.output(0), "the caf\uFFFD opens") {
+		t.Fatalf("%v: %d posts, %+v", err, l.count(), l.posts)
+	}
+}
+
 // A wake nobody acted on is posted once more after a while, for the same
 // view, and both the wait and the repost say so: status and --due name when
 // it comes, and the wake that comes says it is the second.
@@ -421,7 +430,7 @@ func TestAWakeNobodyActedOnSaysWhenItComesAgain(t *testing.T) {
 	var outputs []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		var p map[string]any
-		_ = json.NewDecoder(req.Body).Decode(&p)
+		_ = json.UnmarshalRead(req.Body, &p)
 		mu.Lock()
 		outputs = append(outputs, fmt.Sprint(p["output"]))
 		mu.Unlock()

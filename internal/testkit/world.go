@@ -17,7 +17,7 @@
 package testkit
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -431,7 +431,7 @@ func (c *Claude) Write(rows ...map[string]any) {
 		} else if _, ok := r["timestamp"]; !ok {
 			r["timestamp"] = c.w.now().Format(time.RFC3339Nano)
 		}
-		b, _ := json.Marshal(r)
+		b, _ := json.Marshal(r, json.Deterministic(true))
 		_, _ = f.Write(append(b, '\n'))
 	}
 }

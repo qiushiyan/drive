@@ -408,6 +408,23 @@ func TestAnAdoptionThatShowsATurnStandsAsAWakeHeard(t *testing.T) {
 	}
 }
 
+// A row leaves out every field its kind does not use, and words that are not
+// UTF-8 stand in it as U+FFFD: they keep no event out of the log.
+func TestARowHoldsOnlyWhatItsEventSays(t *testing.T) {
+	b := &Batch{Dir: t.TempDir()}
+	at := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	if err := b.Append(Event{At: at, Kind: KindReply, Note: "caf\xe9 <b>", Answers: []Said{{Ask: "A1", Stood: at}}}); err != nil {
+		t.Fatal(err)
+	}
+	row, _ := os.ReadFile(b.logPath())
+	if want := `{"at":"2026-11-01T00:00:00Z","kind":"reply","answers":[{"ask":"A1","stood":"2026-11-01T00:00:00Z"}],"note":"caf` + "\uFFFD" + ` <b>"}` + "\n"; string(row) != want {
+		t.Fatalf("got  %s\nwant %s", row, want)
+	}
+	if evs, err := b.Events(); err != nil || len(evs) != 1 || evs[0].Note != "caf\uFFFD <b>" {
+		t.Fatalf("%+v %v", evs, err)
+	}
+}
+
 // Rows an older drive wrote still read: a session refused a hold by its block
 // waits under the label it then joined as, and a turn that only carried the
 // notice is no step.

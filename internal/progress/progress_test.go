@@ -138,9 +138,9 @@ func TestSummariesThatFailSayWhy(t *testing.T) {
 // The commits a landing is judged by come oldest first, each in its checkout.
 func TestCommitsAreListedOldestFirst(t *testing.T) {
 	args := fakeSteps(t, `{"events":[{"at":"2026-10-21T15:30:00Z","kind":"commit","text":"second","dir":"/w/b"},{"at":"2026-10-21T14:00:00Z","kind":"commit","text":"first","dir":"/w/a"},`+
-		`{"at":"2026-10-21T15:40:00Z","kind":"snippet"},{"at":"2026-10-21T15:50:00Z","kind":"commit","text":"third","dir":"/w/a"}]}`, 0)
+		`{"at":"2026-10-21T15:40:00Z","kind":"snippet"},{"at":"2026-10-21T15:50:00Z","kind":"commit","text":"third \ud83d","dir":"/w/a"}]}`, 0)
 	commits, err := Tools{}.Commits("s-1")
-	if err != nil || len(commits) != 3 || commits[0].Dir != "/w/a" || commits[1].Text != "second" || commits[2].Dir != "/w/a" {
+	if err != nil || len(commits) != 3 || commits[0].Dir != "/w/a" || commits[1].Text != "second" || commits[2].Dir != "/w/a" || commits[2].Text != "third \uFFFD" {
 		t.Fatalf("%+v %v", commits, err)
 	}
 	if got, _ := os.ReadFile(args); string(got) != "show s-1 --json\n" {

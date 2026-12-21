@@ -1,7 +1,7 @@
 package batch
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -59,7 +59,7 @@ func (s Store) Own(key, batch, what string) (release func(), err error) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	b, _ := json.Marshal(Owner{PID: os.Getpid(), What: what, Since: time.Now(), Batch: batch})
+	b, _ := marshal(Owner{PID: os.Getpid(), What: what, Since: time.Now(), Batch: batch})
 	_ = f.Truncate(0)
 	_, _ = f.WriteAt(b, 0)
 	return func() {

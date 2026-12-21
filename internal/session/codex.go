@@ -3,7 +3,8 @@ package session
 import (
 	"bufio"
 	"encoding/hex"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"os/exec"
@@ -236,9 +237,9 @@ func codexRollouts(home string, from, until time.Time) []CodexRollout {
 }
 
 type codexSessionMeta struct {
-	Cwd          string          `json:"cwd"`
-	ThreadSource string          `json:"thread_source"`
-	Source       json.RawMessage `json:"source"`
+	Cwd          string         `json:"cwd"`
+	ThreadSource string         `json:"thread_source"`
+	Source       jsontext.Value `json:"source"`
 }
 
 // codexMeta reads a rollout's first row, its session_meta, which never
@@ -261,7 +262,7 @@ func codexMeta(path string) (codexSessionMeta, bool) {
 		Type    string           `json:"type"`
 		Payload codexSessionMeta `json:"payload"`
 	}
-	if json.Unmarshal(line, &row) != nil || row.Type != "session_meta" {
+	if json.Unmarshal(line, &row, lenient) != nil || row.Type != "session_meta" {
 		return codexSessionMeta{}, false
 	}
 	metas.Store(path, row.Payload)
@@ -403,12 +404,12 @@ func firstPrompt(path string) (string, time.Time) {
 			Payload   struct {
 				Type string `json:"type"`
 				Item struct {
-					Type    string          `json:"type"`
-					Content json.RawMessage `json:"content"`
+					Type    string         `json:"type"`
+					Content jsontext.Value `json:"content"`
 				} `json:"item"`
 			} `json:"payload"`
 		}
-		if json.Unmarshal(line, &row) == nil && row.Payload.Type == "item_completed" && row.Payload.Item.Type == "UserMessage" {
+		if json.Unmarshal(line, &row, lenient) == nil && row.Payload.Type == "item_completed" && row.Payload.Item.Type == "UserMessage" {
 			at, _ := time.Parse(time.RFC3339Nano, row.Timestamp)
 			return strings.TrimSpace(turn.CodexText(row.Payload.Item.Content)), at
 		}

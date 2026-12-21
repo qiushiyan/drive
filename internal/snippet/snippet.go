@@ -14,7 +14,8 @@
 package snippet
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"os/exec"
@@ -107,7 +108,7 @@ func load(path string) (map[string]string, error) {
 	} else {
 		var b []byte
 		if b, err = os.ReadFile(path); err == nil {
-			err = json.Unmarshal(b, &f)
+			err = json.Unmarshal(b, &f, jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true))
 		}
 	}
 	if err != nil {

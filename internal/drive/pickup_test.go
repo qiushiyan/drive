@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -212,14 +213,14 @@ func TestASkillOnAStepsFirstLineIsTyped(t *testing.T) {
 func TestBriefCLIReadsStartsDocument(t *testing.T) {
 	bin := t.TempDir()
 	shim := "#!/bin/sh\n[ \"$1 $3\" = 'start --json' ] || exit 9\ncase \"$2\" in\n" +
-		" good) printf '%s\\n' '{\"slug\":\"good\",\"branch\":\"infra/good\",\"dir\":\"/w/infra/good\",\"placement\":\"created\",\"pointer\":\"/pl-loopy-onboarding infra — g\\n\\nBrief: /b.md\\n\"}' ;;\n" +
+		" good) printf '%s\\n' '{\"slug\":\"good-one\",\"branch\":\"infra/good\",\"dir\":\"/w/infra/good\",\"placement\":\"created\",\"pointer\":\"/pl-loopy-onboarding infra — g\\n\\nBrief: /b.md\\n\",\"blocked_by\":[{\"gate\":\"#7 lands\",\"live\":[\"#7 → open\"]}]}' ;;\n" +
 		" *) echo 'good: error pickup gate missing' >&2; echo 'start: refused — fix the brief' >&2; exit 1 ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(bin, "brief"), []byte(shim), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	pk, err := drive.BriefCLI{}.Start(t.TempDir(), "good")
-	if err != nil || pk.Dir != "/w/infra/good" || pk.Branch != "infra/good" || pk.Placement != "created" || !strings.HasPrefix(pk.Pointer, "/pl-loopy-onboarding infra — g\n\nBrief: /b.md") {
+	if err != nil || pk.Dir != "/w/infra/good" || pk.Branch != "infra/good" || pk.Placement != "created" || pk.Slug != "good-one" || !slices.Equal(pk.Gates, []string{"#7 lands: #7 → open"}) || !strings.HasPrefix(pk.Pointer, "/pl-loopy-onboarding infra — g\n\nBrief: /b.md") {
 		t.Fatalf("%+v %v", pk, err)
 	}
 	if _, err := (drive.BriefCLI{}).Start(t.TempDir(), "stale"); err == nil || !strings.Contains(err.Error(), "start: refused — fix the brief") {

@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -74,13 +75,17 @@ func (c BriefCLI) Start(dir, slug string) (Pickup, error) {
 		return Pickup{}, errors.New(tail(msg, 600))
 	}
 	var doc struct {
-		Dir, Pointer, Branch, Placement, Slug string
-		BlockedBy                             []struct {
-			Gate string
-			Live []string
+		Dir       string `json:"dir"`
+		Pointer   string `json:"pointer"`
+		Branch    string `json:"branch"`
+		Placement string `json:"placement"`
+		Slug      string `json:"slug"`
+		BlockedBy []struct {
+			Gate string   `json:"gate"`
+			Live []string `json:"live"`
 		} `json:"blocked_by"`
 	}
-	if err := json.Unmarshal(out, &doc); err != nil || doc.Dir == "" || doc.Pointer == "" {
+	if err := json.Unmarshal(out, &doc, jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true)); err != nil || doc.Dir == "" || doc.Pointer == "" {
 		return Pickup{}, fmt.Errorf("brief start %s --json printed no placement (%q); is brief older than its --json?", slug, clip(string(out), 120))
 	}
 	pk := Pickup{Dir: doc.Dir, Pointer: doc.Pointer, Branch: doc.Branch, Placement: doc.Placement, Slug: cmp.Or(doc.Slug, slug)}

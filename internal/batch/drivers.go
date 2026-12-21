@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"cmp"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"os"
@@ -131,7 +131,7 @@ func (s Store) changing(fn func(Drivers) ([]Change, error)) error {
 	defer out.Close()
 	for _, c := range changes {
 		c.At = c.At.UTC()
-		line, err := json.Marshal(c)
+		line, err := marshal(c)
 		if err != nil {
 			return err
 		}
@@ -154,7 +154,7 @@ func (s Store) carryOver() error {
 	if target, err := os.Readlink(link); err == nil {
 		if b, err := s.Get(filepath.Base(target)); err == nil {
 			c := Change{At: time.Now().UTC(), Kind: ChangeCurrent, Driver: DriverOf(b.Meta), Batch: b.Meta.Name}
-			line, _ := json.Marshal(c)
+			line, _ := marshal(c)
 			start = append(line, '\n')
 		}
 	}

@@ -1,8 +1,10 @@
 package turn
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -171,6 +173,14 @@ func TestCodexCompactIsATurnOfItsOwn(t *testing.T) {
 // What a prompt carries beside its text, such as the skill a $-mention
 // resolved, is no part of it; a codex exec rollout writes the text as bare
 // strings.
+// A part whose field has a type this reader does not know costs no other one.
+func TestACodexPartOfAnotherShapeCostsNoOther(t *testing.T) {
+	raw := jsontext.Value(`[{"type":"mention","name":["odd"]},{"type":"text","text":"fix it"},{"type":"skill","name":"release"}]`)
+	if text, skills := CodexText(raw), codexSkills(raw); text != "fix it" || !slices.Equal(skills, []string{"release"}) {
+		t.Fatalf("%q %q", text, skills)
+	}
+}
+
 func TestCodexPromptTextIsWhatWasTyped(t *testing.T) {
 	f := readCodex(t,
 		taskStarted("turn-1"),

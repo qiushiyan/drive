@@ -2,6 +2,7 @@ package session
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -17,6 +18,11 @@ func TestARegistrationSaysWhatTheSessionDoes(t *testing.T) {
 	if reg.ID != "e484432e-0000-4000-8000-000000000001" || reg.Status != "waiting" || reg.WaitingFor != "permission prompt" ||
 		!reg.StatusAt.Equal(time.UnixMilli(1792685100347)) {
 		t.Fatalf("%+v", reg)
+	}
+	// Bytes that are not UTF-8 in a field cost no other.
+	cut := strings.Replace(registration, "permission prompt", "permission \xe2", 1)
+	if got, err := ParseRegistration([]byte(cut)); err != nil || got.ID != reg.ID || got.Status != "waiting" {
+		t.Fatalf("%+v %v", got, err)
 	}
 }
 

@@ -5,7 +5,8 @@ package progress
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -171,6 +172,9 @@ func output(limit time.Duration, name string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
+// lenient takes JSON as claude-steps, gh and gwt print it.
+var lenient = json.JoinOptions(jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true))
+
 // run is output for a lookup whose answer is whole or none.
 func run(name string, args ...string) ([]byte, error) {
 	out, err := output(lookupLimit, name, args...)
@@ -218,7 +222,7 @@ func (Tools) Landed(dir string, branches []string, commits []Commit) (Landing, e
 			Error  string `json:"error"`
 		} `json:"branches"`
 	}
-	if err := json.Unmarshal(out, &v); err != nil || v.Trunk.Name == "" {
+	if err := json.Unmarshal(out, &v, lenient); err != nil || v.Trunk.Name == "" {
 		if runErr != nil {
 			return Landing{}, fmt.Errorf("gwt merged: %w", runErr)
 		}
@@ -304,7 +308,7 @@ func (Tools) Summaries(ids []string) (map[string]SummaryRead, error) {
 	}
 	out, runErr := output(summaryLimit, "claude-steps", append([]string{"summary", "--json"}, ids...)...)
 	var entries []summaryEntry
-	if err := json.Unmarshal(out, &entries); err != nil {
+	if err := json.Unmarshal(out, &entries, lenient); err != nil {
 		if runErr != nil {
 			return nil, runErr
 		}
@@ -421,7 +425,7 @@ func (Tools) Commits(id string) ([]Commit, error) {
 			Dir  string    `json:"dir"`
 		} `json:"events"`
 	}
-	if err := json.Unmarshal(out, &v); err != nil {
+	if err := json.Unmarshal(out, &v, lenient); err != nil {
 		return nil, fmt.Errorf("claude-steps show --json: %w", err)
 	}
 	var commits []Commit
@@ -458,7 +462,7 @@ func (Tools) PR(ref PRRef) (PR, error) {
 			State      string `json:"state"`
 		} `json:"statusCheckRollup"`
 	}
-	if err := json.Unmarshal(out, &v); err != nil {
+	if err := json.Unmarshal(out, &v, lenient); err != nil {
 		return PR{}, fmt.Errorf("gh pr view %d: %w", ref.Number, err)
 	}
 	pr := PR{Number: v.Number, State: v.State, Draft: v.IsDraft, Merge: v.MergeStateStatus, Review: v.ReviewDecision, MergedAt: v.MergedAt}

@@ -3,7 +3,8 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -35,10 +36,15 @@ func duration(flag string, n uint) (time.Duration, error) {
 	return time.Duration(n) * time.Second, nil
 }
 
+// writeJSON prints one document. Text of a session or a screen can hold bytes
+// that are not UTF-8, which print as U+FFFD.
 func writeJSON(w io.Writer, v any) error {
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
+	doc, err := json.Marshal(v, jsontext.WithIndent("  "), json.Deterministic(true), jsontext.AllowInvalidUTF8(true))
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(append(doc, '\n'))
+	return err
 }
 
 // view's session: the part of a view before its @.

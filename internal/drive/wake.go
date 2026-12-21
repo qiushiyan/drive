@@ -2,7 +2,8 @@ package drive
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -565,6 +566,13 @@ const (
 	provenOutput = 6000
 )
 
+// webhookBody is a wake as the webhook takes it. A screen it carries can hold
+// bytes that are not UTF-8, which stand as U+FFFD.
+func webhookBody(payload map[string]any) []byte {
+	body, _ := json.Marshal(payload, json.Deterministic(true), jsontext.AllowInvalidUTF8(true))
+	return body
+}
+
 // Wake posts an ending or a timer to the driver's webhook and records how
 // the post went: an empty log line is never taken to mean the wake arrived.
 func (d *Driver) Wake(label string, e *Ending, note string) error {
@@ -639,7 +647,7 @@ func (d *Driver) post(label string, e *Ending, note string, p posting) error {
 	if b.Meta.Wake == batch.WakeSession {
 		return d.leave(b, label, e, note, p)
 	}
-	body, _ := json.Marshal(payload)
+	body := webhookBody(payload)
 	hook, _ := d.Cfg.LoadWebhook(b.Meta.Webhook)
 	poster := webhook.Poster{URL: hook.URL, Auth: hook.Auth, Sleep: d.Sleep}
 	var last webhook.Attempt
@@ -648,7 +656,7 @@ func (d *Driver) post(label string, e *Ending, note string, p posting) error {
 		// The webhook answered and would not take it. If its size is why, the
 		// size every wake had until now still goes.
 		payload["output"] = output(provenReply, provenOutput)
-		body, _ = json.Marshal(payload)
+		body = webhookBody(payload)
 		refused, once := last, poster
 		once.Tries = 1
 		if once.Post(body, func(a webhook.Attempt) { last = a }) == nil {

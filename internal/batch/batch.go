@@ -9,7 +9,8 @@ package batch
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -107,7 +108,7 @@ func (s Store) New(m Meta) (b, replaced *Batch, err error) {
 			return nil, nil, err
 		}
 	}
-	data, _ := json.MarshalIndent(m, "", "  ")
+	data, _ := marshal(m, jsontext.WithIndent("  "))
 	if err := os.WriteFile(filepath.Join(dir, "batch.json"), append(data, '\n'), 0o644); err != nil {
 		return nil, nil, err
 	}
@@ -193,6 +194,13 @@ func (b *Batch) readLog() ([]Event, error) {
 	return evs, sc.Err()
 }
 
+// marshal is v as a file of the store holds it. Words from a command line, a
+// file or a screen can hold bytes that are not UTF-8, which stand as U+FFFD:
+// they keep no event out of the log.
+func marshal(v any, opts ...json.Options) ([]byte, error) {
+	return json.Marshal(v, append(opts, jsontext.AllowInvalidUTF8(true))...)
+}
+
 // Append adds events to the log, each a whole line written at once.
 func (b *Batch) Append(evs ...Event) error {
 	f, err := os.OpenFile(b.logPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
@@ -205,7 +213,7 @@ func (b *Batch) Append(evs ...Event) error {
 			e.At = time.Now()
 		}
 		e.At = e.At.UTC()
-		line, err := json.Marshal(e)
+		line, err := marshal(e)
 		if err != nil {
 			return err
 		}

@@ -2,7 +2,7 @@ package drive_test
 
 import (
 	"cmp"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -388,10 +388,12 @@ func TestEverySurfaceNamesTheSameStage(t *testing.T) {
 	text := st.Text(now)
 	var doc struct {
 		Sessions []struct {
-			Label, Stage, Step string
-			StepAt             time.Time `json:"step_at"`
-			CommitsSince       int       `json:"commits_since"`
-		}
+			Label        string    `json:"label"`
+			Stage        string    `json:"stage"`
+			Step         string    `json:"step"`
+			StepAt       time.Time `json:"step_at"`
+			CommitsSince int       `json:"commits_since"`
+		} `json:"sessions"`
 	}
 	body, _ := json.Marshal(st.JSON())
 	if err := json.Unmarshal(body, &doc); err != nil {

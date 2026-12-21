@@ -2,7 +2,7 @@ package turn
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"io"
 	"math"
 	"os"
@@ -17,12 +17,6 @@ import (
 // task_complete and turn_aborted end it. The response_item rows repeat the
 // model's own view of the same messages, injected context among them, and
 // are not read.
-type codexRow struct {
-	Timestamp string          `json:"timestamp"`
-	Type      string          `json:"type"`
-	Payload   json.RawMessage `json:"payload"`
-}
-
 type codexPayload struct {
 	Type        string `json:"type"`
 	Version     string `json:"cli_version"`
@@ -38,9 +32,9 @@ type codexPayload struct {
 		Branch string `json:"branch"`
 	} `json:"git"`
 	Item *struct {
-		Type    string          `json:"type"`
-		ID      string          `json:"id"`
-		Content json.RawMessage `json:"content"`
+		Type    string         `json:"type"`
+		ID      string         `json:"id"`
+		Content jsontext.Value `json:"content"`
 	} `json:"item"`
 }
 
@@ -63,21 +57,22 @@ type codexTurn struct {
 	ended      bool   // already answered
 }
 
+type codexPart struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+	Name string `json:"name"` // a skill's
+}
+
 // CodexText is a message item's text: its content is strings, or parts with
 // a text, of which only the text parts count (a skill or an image beside a
 // prompt is no part of what was typed).
-func CodexText(raw json.RawMessage) string {
+func CodexText(raw jsontext.Value) string {
 	var strs []string
-	if json.Unmarshal(raw, &strs) == nil {
+	if decode(raw, &strs) == nil {
 		return strings.Join(strs, "\n")
 	}
-	var parts []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	_ = json.Unmarshal(raw, &parts)
 	var texts []string
-	for _, p := range parts {
+	for _, p := range decodeList[codexPart](raw) {
 		switch strings.ToLower(p.Type) {
 		case "text", "input_text", "output_text":
 			texts = append(texts, p.Text)
@@ -88,14 +83,9 @@ func CodexText(raw json.RawMessage) string {
 
 // codexSkills are the skills a prompt's parts say Codex resolved its
 // $-mentions to.
-func codexSkills(raw json.RawMessage) []string {
-	var parts []struct {
-		Type string `json:"type"`
-		Name string `json:"name"`
-	}
-	_ = json.Unmarshal(raw, &parts)
+func codexSkills(raw jsontext.Value) []string {
 	var names []string
-	for _, p := range parts {
+	for _, p := range decodeList[codexPart](raw) {
 		if p.Type == "skill" && p.Name != "" {
 			names = append(names, p.Name)
 		}
@@ -103,9 +93,9 @@ func codexSkills(raw json.RawMessage) []string {
 	return names
 }
 
-func (f *Frontier) applyCodex(t *codexTurn, r codexRow, seq int) {
+func (f *Frontier) applyCodex(t *codexTurn, r row, seq int) {
 	var p codexPayload
-	if json.Unmarshal(r.Payload, &p) != nil {
+	if decode(r.Payload, &p) != nil {
 		return
 	}
 	at, _ := time.Parse(time.RFC3339Nano, r.Timestamp)
@@ -243,7 +233,7 @@ func firstOrdinal(b []byte) (int, bool) {
 	var row struct {
 		Ordinal int `json:"ordinal"`
 	}
-	if !ok || json.Unmarshal(line, &row) != nil {
+	if !ok || decode(line, &row) != nil {
 		return 0, false
 	}
 	return row.Ordinal, true

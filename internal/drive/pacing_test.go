@@ -1,7 +1,7 @@
 package drive_test
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -424,8 +424,10 @@ func TestAWakeTheWebhookRefusesWholeGoesAtTheSizeItTook(t *testing.T) {
 	var mu sync.Mutex
 	var outputs []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		var p struct{ Output string }
-		_ = json.NewDecoder(req.Body).Decode(&p)
+		var p struct {
+			Output string `json:"output"`
+		}
+		_ = json.UnmarshalRead(req.Body, &p)
 		mu.Lock()
 		outputs = append(outputs, p.Output)
 		mu.Unlock()

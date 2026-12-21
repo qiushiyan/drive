@@ -5,7 +5,8 @@
 package session
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -317,6 +318,9 @@ func (m Machine) Registry(pid int) (Registration, error) {
 	return Registration{}, fmt.Errorf("no session registry for process %d", pid)
 }
 
+// lenient takes JSON as Claude Code and Codex write it.
+var lenient = json.JoinOptions(jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true))
+
 // ParseRegistration reads a sessions/<pid>.json file.
 func ParseRegistration(b []byte) (Registration, error) {
 	var raw struct {
@@ -326,7 +330,7 @@ func ParseRegistration(b []byte) (Registration, error) {
 		StatusUpdatedAt int64  `json:"statusUpdatedAt"` // milliseconds
 		ProcStart       string `json:"procStart"`
 	}
-	if err := json.Unmarshal(b, &raw); err != nil {
+	if err := json.Unmarshal(b, &raw, lenient); err != nil {
 		return Registration{}, err
 	}
 	if raw.SessionID == "" {
@@ -485,5 +489,5 @@ func Vim(config string) bool {
 		EditorMode string `json:"editorMode"`
 	}
 	data, err := os.ReadFile(filepath.Join(config, "settings.json"))
-	return err == nil && json.Unmarshal(data, &settings) == nil && settings.EditorMode == "vim"
+	return err == nil && json.Unmarshal(data, &settings, lenient) == nil && settings.EditorMode == "vim"
 }

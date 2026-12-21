@@ -21,6 +21,23 @@ const (
 	reply   = `{"type":"assistant","uuid":"a2","timestamp":"2026-10-21T10:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Design ready."}]}}`
 )
 
+// A tool's output can hold bytes that are not UTF-8, half a surrogate pair or
+// a name given twice, and its row still reads.
+func TestARowReadsWhateverAToolPrinted(t *testing.T) {
+	f := read(t, prompt, `{"type":"assistant","uuid":"a2","timestamp":"2026-10-21T10:00:00Z","toolUseResult":{"out":"`+"\xff"+`","out":1},"message":{"role":"assistant","content":[{"type":"text","text":"Design ready \ud83d"}]}}`)
+	if f.Reply == nil || f.Reply.Text != "Design ready \uFFFD" {
+		t.Fatalf("%+v", f.Reply)
+	}
+}
+
+// A block whose field has a type this reader does not know costs no other one.
+func TestABlockOfAnotherShapeCostsNoOther(t *testing.T) {
+	f := read(t, prompt, `{"type":"assistant","uuid":"a2","timestamp":"2026-10-21T10:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":{"parts":[]}},{"type":"text","text":"Design ready."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}`)
+	if f.Reply == nil || f.Reply.Text != "Design ready." || f.Pending == nil || f.Pending.Input != "ls" {
+		t.Fatalf("reply %+v, pending %+v", f.Reply, f.Pending)
+	}
+}
+
 func TestLoginExpiredIsAnErrorAfterThePrompt(t *testing.T) {
 	f := read(t, prompt, expired)
 	if f.Error == nil || f.Error.Kind != "authentication_failed" || f.Error.Text != "Login expired · Please run /login" {

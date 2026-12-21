@@ -175,7 +175,7 @@ type Event struct {
 	Key    string `json:"key,omitempty"`    // the snippet a step came from
 	Path   string `json:"path,omitempty"`   // the file sent
 	Text   string `json:"text,omitempty"`   // what was typed into the session
-	Notice bool   `json:"notice,omitempty"` // on an older drive's send: it carried the notice
+	Notice bool   `json:"notice,omitzero"`  // on an older drive's send: it carried the notice
 	// Prompts, on a send, are the ids of the prompts it put in the session, as
 	// its transcript has them: what drive typed is known by these.
 	Prompts []string `json:"prompts,omitempty"`
@@ -195,21 +195,21 @@ type Event struct {
 	IfUnanswered   string `json:"if_unanswered,omitempty"`
 	Took           string `json:"took,omitempty"`    // recommended, amended, delegated, moot
 	Answers        []Said `json:"answers,omitempty"` // on a reply
-	Explained      bool   `json:"explained,omitempty"`
+	Explained      bool   `json:"explained,omitzero"`
 	Note           string `json:"note,omitempty"`
 	Goal           string `json:"goal,omitempty"`  // on a goal, or an open-intent that sets one
 	From           string `json:"from,omitempty"`  // on an open-intent: the start note the session opens from
 	Brief          string `json:"brief,omitempty"` // on an open-intent: the brief the session picks up
-	HTTP           int    `json:"http,omitempty"`
-	Try            int    `json:"try,omitempty"`
+	HTTP           int    `json:"http,omitzero"`
+	Try            int    `json:"try,omitzero"`
 	// Inbox, on a wake, says it was left in the batch's log for a Claude Code
 	// driver's listener to take, which is how that driver's wakes are delivered.
-	Inbox bool `json:"inbox,omitempty"`
+	Inbox bool `json:"inbox,omitzero"`
 	// Via, on a posting or wake, is the session whose wake carried this one:
 	// several endings at once make one post.
 	Via    string `json:"via,omitempty"`
 	Branch string `json:"branch,omitempty"` // on a cleanup, the branch it judged
-	Jobs   int    `json:"jobs,omitempty"`   // on a wake, the background jobs its session still ran
+	Jobs   int    `json:"jobs,omitzero"`    // on a wake, the background jobs its session still ran
 	// On a posting and its wake: what made it go, such as asks or job-wait. On a
 	// posting alone: when it was due, and what last held it back past that. On
 	// a park: when its driver should look at it again (park --until). On a

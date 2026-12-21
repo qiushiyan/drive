@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +31,18 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// A document's bytes are the same on every run, and a screen's that are not
+// UTF-8 do not cost it.
+func TestADocumentPrintsWhateverAScreenShows(t *testing.T) {
+	var out strings.Builder
+	if err := writeJSON(&out, map[string]any{"screen": "caf\xe9", "by_key": map[string]int{"b": 1, "a": 2}}); err != nil {
+		t.Fatal(err)
+	}
+	if want := "{\n  \"by_key\": {\n    \"a\": 2,\n    \"b\": 1\n  },\n  \"screen\": \"caf\uFFFD\"\n}\n"; out.String() != want {
+		t.Fatalf("got %q, want %q", out.String(), want)
+	}
 }
 
 // gwtWorld answers as gwt does for the branches the contract's sessions were

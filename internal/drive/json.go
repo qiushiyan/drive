@@ -59,7 +59,7 @@ type rowDoc struct {
 	Stage         string          `json:"stage"`
 	Step          string          `json:"step,omitempty"`
 	StepAt        time.Time       `json:"step_at,omitzero"`
-	CommitsSince  int             `json:"commits_since,omitempty"`
+	CommitsSince  int             `json:"commits_since,omitzero"`
 	StagesError   string          `json:"stages_error,omitempty"`
 	PR            *prDoc          `json:"pr,omitempty"`
 	LastSent      string          `json:"last_sent"`
@@ -100,14 +100,14 @@ type replyDoc struct {
 	ID          string    `json:"id"`
 	At          time.Time `json:"at"`
 	Words       string    `json:"words,omitempty"`
-	Recommended bool      `json:"recommended,omitempty"`
+	Recommended bool      `json:"recommended,omitzero"`
 	ReadAt      time.Time `json:"read_at,omitzero"`
 }
 
 // overtakenDoc is what happened to an open ask's session after it last stood.
 type overtakenDoc struct {
 	ClosedAt time.Time `json:"closed_at,omitzero"`
-	PR       int       `json:"pr,omitempty"`
+	PR       int       `json:"pr,omitzero"`
 	Repo     string    `json:"repo,omitempty"`
 	MergedAt time.Time `json:"merged_at,omitzero"`
 	Next     string    `json:"next"`
@@ -125,7 +125,7 @@ type inFlightDoc struct {
 	Session   string    `json:"session"`
 	At        time.Time `json:"at"`
 	Text      string    `json:"text"`
-	DriverPID int       `json:"driver_pid,omitempty"` // left out when that driver has gone
+	DriverPID int       `json:"driver_pid,omitzero"` // left out when that driver has gone
 }
 
 // JSON is what status --json prints.
@@ -295,7 +295,7 @@ type metricsDoc struct {
 
 type mergedDoc struct {
 	Repo     string    `json:"repo"`
-	Number   int       `json:"number,omitempty"` // left out for a change merged without a pull request
+	Number   int       `json:"number,omitzero"` // left out for a change merged without a pull request
 	Branch   string    `json:"branch,omitempty"`
 	Commit   string    `json:"commit,omitempty"`
 	At       time.Time `json:"at"`

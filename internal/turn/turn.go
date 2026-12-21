@@ -9,7 +9,8 @@ import (
 	"bufio"
 	"bytes"
 	"cmp"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"io"
 	"os"
 	"regexp"
@@ -209,6 +210,30 @@ func AsTyped(text string) string {
 	return strings.TrimSpace(name[1] + " " + args)
 }
 
+// lenient takes JSON as a harness writes it: half a surrogate pair, or a name
+// given twice, in what a tool printed costs no row.
+var lenient = json.JoinOptions(jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true))
+
+func decode(raw []byte, v any) error { return json.Unmarshal(raw, v, lenient) }
+
+// decodeList decodes each element of a list. One whose fields have a type this
+// reader does not know keeps what it read of it, and costs no other element.
+func decodeList[T any](raw jsontext.Value) []T {
+	var all []T
+	if decode(raw, &all) == nil {
+		return all
+	}
+	var each []jsontext.Value
+	_ = decode(raw, &each)
+	all = make([]T, len(each))
+	for i, e := range each {
+		_ = decode(e, &all[i])
+	}
+	return all
+}
+
+// row is a line of a Claude Code transcript or a Codex rollout. Its raw values
+// hold until the next line is read.
 type row struct {
 	Type             string `json:"type"`
 	Subtype          string `json:"subtype"`
@@ -224,28 +249,41 @@ type row struct {
 			ResetsAt int64 `json:"resetsAt"` // Unix seconds
 		} `json:"rate_limit_info"`
 	} `json:"apiErrorParams"`
-	Origin     *struct{ Kind string }    `json:"origin"`
-	CommandRun *struct{ Command string } `json:"commandRun"` // on a local command's output: the command, without its slash
-	Message    *struct {
-		Model   string          `json:"model"`
-		Content json.RawMessage `json:"content"`
-	} `json:"message"`
-	Operation  string          `json:"operation"`
-	Reason     string          `json:"reason"`
-	Content    json.RawMessage `json:"content"`
-	Attachment json.RawMessage `json:"attachment"`
-	GitBranch  string          `json:"gitBranch"`
-	Cwd        string          `json:"cwd"`
-	Relocated  string          `json:"relocatedCwd"`
+	Origin *struct {
+		Kind string `json:"kind"`
+	} `json:"origin"`
+	CommandRun *struct {
+		Command string `json:"command"`
+	} `json:"commandRun"` // on a local command's output: the command, without its slash
+	Message    message        `json:"message"`
+	Operation  string         `json:"operation"`
+	Reason     string         `json:"reason"`
+	Content    jsontext.Value `json:"content"`
+	Attachment jsontext.Value `json:"attachment"`
+	GitBranch  string         `json:"gitBranch"`
+	Cwd        string         `json:"cwd"`
+	Relocated  string         `json:"relocatedCwd"`
+	Payload    jsontext.Value `json:"payload"` // a Codex row's whole content (codexPayload)
+}
+
+type message struct {
+	Model   string         `json:"model"`
+	Content jsontext.Value `json:"content"`
+}
+
+// reset clears a row for the next line and keeps the room of its raw values,
+// which hold most of a transcript's bytes.
+func (r *row) reset() {
+	*r = row{Message: message{Content: r.Message.Content[:0]}, Content: r.Content[:0], Attachment: r.Attachment[:0], Payload: r.Payload[:0]}
 }
 
 type block struct {
-	Type      string          `json:"type"`
-	Text      string          `json:"text"`
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	Input     json.RawMessage `json:"input"`
-	ToolUseID string          `json:"tool_use_id"`
+	Type      string         `json:"type"`
+	Text      string         `json:"text"`
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Input     jsontext.Value `json:"input"`
+	ToolUseID string         `json:"tool_use_id"`
 }
 
 func (r row) at() time.Time {
@@ -259,22 +297,20 @@ func (r row) text() (s string, ok bool) {
 	if len(r.Content) == 0 || string(r.Content) == "null" {
 		return "", false
 	}
-	return s, json.Unmarshal(r.Content, &s) == nil
+	return s, decode(r.Content, &s) == nil
 }
 
 func (r row) human() bool { return r.Origin == nil || r.Origin.Kind == "" || r.Origin.Kind == "human" }
 
 func (r row) blocks() []block {
-	if r.Message == nil || len(r.Message.Content) == 0 {
+	if len(r.Message.Content) == 0 {
 		return nil
 	}
 	var s string
-	if json.Unmarshal(r.Message.Content, &s) == nil {
+	if decode(r.Message.Content, &s) == nil {
 		return []block{{Type: "text", Text: s}}
 	}
-	var bs []block
-	_ = json.Unmarshal(r.Message.Content, &bs)
-	return bs
+	return decodeList[block](r.Message.Content)
 }
 
 func typed(text string) bool {
@@ -310,28 +346,26 @@ func Read(r io.Reader) (Frontier, error) {
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	seq := 0
 	var codex codexTurn
+	var e row
 	for sc.Scan() {
 		line := sc.Bytes()
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
-		var e row
-		if json.Unmarshal(line, &e) != nil {
+		e.reset()
+		if decode(line, &e) != nil {
 			continue
 		}
 		seq++
 		if isAgyType(e.Type) {
 			var ar agyRow
-			if json.Unmarshal(line, &ar) == nil {
+			if decode(line, &ar) == nil {
 				f.applyAgy(ar, seq)
 			}
 			continue
 		}
 		if isCodexType(e.Type) {
-			var cr codexRow
-			if json.Unmarshal(line, &cr) == nil {
-				f.applyCodex(&codex, cr, seq)
-			}
+			f.applyCodex(&codex, e, seq)
 			continue
 		}
 		if e.Relocated != "" {
@@ -357,7 +391,7 @@ func Read(r io.Reader) (Frontier, error) {
 				}
 			}
 			entry := &Entry{ID: e.UUID, Seq: seq, At: e.at(), Text: strings.Join(texts, "\n"), turn: f.turns}
-			if e.Message != nil && e.Message.Model == "<synthetic>" && entry.Text == "No response requested." {
+			if e.Message.Model == "<synthetic>" && entry.Text == "No response requested." {
 				// Claude Code writes this on resuming a session whose turn its
 				// process ended mid-way, as a Rex restart ends it: the turn was
 				// cut short, and nothing answered it (2.1.312).
@@ -458,15 +492,17 @@ func Read(r io.Reader) (Frontier, error) {
 		case "attachment":
 			// What a running turn absorbed from the queue: the turn goes on.
 			var a struct {
-				Type   string                 `json:"type"`
-				Prompt json.RawMessage        `json:"prompt"`
-				Origin *struct{ Kind string } `json:"origin"`
+				Type   string         `json:"type"`
+				Prompt jsontext.Value `json:"prompt"`
+				Origin *struct {
+					Kind string `json:"kind"`
+				} `json:"origin"`
 			}
-			if json.Unmarshal(e.Attachment, &a) != nil || a.Type != "queued_command" {
+			if decode(e.Attachment, &a) != nil || a.Type != "queued_command" {
 				continue
 			}
 			var text string
-			_ = json.Unmarshal(a.Prompt, &text)
+			_ = decode(a.Prompt, &text)
 			if (a.Origin == nil || a.Origin.Kind == "" || a.Origin.Kind == "human") && typed(text) {
 				f.take(Prompt{ID: e.UUID, Seq: seq, At: e.at(), Text: text, Known: true}, &q)
 			} else {
@@ -496,16 +532,13 @@ func (f *Frontier) take(p Prompt, q *queue) {
 	f.Error, f.Interrupted = nil, false
 }
 
-func toolInput(raw json.RawMessage) string {
+func toolInput(raw jsontext.Value) string {
 	var bash struct {
 		Command string `json:"command"`
 	}
-	if json.Unmarshal(raw, &bash) == nil && bash.Command != "" {
+	if decode(raw, &bash) == nil && bash.Command != "" {
 		return bash.Command
 	}
-	var pretty bytes.Buffer
-	if json.Indent(&pretty, raw, "", " ") == nil {
-		return pretty.String()
-	}
+	_ = raw.Indent(jsontext.WithIndent(" "))
 	return string(raw)
 }
