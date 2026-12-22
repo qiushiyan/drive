@@ -284,7 +284,7 @@ func (s Step) atMostOne() error {
 var stepSections = []clikit.Section{{Title: "Steps", Body: `
 A step is one of:
   'one short line'        typed as is, a slash command too; an @PATH in it attaches
-                          that file, as the owner's would ('/write-spec @/tmp/answers.md'),
+                          that file, as the owner's would ('/consult @/tmp/design.md'),
                           except in a step queued mid-turn or to Codex, where it stays a
                           path. A line typing would garble (over 500 bytes, a newline or
                           control character, a leading ! or #) goes as a file instead
