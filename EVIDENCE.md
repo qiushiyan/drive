@@ -1,5 +1,44 @@
 # Drive maintenance evidence
 
+## 2026-12-22
+
+### A brief buried by its builder's own wait
+
+**Decision: the reply to a step its driver sent for that reply (a recap, a strategic-review brief) is left for its listener the moment its turn ends, whatever still runs, until a wake since its step has told it.** On 2026-12-21 a builder wrote its brief at 17:31:24 while its CI wait ran. The wake was held by the 3-minute gap after the wake before; the wait ended at 17:32:54 and resumed the builder, whose next turn ended waiting on a new job and was held two hours. The owner noticed at 17:38. Of 111 brief requests in the batch logs, 87 could be matched to their reply: brief to reviewer took a median 148 s, and the 4 whose builder resumed on its own before the wake took 7 minutes to 4 hours. A stricter join on the pull request and brief path gave 149.5 s over 30 reviewer opens. In session batches 520 of 1,742 posts were held by the gap, 311 of them replies to a step sent after the post before (137 recap, 68 brief, 23 `/compact`), and only 29 of those carried another session along.
+
+Webhook batches keep the quiet minute and the gap and run holds, as a post there starts a paid run, possibly inside the run that sent the step. They take the same rule otherwise, so a brief there skips its job hold and its builder's own later turns post as any turn does: one rule rather than two. The cost is a run for the brief's own wake, which the old pacing buried under the builder's next turn.
+
+**Rejected:**
+- Watching for the `/strategic-review` line: drive already knows which step it sent and when its turn ended.
+- drive opening the reviewer itself: about 9 s saved, with the model, goal and room decisions moved into the engine.
+- A driver rule to read the builder back on the next wake of any kind: it still waits on some other wake.
+- `/compact` in the list: its reply is not read.
+
+**The builder stops its own wait before it replies.** The snippet asks for it, so no driver has to: two drivers told builders that day to keep their wait running. In 6 of 6 real builders told to stop a wait before writing the brief (TaskStop 5, kill 1), the stopped job's notification was absorbed by that same turn, and nothing resumed them afterwards; the late `killed` notifications elsewhere came 20 to 30 minutes after a turn, from jobs stopped outside it.
+
+**Review r1 found three faults the gap had hidden or the first build missed.** Two watches ending together could tell the same replies twice, as what a watch carries is read before the batch lock; the claim under the lock now settles it. A take that showed a timer as well recorded the overtaken brief as told, which recreated the two-hour hold; a take now names the sessions it kept watching. A session opened again on its conversation told an answered brief again; a step now counts only for the block it was sent to.
+
+**Not built: reading the reply to the step itself.** A builder that resumes between the post and the take still buries its brief from what the listener prints: a few seconds while a listener runs, and as long as none does (one take came 675 s after its post, `burns-2026-12-14`). The next turn end wakes the driver at once, but on the newer reply, and the driver sends the snippet again. 0 of 87 briefs had a notification within 20 s of the reply. Build the prompt-anchored read (the reply that ended the turn the send's prompt started, across the three transcript readers) once this prints a brief from a batch on this build:
+
+```bash
+python3 -I - ~/.local/state/drive/batches/*/events.jsonl <<'PY'
+import json, sys
+for path in sys.argv[1:]:
+    asked, posted = {}, {}
+    for line in open(path):
+        e = json.loads(line)
+        if e["kind"] == "send" and e.get("key") == "strategic-review-brief":
+            asked[e["session"]] = e["at"]
+        elif e["kind"] == "posting" and e.get("why") == "sent-for" and e["session"] in asked:
+            posted[e["session"]] = e["at"]
+        elif e["kind"] == "taken":
+            kept = set(e.get("resumed", [])) | (set(posted) if e.get("outcome") == "resumed" else set())
+            for s in kept & set(posted):
+                print(path, s, "brief posted", posted[s], "taken while its builder worked", e["at"])
+            posted.clear()
+PY
+```
+
 ## 2026-12-21
 
 ### Transcripts read through encoding/json/v2
