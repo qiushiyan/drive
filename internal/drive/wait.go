@@ -181,7 +181,7 @@ func (d *Driver) wait(ref string, planFor func(o *Observation, t Turn, stable ti
 			e := d.endingOf(o, t)
 			e.Reply = tail(e.Reply, replyTail)
 			d.noteLimit(b, o)
-			e.Covered, e.post = plan.covered, posting{why: plan.why, due: plan.at, atOnce: plan.atOnce}
+			e.Covered, e.post = plan.covered, posting{why: plan.why, due: plan.at, atOnce: plan.atOnce, again: plan.again}
 			if plan.covered || mayEnd == nil || mayEnd(e) {
 				return e, nil
 			}

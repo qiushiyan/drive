@@ -417,7 +417,10 @@ func (p *pace) held(evs []batch.Event, now time.Time) bool {
 
 // claim says whether e's wake posts now, which only one watch of a batch does
 // at a time. It leaves e carrying the other sessions whose turns have ended, so
-// they share the post.
+// they share the post. What it carries is read before the lock, so under it a
+// post since then that told e's view, or one it would carry, settles it: told
+// twice, the same replies would start a second driver turn. e's watch then asks
+// its plan afresh.
 func (d *Driver) claim(b *batch.Batch, e *Ending, p *pace) bool {
 	evs, err := b.Events()
 	if err != nil {
@@ -432,16 +435,31 @@ func (d *Driver) claim(b *batch.Batch, e *Ending, p *pace) bool {
 		if p.held(evs, d.now()) {
 			return nil
 		}
-		posts = true
-		if m := batch.Find(batch.Members(evs), e.Label); m != nil && !m.Stand.Acts() {
-			e.Covered = true // it went to its owner since this watch looked
-			return nil
-		}
-		e.post.heldBy = p.heldBy
 		view := ""
 		if e.View.Session != "" {
 			view = e.View.String()
 		}
+		members := batch.Members(evs)
+		m := batch.Find(members, e.Label)
+		if m != nil && !e.post.again {
+			if _, told := m.Wake.ToldOf(view); told {
+				return nil
+			}
+		}
+		posts = true
+		if m != nil && !m.Stand.Acts() {
+			e.Covered = true // it went to its owner since this watch looked
+			return nil
+		}
+		also = slices.DeleteFunc(also, func(c Carried) bool {
+			m := batch.Find(members, c.Label)
+			if m == nil {
+				return true
+			}
+			_, told := m.Wake.ToldOf(c.View)
+			return told
+		})
+		e.post.heldBy = p.heldBy
 		rows := []batch.Event{{At: d.now(), Kind: batch.KindPosting, Session: e.Label, Block: e.Block, View: view, Why: e.post.why, Due: e.post.due, HeldBy: e.post.heldBy}}
 		for _, c := range also {
 			rows = append(rows, batch.Event{At: d.now(), Kind: batch.KindPosting, Session: c.Label, Block: c.Block, View: c.View, Via: e.Label, Why: c.post.why, Due: c.post.due})

@@ -679,6 +679,9 @@ func describe(e batch.Event, zone *time.Location) string {
 		if e.Outcome == batch.TakenResumed {
 			return "all sessions resumed, so the listener kept waiting"
 		}
+		if len(e.Resumed) > 0 {
+			return "the listener took the wakes left for it, and kept watching " + strings.Join(e.Resumed, ", ") + ", which had resumed"
+		}
 		return "the listener took the wakes left for it"
 	case batch.KindDriver:
 		return fmt.Sprintf("Claude Code session %s in block %s drives this batch", e.SID, rex.Short(e.Block))

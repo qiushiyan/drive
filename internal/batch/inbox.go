@@ -7,7 +7,8 @@ package batch
 // command of the driver's own says.
 
 // TakenResumed marks a take that woke no driver. Every session was
-// working again with a watch on it, so the same listener kept waiting.
+// working again with a watch on it, so the same listener kept waiting. A take
+// that showed something else names the sessions it kept watching (Resumed).
 const TakenResumed = "resumed"
 
 // Registration is the Claude Code session on record as a session batch's

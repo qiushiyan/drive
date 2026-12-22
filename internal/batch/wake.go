@@ -1,6 +1,7 @@
 package batch
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -97,8 +98,8 @@ func Posts(evs []Event) []Post {
 		}
 		switch e.Kind {
 		case KindTaken:
-			if e.Outcome == TakenResumed {
-				for _, j := range inbox {
+			for _, j := range inbox {
+				if e.Outcome == TakenResumed || slices.Contains(e.Resumed, out[j].Session) {
 					out[j].Resumed = true
 				}
 			}
@@ -250,12 +251,15 @@ func (w *WakeRecord) toldSinceArmed() bool { return w.told != nil && w.told.bega
 // that wake carried.
 func (w *WakeRecord) PostedSinceArmed() bool { return w.toldSinceArmed() }
 
-// ToldSinceSent says a wake reached the driver from a post begun after the
-// step its driver last sent: the reply to that step has been told. A send
-// arms no new watch while one still runs, so the send's own place in the log
-// says when the step went. A take that found the session working again told
-// nothing, as add keeps it off the record.
-func (w *WakeRecord) ToldSinceSent() bool { return w.told != nil && w.told.began > w.sentAt }
+// ReplyUntold says its driver sent a step to the block the session runs in
+// now, and no wake from a post begun since has reached the driver. A send arms
+// no new watch while one still runs, so the send's own place in the log says
+// when the step went. A take that found the session working again told
+// nothing, as add keeps it off the record. A block opened again on the same
+// conversation starts its record over, so a step sent before is not its own.
+func (w *WakeRecord) ReplyUntold() bool {
+	return w.sentAt > 0 && (w.told == nil || w.told.began < w.sentAt)
+}
 
 // Unhandled says a wake reached the driver and nothing was done to the session
 // since.

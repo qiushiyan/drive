@@ -83,6 +83,7 @@ type posting struct {
 	due    time.Time
 	heldBy string
 	atOnce bool // its plan's: only another post and a driver not answering hold it
+	again  bool // its plan's: it tells a view a wake told already
 }
 
 // sentForReply is every step a driver sends to read its reply, by snippet key:
@@ -150,6 +151,7 @@ type wakePlan struct {
 	held    string    // why a job holds the wake past the turn's end; "" when none does
 	why     string    // what makes it post
 	atOnce  bool      // only another post and a driver not answering hold it back
+	again   bool      // the view it posts about was told already, and this post tells it again
 }
 
 // plan is when a turn that ended posts. The reply to a step its driver sent
@@ -201,15 +203,15 @@ func (f wakeFacts) plan() wakePlan {
 			}
 		}
 		if t.State == Done || t.State.onPrompt() {
-			return wakePlan{at: f.stable.Add(f.quiet), why: why}
+			return wakePlan{at: f.stable.Add(f.quiet), why: why, again: wasTold}
 		}
-		return wakePlan{at: f.stable, why: why}
+		return wakePlan{at: f.stable, why: why, again: wasTold}
 	}
 	switch {
 	case wasTold && told.Acked > 0:
-		return wakePlan{at: told.At.Add(jobHold << min(told.Acked, 8)), held: "its driver has heard its reply, and a job of its still runs", why: whyJobCheck}
+		return wakePlan{at: told.At.Add(jobHold << min(told.Acked, 8)), held: "its driver has heard its reply, and a job of its still runs", why: whyJobCheck, again: true}
 	case wasTold:
-		return wakePlan{at: told.At.Add(repostAfter), why: whyUnheard} // a wake no run answered is no wake
+		return wakePlan{at: told.At.Add(repostAfter), why: whyUnheard, again: true} // a wake no run answered is no wake
 	case f.reads == turn.ReadsAsking:
 		return wakePlan{at: f.stable.Add(f.quiet), why: whyAsks}
 	case f.reads == turn.ReadsWaiting:
@@ -222,9 +224,10 @@ func (f wakeFacts) plan() wakePlan {
 
 // answersSentFor says the turn answered a step its driver sent for its reply,
 // and no wake has told that reply yet. A turn the session starts itself after
-// the reply was told, such as one its job's end resumes, is not that reply.
+// the reply was told, such as one its job's end resumes, is not that reply,
+// and neither is a turn of a block opened since the step went.
 func (f wakeFacts) answersSentFor() bool {
-	return f.member != nil && sentFor(f.member.LastSend) && !f.member.Wake.ToldSinceSent()
+	return f.member != nil && sentFor(f.member.LastSend) && f.member.Wake.ReplyUntold()
 }
 
 // stuck says a watch has run long past when it should have posted.

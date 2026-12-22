@@ -51,6 +51,9 @@ type Taken struct {
 	// took nothing.
 	Running bool
 	Next    string
+	// resumed is the sessions it found working again and kept watching,
+	// showing nothing of them.
+	resumed []string
 }
 
 // Woken is one thing a wake was about: a session whose turn is over, or a
@@ -118,7 +121,7 @@ func (d *Driver) Listen() (*Taken, error) {
 				if took = stillDriving(evs) && len(batch.Untaken(evs)) == len(left); !took {
 					return nil
 				}
-				take := batch.Event{At: d.now(), Kind: batch.KindTaken}
+				take := batch.Event{At: d.now(), Kind: batch.KindTaken, Resumed: t.resumed}
 				for _, w := range left {
 					if w.Kind == batch.KindReply {
 						take.Ref = w.ID // the newest reply this take printed
@@ -217,6 +220,7 @@ func (d *Driver) taken(b *batch.Batch, evs, wakes []batch.Event, reg batch.Regis
 			woken := d.sessionNow(b, members, w.Session)
 			if m := woken.working; m != nil && m.Stand.Wakes() {
 				if err := d.watchResumed(b, m, reg); err == nil {
+					t.resumed = append(t.resumed, m.Label)
 					continue
 				} else {
 					woken.Line = fmt.Sprintf("%s resumed but its watch could not be confirmed (%v). Check %s", m.Label, err, d.run("watch", m.Label))

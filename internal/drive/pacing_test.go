@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/qiushiyan/drive/internal/config"
 	"github.com/qiushiyan/drive/internal/drive"
 	"github.com/qiushiyan/drive/internal/progress"
+	"github.com/qiushiyan/drive/internal/rex"
 	"github.com/qiushiyan/drive/internal/testkit"
 )
 
@@ -87,11 +89,23 @@ func (l *webhookLog) answeredBy(r *rig) *webhookLog {
 	return l
 }
 
+// watchLimit is the most fake time a watch in these tests runs: past it, one
+// that never ends is a post refused at every look, which would otherwise hang
+// the suite until its timeout with nothing said.
+const watchLimit = 100 * time.Hour
+
 // watch runs a session's watch to its end, as the process does, on this
 // goroutine: what happens meanwhile is scheduled on the clock.
 func watch(t *testing.T, r *rig, c *testkit.Claude, label string) *drive.Ending {
 	t.Helper()
 	run := *r.d
+	var ended atomic.Bool
+	defer ended.Store(true)
+	r.w.Clock.At(r.w.Clock.Now().Add(watchLimit), func() {
+		if !ended.Load() {
+			panic(fmt.Sprintf("%s: the watch on %s ran %s of the fake clock without ending: each look refused its post (claim in wake.go; a view its plan tells again says so, wakePlan.again)", t.Name(), label, watchLimit))
+		}
+	})
 	e, err := run.Notify(watchOf(c), label, drive.WakeQuiet)
 	if err != nil {
 		t.Fatal(err)
@@ -237,12 +251,13 @@ const brief = "```\n/strategic-review 14746 @/tmp/brief.md\n```"
 
 // stepAfterAWake plays how a builder is asked for its brief, as backstage-auto
 // was on 2026-12-21: its wait on the PR runs when a wake reaches its driver,
-// which sends step at once; the builder answers 32 seconds after the wake, and
-// then does what then schedules. Its watch runs until the wait ends three
+// which sends step at once; the builder answers 32 seconds after the wake,
+// having stopped its wait first when stopsWait, as the snippet asks, and then
+// does what then schedules. Its watch runs until the wait ends three
 // hours on. It returns when the builder answered. A watch that posts the reply
 // again and again never sleeps, so the fake clock stands still: the posts are
 // counted as they come.
-func stepAfterAWake(t *testing.T, r *rig, c *testkit.Claude, step drive.Step, then func(answered time.Time)) time.Time {
+func stepAfterAWake(t *testing.T, r *rig, c *testkit.Claude, step drive.Step, stopsWait bool, then func(answered time.Time)) time.Time {
 	t.Helper()
 	c.Busy("land")
 	c.Job("land-wait.sh 14746")
@@ -262,6 +277,9 @@ func stepAfterAWake(t *testing.T, r *rig, c *testkit.Claude, step drive.Step, th
 			return
 		}
 		r.w.Clock.At(woke.Add(32*time.Second), func() {
+			if stopsWait {
+				c.JobsEnded()
+			}
 			c.Done(brief)
 			answered = r.w.Clock.Now()
 			if then != nil {
@@ -327,17 +345,19 @@ func TestAReplyItsDriverSentForIsLeftForItsListenerAtOnce(t *testing.T) {
 	t.Parallel()
 	for _, key := range drive.SentForReply {
 		for _, step := range []drive.Step{{Key: key}, {Line: key}, {Line: "/" + key}, {Line: "$" + key}} {
-			t.Run(key+" as "+cmp.Or(step.Line, "its snippet"), func(t *testing.T) {
-				t.Parallel()
-				r, _ := sessionRig(t)
-				writeSnippets(t, r)
-				c := adopted(t, r, "T1")
-				answered := stepAfterAWake(t, r, c, step, nil)
-				p := postedFrom(r, "T1", answered)
-				if len(p) == 0 || p[0].Why != "sent-for" || p[0].HeldBy != "" || p[0].At.Sub(answered) > 6*time.Second {
-					t.Fatalf("the reply's post, wanted within a watch's look and held by nothing: %s", postsSaid(p, answered))
-				}
-			})
+			for _, stopsWait := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s as %s, its wait stopped: %v", key, cmp.Or(step.Line, "its snippet"), stopsWait), func(t *testing.T) {
+					t.Parallel()
+					r, _ := sessionRig(t)
+					writeSnippets(t, r)
+					c := adopted(t, r, "T1")
+					answered := stepAfterAWake(t, r, c, step, stopsWait, nil)
+					p := postedFrom(r, "T1", answered)
+					if len(p) == 0 || p[0].Why != "sent-for" || p[0].HeldBy != "" || p[0].At.Sub(answered) > 6*time.Second {
+						t.Fatalf("the reply's post, wanted within a watch's look and held by nothing: %s", postsSaid(p, answered))
+					}
+				})
+			}
 		}
 	}
 }
@@ -355,7 +375,7 @@ func TestABriefReachesItsDriverBeforeTheBuildersOwnWaitResumesIt(t *testing.T) {
 			writeSnippets(t, r)
 			c := adopted(t, r, "T1")
 			var shown string
-			answered := stepAfterAWake(t, r, c, drive.Step{Key: "strategic-review-brief"}, func(answered time.Time) {
+			answered := stepAfterAWake(t, r, c, drive.Step{Key: "strategic-review-brief"}, false, func(answered time.Time) {
 				r.w.Clock.At(answered.Add(6*time.Second), func() {
 					if len(postedFrom(r, "T1", answered)) == 0 {
 						return // a listener would wait on this very watch
@@ -394,7 +414,7 @@ func TestOnlyTheReplyAStepWasSentForWakesAtOnce(t *testing.T) {
 	r, _ := sessionRig(t)
 	writeSnippets(t, r)
 	c := adopted(t, r, "T1")
-	answered := stepAfterAWake(t, r, c, drive.Step{Key: "strategic-review-brief"}, func(answered time.Time) {
+	answered := stepAfterAWake(t, r, c, drive.Step{Key: "strategic-review-brief"}, false, func(answered time.Time) {
 		for i := 1; i <= 3; i++ {
 			r.w.Clock.At(answered.Add(time.Duration(i)*10*time.Minute), func() {
 				c.JobsEnded()
@@ -404,14 +424,16 @@ func TestOnlyTheReplyAStepWasSentForWakesAtOnce(t *testing.T) {
 			})
 		}
 	})
-	var sentFor []batch.Event
+	// Each resumed turn says it waits on its new job, which holds its wake
+	// two hours: the brief's is the only post before then.
+	var early []batch.Event
 	for _, p := range postedFrom(r, "T1", answered) {
-		if p.Why == "sent-for" {
-			sentFor = append(sentFor, p)
+		if p.At.Before(answered.Add(2 * time.Hour)) {
+			early = append(early, p)
 		}
 	}
-	if len(sentFor) != 1 {
-		t.Fatalf("%d posts went at once, want only the brief's: %s", len(sentFor), postsSaid(postedFrom(r, "T1", answered), answered))
+	if len(early) != 1 || early[0].Why != "sent-for" {
+		t.Fatalf("only the brief's post before its builder's own waits are due: %s", postsSaid(postedFrom(r, "T1", answered), answered))
 	}
 }
 
@@ -424,7 +446,7 @@ func TestABriefWhoseTakeFoundItsBuilderWorkingWakesAtTheNextEnd(t *testing.T) {
 	writeSnippets(t, r)
 	c := adopted(t, r, "T1")
 	var ended time.Time
-	answered := stepAfterAWake(t, r, c, drive.Step{Key: "strategic-review-brief"}, func(answered time.Time) {
+	answered := stepAfterAWake(t, r, c, drive.Step{Key: "strategic-review-brief"}, false, func(answered time.Time) {
 		r.w.Clock.At(answered.Add(8*time.Second), func() {
 			c.JobsEnded()
 			c.TaskNotification()
@@ -2040,5 +2062,236 @@ func TestAPostsReasonIsPrintedAndCounted(t *testing.T) {
 	}
 	if !strings.Contains(m.Text(), "wakes by cause: asks 1, turn-ended 2") {
 		t.Fatalf("%s", m.Text())
+	}
+}
+
+// pausedOn holds the first read of one block until released: a watch reading
+// another session's ending, to carry it, is held there while that session's
+// own watch posts.
+type pausedOn struct {
+	rex.Terminal
+	block            string
+	reached, release chan struct{}
+	once             sync.Once
+}
+
+func (p *pausedOn) Status(block string) (*rex.Status, error) {
+	if block == p.block {
+		p.once.Do(func() { close(p.reached); <-p.release })
+	}
+	return p.Terminal.Status(block)
+}
+
+// Two replies its driver sent for end together. A's watch is collecting B's
+// ending to carry it when B's own watch posts: a second take of the same
+// replies would start another driver turn on decisions already made. Where B
+// carried A too, A has nothing left to say; where A's job kept it out of B's
+// post, A tells its own reply and leaves B's alone.
+func TestTwoRepliesSentForAreToldOnceWhenTheirWatchesRace(t *testing.T) {
+	t.Parallel()
+	for _, aJob := range []bool{false, true} {
+		t.Run(fmt.Sprintf("A runs a job: %v", aJob), func(t *testing.T) {
+			t.Parallel()
+			repliesRace(t, aJob)
+		})
+	}
+}
+
+func repliesRace(t *testing.T, aJob bool) {
+	r, _ := sessionRig(t)
+	writeSnippets(t, r)
+	a, b := adopted(t, r, "A"), adopted(t, r, "B")
+	if aJob {
+		a.Job("land-wait.sh 14746")
+	}
+	for label, c := range map[string]*testkit.Claude{"A": a, "B": b} {
+		c.Edit(func(c *testkit.Claude) {
+			c.Reply = func(c *testkit.Claude, _ string) { c.Done("Recap: built and merged.") }
+		})
+		if _, err := r.d.Send(r.view(label), drive.Step{Key: "recap"}, drive.SendOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gate := &pausedOn{Terminal: r.d.Term, block: b.Block, reached: make(chan struct{}), release: make(chan struct{})}
+	runA := *r.d
+	runA.Term = gate
+	ended := make(chan error, 1)
+	go func() {
+		_, err := runA.Notify(watchOf(a), "A", drive.WakeQuiet)
+		ended <- err
+	}()
+	<-gate.reached
+	runB := *r.d
+	if _, err := runB.Notify(watchOf(b), "B", drive.WakeQuiet); err != nil {
+		t.Fatal(err)
+	}
+	close(gate.release)
+	if aJob {
+		r.w.Clock.At(r.w.Clock.Now().Add(time.Hour), func() { a.JobDone("Ready.") })
+	}
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+	told := map[string]int{}
+	for _, p := range r.events(batch.KindPosting) {
+		if p.Why == "sent-for" || p.Via != "" {
+			told[p.Session]++
+		}
+	}
+	if told["A"] != 1 || told["B"] != 1 {
+		t.Fatalf("each reply told once, wanted A 1 and B 1: %v", told)
+	}
+}
+
+// A listener that took the brief's wake with a timer's showed its driver the
+// timer and nothing of the builder, which had resumed: the take names the
+// builder, so its brief stays untold, and the turn it resumed wakes its
+// driver the moment it ends, not two hours on as in the incident.
+func TestABriefTakenWithATimerAfterItsBuilderResumedStaysUntold(t *testing.T) {
+	t.Parallel()
+	r, _ := sessionRig(t)
+	writeSnippets(t, r)
+	c := adopted(t, r, "T1")
+	var ended time.Time
+	var shown string
+	stepAfterAWake(t, r, c, drive.Step{Key: "strategic-review-brief"}, false, func(answered time.Time) {
+		r.w.Clock.At(answered.Add(8*time.Second), func() {
+			c.JobsEnded()
+			c.TaskNotification()
+			if err := r.d.Ring("", "check the release"); err != nil {
+				t.Error(err)
+				return
+			}
+			took, err := r.d.Listen()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			shown = took.Text()
+			r.w.Clock.At(r.w.Clock.Now().Add(time.Minute), func() {
+				c.Job("land-wait.sh 14746")
+				c.Done("One finding is settled. Once CodeRabbit finishes, I'll settle the rest.")
+				ended = r.w.Clock.Now()
+			})
+		})
+	})
+	if !strings.Contains(shown, "timer done: check the release") || strings.Contains(shown, "/strategic-review 14746") {
+		t.Fatalf("the take should show the timer and nothing of the resumed builder:\n%s", shown)
+	}
+	takes := r.events(batch.KindTaken)
+	if last := takes[len(takes)-1]; !slices.Equal(last.Resumed, []string{"T1"}) {
+		t.Fatalf("the take names the session it kept watching: %+v", last)
+	}
+	p := postedFrom(r, "T1", ended)
+	if len(p) == 0 || p[0].Why != "sent-for" || p[0].At.Sub(ended) > 6*time.Second {
+		t.Fatalf("the resumed turn's end, wanted at once as the untold brief's: %s", postsSaid(p, ended))
+	}
+}
+
+// A session closed after its brief was told and opened again on its own
+// conversation carries its last step on record, but its new block's wake
+// starts over: nothing sent to that block is waiting for a reply, so the
+// brief its driver already read does not wake it again at once.
+func TestAReopenedSessionDoesNotTellItsAnsweredBriefAgain(t *testing.T) {
+	t.Parallel()
+	r, _ := sessionRig(t)
+	writeSnippets(t, r)
+	c := adopted(t, r, "T1")
+	c.Edit(func(c *testkit.Claude) { c.Reply = func(c *testkit.Claude, _ string) { c.Done(brief) } })
+	if _, err := r.d.Send(r.view("T1"), drive.Step{Key: "strategic-review-brief"}, drive.SendOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	watch(t, r, c, "T1")
+	if p := postings(r, "T1"); len(p) != 1 || p[0].Why != "sent-for" {
+		t.Fatalf("the brief's own wake: %s", postsSaid(p, r.w.Clock.Now()))
+	}
+	if err := r.d.Close(r.view("T1")); err != nil {
+		t.Fatal(err)
+	}
+	o, err := r.d.Open("T1", drive.Step{}, drive.OpenOptions{Dir: c.Cwd, Resume: c.SID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, run := r.w.Clock.Now(), *r.d
+	if _, err := run.Notify("drive-b1-"+o.Block[len(o.Block)-6:], "T1", drive.WakeQuiet); err != nil {
+		t.Fatal(err)
+	}
+	var again []batch.Event
+	for _, p := range postings(r, "T1") {
+		if p.Block == o.Block {
+			again = append(again, p)
+		}
+	}
+	if len(again) != 1 || again[0].Why == "sent-for" {
+		t.Fatalf("the reopened block's wake, wanted one and not the answered brief's: %s", postsSaid(again, reopened))
+	}
+}
+
+// A reply its driver sent for skips the quiet minute, the gap and a run's
+// hold, never the two holds that keep posts from piling up: another post under
+// way, and a driver that has not answered its last wakes.
+func TestAReplySentForStillWaitsOnAPostUnderWayAndADriverNotAnswering(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, held string
+		answer     time.Duration // after the step, when the reply comes
+		before     func(r *rig, sent time.Time)
+	}{
+		{"a post under way", "posting", 10 * time.Second, func(r *rig, sent time.Time) {
+			_ = r.b.Append(batch.Event{At: sent, Kind: batch.KindPosting, Session: "X", Why: "turn-ended", Due: sent})
+		}},
+		{"a driver not answering", "unheard", 15 * time.Minute, func(r *rig, sent time.Time) {
+			for i := 1; i <= 3; i++ {
+				at := sent.Add(time.Duration(i) * time.Minute)
+				r.w.Clock.At(at, func() {
+					_ = r.b.Append(batch.Event{At: at, Kind: batch.KindPosting, Session: "X", Why: "turn-ended", Due: at},
+						batch.Event{At: at, Kind: batch.KindWake, Session: "X", Outcome: "done", Inbox: true, Why: "turn-ended"})
+				})
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r, _ := sessionRig(t)
+			writeSnippets(t, r)
+			c := adopted(t, r, "T1")
+			c.Edit(func(c *testkit.Claude) { c.Reply = func(*testkit.Claude, string) {} })
+			if _, err := r.d.Send(r.view("T1"), drive.Step{Key: "strategic-review-brief"}, drive.SendOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			sent := r.w.Clock.Now()
+			tc.before(r, sent)
+			r.w.Clock.At(sent.Add(tc.answer), func() { c.Done(brief) })
+			watch(t, r, c, "T1")
+			if p := postedFrom(r, "T1", sent); len(p) != 1 || p[0].Why != "sent-for" || p[0].HeldBy != tc.held {
+				t.Fatalf("the brief's post, wanted held by %q: %s", tc.held, postsSaid(p, sent))
+			}
+		})
+	}
+}
+
+// A webhook's post starts a run on what its watch read, so there a reply its
+// driver sent for still waits out the gap after the post before it: posted at
+// once, it would start a run inside the one that sent the step.
+func TestARecapToAWebhookDriverWaitsOutTheGap(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "webhook")
+	l := hook(t, r).answeredBy(r)
+	c := adopted(t, r, "T1")
+	c.Job("gh pr checks --watch")
+	c.Edit(func(c *testkit.Claude) {
+		c.Reply = func(c *testkit.Claude, _ string) { c.Done("Merged. The wait on the release is still running.") }
+	})
+	before := r.w.Clock.Now()
+	_ = r.b.Append(batch.Event{At: before, Kind: batch.KindPosting, Session: "X", Why: "turn-ended", Due: before},
+		batch.Event{At: before, Kind: batch.KindWake, Session: "X", Outcome: "done", HTTP: 204, Why: "turn-ended"})
+	if _, err := r.d.Send(r.view("T1"), drive.Step{Line: "recap"}, drive.SendOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	r.w.Clock.At(before.Add(3*time.Hour), func() { c.JobDone("Released.") })
+	watch(t, r, c, "T1")
+	p := postings(r, "T1")
+	if len(p) == 0 || p[0].Why != "sent-for" || p[0].HeldBy != "gap" || l.after(0, before) < 3*time.Minute {
+		t.Fatalf("a recap to a webhook driver, wanted held by the gap after the post before: %s", postsSaid(p, before))
 	}
 }

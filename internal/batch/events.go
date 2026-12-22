@@ -207,9 +207,13 @@ type Event struct {
 	Inbox bool `json:"inbox,omitzero"`
 	// Via, on a posting or wake, is the session whose wake carried this one:
 	// several endings at once make one post.
-	Via    string `json:"via,omitempty"`
-	Branch string `json:"branch,omitempty"` // on a cleanup, the branch it judged
-	Jobs   int    `json:"jobs,omitzero"`    // on a wake, the background jobs its session still ran
+	Via string `json:"via,omitempty"`
+	// Resumed, on a take, is the sessions it found working again and kept
+	// watching, so its driver was shown nothing of them: their wakes told no
+	// one, whatever else the take showed.
+	Resumed []string `json:"resumed,omitempty"`
+	Branch  string   `json:"branch,omitempty"` // on a cleanup, the branch it judged
+	Jobs    int      `json:"jobs,omitzero"`    // on a wake, the background jobs its session still ran
 	// On a posting and its wake: what made it go, such as asks or job-wait. On a
 	// posting alone: when it was due, and what last held it back past that. On
 	// a park: when its driver should look at it again (park --until). On a
