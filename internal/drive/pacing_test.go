@@ -297,6 +297,16 @@ func stepAfterAWake(t *testing.T, r *rig, c *testkit.Claude, step drive.Step, th
 	return answered
 }
 
+// postsSaid is posts as a reader of a failure needs them: what made each go,
+// how long after since, and what held it.
+func postsSaid(ps []batch.Event, since time.Time) string {
+	var out []string
+	for _, p := range ps {
+		out = append(out, strings.TrimSpace(fmt.Sprintf("%s +%s %s", p.Why, p.At.Sub(since), p.HeldBy)))
+	}
+	return "[" + strings.Join(out, ", ") + "]"
+}
+
 // postedFrom is the session's posts begun at or after since.
 func postedFrom(r *rig, label string, since time.Time) []batch.Event {
 	var out []batch.Event
@@ -325,7 +335,7 @@ func TestAReplyItsDriverSentForIsLeftForItsListenerAtOnce(t *testing.T) {
 				answered := stepAfterAWake(t, r, c, step, nil)
 				p := postedFrom(r, "T1", answered)
 				if len(p) == 0 || p[0].Why != "sent-for" || p[0].HeldBy != "" || p[0].At.Sub(answered) > 6*time.Second {
-					t.Fatalf("the reply's post, wanted within a watch's look and held by nothing: %+v", p)
+					t.Fatalf("the reply's post, wanted within a watch's look and held by nothing: %s", postsSaid(p, answered))
 				}
 			})
 		}
@@ -344,7 +354,19 @@ func TestABriefReachesItsDriverBeforeTheBuildersOwnWaitResumesIt(t *testing.T) {
 			r, _ := sessionRig(t)
 			writeSnippets(t, r)
 			c := adopted(t, r, "T1")
+			var shown string
 			answered := stepAfterAWake(t, r, c, drive.Step{Key: "strategic-review-brief"}, func(answered time.Time) {
+				r.w.Clock.At(answered.Add(6*time.Second), func() {
+					if len(postedFrom(r, "T1", answered)) == 0 {
+						return // a listener would wait on this very watch
+					}
+					took, err := r.d.Listen()
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					shown = took.Text()
+				})
 				r.w.Clock.At(answered.Add(after), func() {
 					c.JobsEnded()
 					c.TaskNotification()
@@ -355,7 +377,10 @@ func TestABriefReachesItsDriverBeforeTheBuildersOwnWaitResumesIt(t *testing.T) {
 				})
 			})
 			if p := postedFrom(r, "T1", answered); len(p) == 0 || p[0].Why != "sent-for" || !p[0].At.Before(answered.Add(after)) {
-				t.Fatalf("the brief was not posted before its builder resumed %s on: %+v", after, p)
+				t.Fatalf("the brief was not posted before its builder resumed %s on: %s", after, postsSaid(p, answered))
+			}
+			if !strings.Contains(shown, "/strategic-review 14746 @/tmp/brief.md") {
+				t.Fatalf("its listener did not show the driver the brief:\n%s", shown)
 			}
 		})
 	}
@@ -386,7 +411,7 @@ func TestOnlyTheReplyAStepWasSentForWakesAtOnce(t *testing.T) {
 		}
 	}
 	if len(sentFor) != 1 {
-		t.Fatalf("%d posts went at once, want only the brief's: %+v", len(sentFor), postedFrom(r, "T1", answered))
+		t.Fatalf("%d posts went at once, want only the brief's: %s", len(sentFor), postsSaid(postedFrom(r, "T1", answered), answered))
 	}
 }
 
@@ -413,7 +438,7 @@ func TestABriefWhoseTakeFoundItsBuilderWorkingWakesAtTheNextEnd(t *testing.T) {
 	})
 	p := postedFrom(r, "T1", answered)
 	if len(p) < 2 || p[0].Why != "sent-for" || p[1].Why != "sent-for" || p[1].At.Before(ended) || p[1].At.Sub(ended) > 6*time.Second {
-		t.Fatalf("the brief's post, then the resumed turn's at once: %+v", p)
+		t.Fatalf("the brief's post, then the resumed turn's at once, %s after it: %s", ended.Sub(answered), postsSaid(p, answered))
 	}
 }
 
