@@ -16,26 +16,45 @@ Webhook batches keep the quiet minute and the gap and run holds, as a post there
 
 **The builder stops its own wait before it replies.** The snippet asks for it, so no driver has to: two drivers told builders that day to keep their wait running. In 6 of 6 real builders told to stop a wait before writing the brief (TaskStop 5, kill 1), the stopped job's notification was absorbed by that same turn, and nothing resumed them afterwards; the late `killed` notifications elsewhere came 20 to 30 minutes after a turn, from jobs stopped outside it.
 
-**Review r1 found three faults the gap had hidden or the first build missed.** Two watches ending together could tell the same replies twice, as what a watch carries is read before the batch lock; the claim under the lock now settles it. A take that showed a timer as well recorded the overtaken brief as told, which recreated the two-hour hold; a take now names the sessions it kept watching. A session opened again on its conversation told an answered brief again; a step now counts only for the block it was sent to.
+**Review found five faults the gap had hidden or the first build missed.** Two watches ending together could tell the same replies twice, and a watch whose session finished a newer turn meanwhile could tell its overtaken reply over the newer one, as a watch plans and reads what it carries before the batch lock; the claim now posts only while the session's wake record carries the stamp its plan read. A take that showed a timer as well recorded the overtaken brief as told, which recreated the two-hour hold; a take now names the sessions it kept watching, and the run it started still counts for pacing, hearing and metrics whichever watch carried which. A session opened again on its conversation told an answered brief again; a step now counts only for the block it was sent to.
 
-**Not built: reading the reply to the step itself.** A builder that resumes between the post and the take still buries its brief from what the listener prints: a few seconds while a listener runs, and as long as none does (one take came 675 s after its post, `burns-2026-12-14`). The next turn end wakes the driver at once, but on the newer reply, and the driver sends the snippet again. 0 of 87 briefs had a notification within 20 s of the reply. Build the prompt-anchored read (the reply that ended the turn the send's prompt started, across the three transcript readers) once this prints a brief from a batch on this build:
+**Not built: reading the reply to the step itself.** A builder that resumes before its driver reads the brief still buries it from what the listener prints, in three ways: before the watch's look, up to 5 s, when the brief is never posted and the turn that resumed is posted at once in its place; between the post and the take, a few seconds while a listener runs and as long as none does (one take came 675 s after its post, `burns-2026-12-14`); and, resuming and finishing before the take, with a newer reply shown and nothing on record. The driver sends the snippet again. 0 of 87 briefs had a notification within 20 s of the reply. The log shows only the second way directly. This screen prints it, and every brief whose reviewer opened more than five minutes after it was asked for, or not yet; each of those is read in its builder's transcript for a turn the builder started itself between its brief and the reviewer. Over December it flags 8 briefs, among them all 4 known to be buried. Build the prompt-anchored read (the reply that ended the turn the send's prompt started, across the three transcript readers) at the first brief found buried on this build:
 
 ```bash
 python3 -I - ~/.local/state/drive/batches/*/events.jsonl <<'PY'
 import json, sys
+from datetime import datetime
+T = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00"))
+BRIEF, SINCE = "strategic-review-brief", T("2026-12-22T00:00:00Z")
 for path in sys.argv[1:]:
-    asked, posted = {}, {}
+    asked = {}   # builder -> when it was asked for a brief that no reviewer has opened on yet
+    latest = {}  # builder -> whether its latest delivered step asked for the brief
+    woke, last = {}, {}  # builder -> its brief's wake not yet taken; -> its latest wake
     for line in open(path):
         e = json.loads(line)
-        if e["kind"] == "send" and e.get("key") == "strategic-review-brief":
-            asked[e["session"]] = e["at"]
-        elif e["kind"] == "posting" and e.get("why") == "sent-for" and e["session"] in asked:
-            posted[e["session"]] = e["at"]
+        s, at = e.get("session", ""), e["at"]
+        if T(at) < SINCE:
+            continue
+        if e["kind"] == "send" and e.get("outcome") in ("arrived", "queued", "recovered"):
+            latest[s] = e.get("key") == BRIEF or e.get("text", "").strip().lstrip("/$") == BRIEF
+            woke.pop(s, None)
+            if latest[s]:
+                asked[s] = at
+        elif e["kind"] == "wake" and e.get("inbox") and latest.get(s):
+            woke[s] = last[s] = at
         elif e["kind"] == "taken":
-            kept = set(e.get("resumed", [])) | (set(posted) if e.get("outcome") == "resumed" else set())
-            for s in kept & set(posted):
-                print(path, s, "brief posted", posted[s], "taken while its builder worked", e["at"])
-            posted.clear()
+            kept = set(e.get("resumed", [])) | (set(woke) if e.get("outcome") == "resumed" else set())
+            for k in kept & set(woke):
+                print(path, k, "brief woken at", woke[k], "and taken while its builder worked: buried")
+            woke.clear()
+        elif e["kind"] == "open-intent" and (s.startswith("sr") or "strategic-review" in e.get("text", "")) and asked:
+            # its builder: one the reviewer is named after, else the one woken last
+            k = next((k for k in asked if k in s), max(asked, key=lambda k: last.get(k, asked[k])))
+            mins = (T(at) - T(asked.pop(k))).total_seconds() / 60
+            if mins > 5:
+                print(path, k, f"reviewer opened {mins:.0f} min after the brief was asked for: read its builder's transcript")
+    for k, at in asked.items():
+        print(path, k, "brief asked for at", at, "and no reviewer opened yet: read its builder's transcript")
 PY
 ```
 
