@@ -346,6 +346,7 @@ func (d *Driver) Notify(watch, ref string, quiet time.Duration) (*Ending, error)
 			if p.ready.IsZero() {
 				p.ready = d.now()
 			}
+			p.atOnce = e.post.atOnce
 			return d.claim(b, e, &p)
 		})
 		stays := err == nil && e.State == Done && len(e.Jobs) > 0 && !e.Covered
@@ -397,16 +398,17 @@ func (d *Driver) memberNow(b *batch.Batch, label string) *batch.Member {
 	return batch.Find(batch.Members(evs), label)
 }
 
-// pace is a wake waiting its turn to post: when it was ready, and what last held
-// it back.
+// pace is a wake waiting its turn to post: when it was ready, whether its plan
+// sends it at once, and what last held it back.
 type pace struct {
 	ready  time.Time
+	atOnce bool
 	heldBy string
 }
 
 // held notes what holds the wake, and says whether anything does.
 func (p *pace) held(evs []batch.Event, now time.Time) bool {
-	by := wakeHeld(evs, now, p.ready)
+	by := wakeHeld(evs, now, p.ready, p.atOnce)
 	if by != "" {
 		p.heldBy = by
 	}
@@ -908,7 +910,7 @@ func (d *Driver) postDue(b *batch.Batch, armed, later []Rearmed) (posted, held s
 		return "", ""
 	}
 	what := strings.Join(lines, "\n")
-	if wakeHeld(evs, d.now(), d.now()) != "" {
+	if wakeHeld(evs, d.now(), d.now(), false) != "" {
 		return "", what
 	}
 	// On record before the post, as a run can answer before it returns.

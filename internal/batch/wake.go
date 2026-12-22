@@ -198,6 +198,7 @@ const (
 type WakeRecord struct {
 	armed   time.Time // when a watch was last armed
 	armedAt int       // that event's position, counted from 1; 0 when none was
+	sentAt  int       // the position of the step its driver last sent it; 0 when none was
 	stopped time.Time // when its watch was last stopped by watch --stop-all
 	ended   time.Time // when a watch of its last ended without a wake
 	acted   time.Time // the latest thing its driver did to it
@@ -248,6 +249,13 @@ func (w *WakeRecord) toldSinceArmed() bool { return w.told != nil && w.told.bega
 // PostedSinceArmed says the watch now armed has nothing left to say of a turn
 // that wake carried.
 func (w *WakeRecord) PostedSinceArmed() bool { return w.toldSinceArmed() }
+
+// ToldSinceSent says a wake reached the driver from a post begun after the
+// step its driver last sent: the reply to that step has been told. A send
+// arms no new watch while one still runs, so the send's own place in the log
+// says when the step went. A take that found the session working again told
+// nothing, as add keeps it off the record.
+func (w *WakeRecord) ToldSinceSent() bool { return w.told != nil && w.told.began > w.sentAt }
 
 // Unhandled says a wake reached the driver and nothing was done to the session
 // since.

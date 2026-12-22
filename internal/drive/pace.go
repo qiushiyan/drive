@@ -57,7 +57,7 @@ const (
 	whyStopped    = "stopped"     // an API error, a rejected login or an interrupt
 	whyGone       = "gone"        // its session is gone
 	whyAsks       = "asks"        // a job runs, and the reply asks something
-	whyRecap      = "recap"       // a job runs, and the driver sent for this reply
+	whySentFor    = "sent-for"    // it answered a step its driver sent for this reply (older drives wrote "recap", and only while a job ran)
 	whyJobRunning = "job-running" // a job runs, the reply neither asks nor says it waits, and the job has run past jobHold
 	whyOlderJob   = "older-job"   // only a job from before this turn runs
 	whyJobWait    = "job-wait"    // the reply says it waits, and its job has run past jobHold
@@ -77,11 +77,30 @@ const (
 	heldRun     = "run"     // a run is under way
 )
 
-// posting is what a post's record says of it.
+// posting is what a post's record says of it, and what may hold it back.
 type posting struct {
 	why    string
 	due    time.Time
 	heldBy string
+	atOnce bool // its plan's: only another post and a driver not answering hold it
+}
+
+// sentForReply is every step a driver sends to read its reply, by snippet key:
+// it closes, parks or opens a session on what that reply says (a recap before
+// a close, a strategic-review brief before the reviewer opens), so the reply
+// is news the moment it is written, whatever still runs. A step sent for its
+// reply goes here and nowhere else.
+var sentForReply = []string{"recap", "strategic-review-brief"}
+
+// sentFor says a send put a step sent for its reply into the session, by its
+// snippet key or a line that names one, as /key, or $key as Codex's skills
+// are typed.
+func sentFor(e *batch.Event) bool {
+	if e == nil || !batch.Delivered(e.Outcome) {
+		return false
+	}
+	typed := strings.TrimLeft(strings.TrimSpace(e.Text), "/$")
+	return slices.Contains(sentForReply, e.Key) || slices.ContainsFunc(sentForReply, func(k string) bool { return strings.EqualFold(typed, k) })
 }
 
 // wakeFacts is what decides a session's wake: where its turn stands, what its
@@ -94,6 +113,10 @@ type wakeFacts struct {
 	since  time.Time // when the session's state last changed
 	stable time.Time // when the watch asking saw it last change
 	quiet  time.Duration
+	// listener says its wake is left in the log for a listener, which reads
+	// the session again as it takes it: a post that comes early costs no run.
+	// A webhook's post starts a run on what the watch read.
+	listener bool
 }
 
 // turnNow reads where the turn a session's newest prompt started stands.
@@ -108,7 +131,8 @@ func (d *Driver) turnNow(o *Observation) Turn {
 // factsOf gathers a session's wake facts, m being its member as the log says
 // now.
 func factsOf(o *Observation, t Turn, m *batch.Member, stable time.Time, quiet time.Duration) wakeFacts {
-	return wakeFacts{member: m, turn: t, view: o.View.String(), reads: replyReads(o), since: o.Session.Since(), stable: stable, quiet: quiet}
+	return wakeFacts{member: m, turn: t, view: o.View.String(), reads: replyReads(o), since: o.Session.Since(), stable: stable, quiet: quiet,
+		listener: o.in != nil && o.in.Meta.Wake == batch.WakeSession}
 }
 
 // replyReads is what the session's newest reply says of its turn.
@@ -125,13 +149,16 @@ type wakePlan struct {
 	covered bool      // a post since it was armed said all there is, so it posts nothing
 	held    string    // why a job holds the wake past the turn's end; "" when none does
 	why     string    // what makes it post
+	atOnce  bool      // only another post and a driver not answering hold it back
 }
 
-// plan is when a turn that ended posts. With no job running that is after
-// quiet, at once where nothing moves until someone acts, and never again for
-// what a post since this watch was armed already said; a job that has ended
-// since its last wake is news. With a job running the reply decides, then what
-// its driver has heard of it.
+// plan is when a turn that ended posts. The reply to a step its driver sent
+// for that reply posts first of all, whatever still runs, until a wake has
+// told it. With no job running a turn posts after quiet, at once where
+// nothing moves until someone acts, and never again for what a post since this
+// watch was armed already said; a job that has ended since its last wake is
+// news. With a job running the reply decides, then what its driver has heard
+// of it.
 func (f wakeFacts) plan() wakePlan {
 	t, m := f.turn, f.member
 	if m != nil && !m.Stand.Acts() {
@@ -139,6 +166,15 @@ func (f wakeFacts) plan() wakePlan {
 	}
 	if !t.Over {
 		return wakePlan{}
+	}
+	if t.State == Done && f.answersSentFor() {
+		// Left for a listener it goes at once, since the listener reads the
+		// session again as it takes it; a webhook's post starts a run on
+		// what the watch read, so it waits out quiet and what holds posts.
+		if f.listener {
+			return wakePlan{at: f.stable, why: whySentFor, atOnce: true}
+		}
+		return wakePlan{at: f.stable.Add(f.quiet), why: whySentFor}
 	}
 	var told batch.Told
 	wasTold := false // a wake carried this view to the driver
@@ -174,8 +210,6 @@ func (f wakeFacts) plan() wakePlan {
 		return wakePlan{at: told.At.Add(jobHold << min(told.Acked, 8)), held: "its driver has heard its reply, and a job of its still runs", why: whyJobCheck}
 	case wasTold:
 		return wakePlan{at: told.At.Add(repostAfter), why: whyUnheard} // a wake no run answered is no wake
-	case f.sentForReply():
-		return wakePlan{at: f.stable.Add(f.quiet), why: whyRecap}
 	case f.reads == turn.ReadsAsking:
 		return wakePlan{at: f.stable.Add(f.quiet), why: whyAsks}
 	case f.reads == turn.ReadsWaiting:
@@ -186,14 +220,11 @@ func (f wakeFacts) plan() wakePlan {
 	return wakePlan{at: f.since.Add(jobHold), held: "a job it started still runs, and its end usually resumes the turn", why: whyJobRunning}
 }
 
-// sentForReply says the driver sent for a reply to read, which is news whatever
-// it says and whatever still runs: a recap goes before a park or a close.
-func (f wakeFacts) sentForReply() bool {
-	if f.member == nil || f.member.LastSend == nil {
-		return false
-	}
-	last := f.member.LastSend
-	return last.Key == "recap" || strings.EqualFold(strings.TrimSpace(last.Text), "recap")
+// answersSentFor says the turn answered a step its driver sent for its reply,
+// and no wake has told that reply yet. A turn the session starts itself after
+// the reply was told, such as one its job's end resumes, is not that reply.
+func (f wakeFacts) answersSentFor() bool {
+	return f.member != nil && sentFor(f.member.LastSend) && !f.member.Wake.ToldSinceSent()
 }
 
 // stuck says a watch has run long past when it should have posted.
@@ -252,9 +283,10 @@ func stalled(h batch.Hearing) time.Time {
 
 // wakeHeld says what holds a session's wake, ready since ready, "" when nothing
 // does: the driver not answering any wake, another post under way, a post that
-// has yet to have its run, and a run under way, up to mostHeld. Nothing is
-// dropped: the watch that holds a wake still runs and looks again.
-func wakeHeld(evs []batch.Event, now, ready time.Time) string {
+// has yet to have its run, and a run under way, up to mostHeld. A wake its plan
+// sends at once waits only on the first two. Nothing is dropped: the watch that
+// holds a wake still runs and looks again.
+func wakeHeld(evs []batch.Event, now, ready time.Time, atOnce bool) string {
 	if next := stalled(batch.Hearings(evs, now)); now.Before(next) {
 		return heldStalled
 	}
@@ -277,6 +309,7 @@ func wakeHeld(evs []batch.Event, now, ready time.Time) string {
 	switch {
 	case !posting.IsZero() && now.Sub(posting) < batch.PostLimit:
 		return heldPosting
+	case atOnce:
 	case !posted.IsZero() && now.Sub(posted) < wakeGap:
 		return heldGap
 	case !heard.IsZero() && now.Sub(heard) < runQuiet && now.Sub(ready) < mostHeld:

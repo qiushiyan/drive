@@ -1,6 +1,7 @@
 package drive_test
 
 import (
+	"cmp"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -193,7 +194,8 @@ func TestAJobHoldsBackNoPromptErrorOrInterrupt(t *testing.T) {
 }
 
 // A recap goes before a park or a close, so a driver waits to read it,
-// whatever it says and whatever still runs.
+// whatever it says and whatever still runs. A webhook's post starts a run on
+// what the watch read, so there it still waits out its quiet minute.
 func TestARecapWakesWhateverStillRuns(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "webhook")
@@ -209,8 +211,209 @@ func TestARecapWakesWhateverStillRuns(t *testing.T) {
 	start := r.w.Clock.Now()
 	r.w.Clock.At(start.Add(3*time.Hour), func() { c.JobDone("Released.") })
 	watch(t, r, c, "T1")
-	if took := l.after(0, start); took > 2*time.Minute {
-		t.Fatalf("a recap waited %s on a job", took)
+	if took := l.after(0, start); took < drive.WakeQuiet || took > 2*time.Minute {
+		t.Fatalf("a recap reached a webhook driver after %s, not after its quiet minute and within two", took)
+	}
+}
+
+// writeSnippets gives the owner a snippet for every step a driver sends for
+// its reply.
+func writeSnippets(t *testing.T, r *rig) {
+	t.Helper()
+	var toml strings.Builder
+	for _, key := range drive.SentForReply {
+		fmt.Fprintf(&toml, "[[snippets]]\nkey = %q\nexpand = \"Write it.\"\n", key)
+	}
+	dir := filepath.Join(r.d.Cfg.Home, ".config/tabtype")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(toml.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const brief = "```\n/strategic-review 14746 @/tmp/brief.md\n```"
+
+// stepAfterAWake plays how a builder is asked for its brief, as backstage-auto
+// was on 2026-12-21: its wait on the PR runs when a wake reaches its driver,
+// which sends step at once; the builder answers 32 seconds after the wake, and
+// then does what then schedules. Its watch runs until the wait ends three
+// hours on. It returns when the builder answered. A watch that posts the reply
+// again and again never sleeps, so the fake clock stands still: the posts are
+// counted as they come.
+func stepAfterAWake(t *testing.T, r *rig, c *testkit.Claude, step drive.Step, then func(answered time.Time)) time.Time {
+	t.Helper()
+	c.Busy("land")
+	c.Job("land-wait.sh 14746")
+	c.Done("The PR is open. Merge it once CI is green?")
+	c.Edit(func(c *testkit.Claude) { c.Reply = func(*testkit.Claude, string) {} })
+	var answered time.Time
+	var look func()
+	look = func() {
+		if len(r.events(batch.KindWake)) == 0 {
+			r.w.Clock.At(r.w.Clock.Now().Add(time.Second), look)
+			return
+		}
+		woke := r.w.Clock.Now()
+		_ = r.b.Append(batch.Event{At: woke, Kind: batch.KindTaken})
+		if _, err := r.d.Send(r.view("T1"), step, drive.SendOptions{}); err != nil {
+			t.Error(err)
+			return
+		}
+		r.w.Clock.At(woke.Add(32*time.Second), func() {
+			c.Done(brief)
+			answered = r.w.Clock.Now()
+			if then != nil {
+				then(answered)
+			}
+		})
+	}
+	start := r.w.Clock.Now()
+	r.w.Clock.At(start.Add(time.Second), look)
+	r.w.Clock.At(start.Add(3*time.Hour), func() { c.JobDone("Ready.") })
+	ended := make(chan error, 1)
+	go func() {
+		run := *r.d
+		_, err := run.Notify(watchOf(c), "T1", drive.WakeQuiet)
+		ended <- err
+	}()
+	for waiting := true; waiting; {
+		select {
+		case err := <-ended:
+			if err != nil {
+				t.Fatal(err)
+			}
+			waiting = false
+		case <-time.After(50 * time.Millisecond):
+			if n := len(postings(r, "T1")); n > 20 {
+				t.Fatalf("%d posts and counting: a reply its driver was told of posts again at once (answersSentFor in pace.go)", n)
+			}
+		}
+	}
+	if answered.IsZero() {
+		t.Fatal("the builder was never asked")
+	}
+	return answered
+}
+
+// postedFrom is the session's posts begun at or after since.
+func postedFrom(r *rig, label string, since time.Time) []batch.Event {
+	var out []batch.Event
+	for _, p := range postings(r, label) {
+		if !p.At.Before(since) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// A reply its driver sent for is left for its listener the moment it is
+// written: a strategic review starts on a brief, and a session closes on its
+// recap. Neither the wait the builder left running, the wake that went out
+// half a minute before, nor the driver's own send holds it back, however the
+// step was spelled.
+func TestAReplyItsDriverSentForIsLeftForItsListenerAtOnce(t *testing.T) {
+	t.Parallel()
+	for _, key := range drive.SentForReply {
+		for _, step := range []drive.Step{{Key: key}, {Line: key}, {Line: "/" + key}, {Line: "$" + key}} {
+			t.Run(key+" as "+cmp.Or(step.Line, "its snippet"), func(t *testing.T) {
+				t.Parallel()
+				r, _ := sessionRig(t)
+				writeSnippets(t, r)
+				c := adopted(t, r, "T1")
+				answered := stepAfterAWake(t, r, c, step, nil)
+				p := postedFrom(r, "T1", answered)
+				if len(p) == 0 || p[0].Why != "sent-for" || p[0].HeldBy != "" || p[0].At.Sub(answered) > 6*time.Second {
+					t.Fatalf("the reply's post, wanted within a watch's look and held by nothing: %+v", p)
+				}
+			})
+		}
+	}
+}
+
+// A builder whose wait ends soon after it wrote its brief resumes on its own,
+// and the brief is then no longer its newest reply: in 4 of 87 briefs that hid
+// it from its driver for 7 minutes to 4 hours. The brief reaches its driver
+// before the builder moves on.
+func TestABriefReachesItsDriverBeforeTheBuildersOwnWaitResumesIt(t *testing.T) {
+	t.Parallel()
+	for _, after := range []time.Duration{21 * time.Second, 90 * time.Second} {
+		t.Run(after.String(), func(t *testing.T) {
+			t.Parallel()
+			r, _ := sessionRig(t)
+			writeSnippets(t, r)
+			c := adopted(t, r, "T1")
+			answered := stepAfterAWake(t, r, c, drive.Step{Key: "strategic-review-brief"}, func(answered time.Time) {
+				r.w.Clock.At(answered.Add(after), func() {
+					c.JobsEnded()
+					c.TaskNotification()
+					r.w.Clock.At(r.w.Clock.Now().Add(time.Minute), func() {
+						c.Job("land-wait.sh 14746")
+						c.Done("One finding is settled. Once CodeRabbit finishes, I'll settle the rest.")
+					})
+				})
+			})
+			if p := postedFrom(r, "T1", answered); len(p) == 0 || p[0].Why != "sent-for" || !p[0].At.Before(answered.Add(after)) {
+				t.Fatalf("the brief was not posted before its builder resumed %s on: %+v", after, p)
+			}
+		})
+	}
+}
+
+// Once the reply it was sent for has reached its driver, a turn the builder
+// starts on its own waits as any other does: each resume of a builder kept on
+// is no reply to the step, and each post costs a run.
+func TestOnlyTheReplyAStepWasSentForWakesAtOnce(t *testing.T) {
+	t.Parallel()
+	r, _ := sessionRig(t)
+	writeSnippets(t, r)
+	c := adopted(t, r, "T1")
+	answered := stepAfterAWake(t, r, c, drive.Step{Key: "strategic-review-brief"}, func(answered time.Time) {
+		for i := 1; i <= 3; i++ {
+			r.w.Clock.At(answered.Add(time.Duration(i)*10*time.Minute), func() {
+				c.JobsEnded()
+				c.TaskNotification()
+				c.Job("land-wait.sh 14746")
+				c.Done("One finding is settled. Once CodeRabbit finishes, I'll settle the rest.")
+			})
+		}
+	})
+	var sentFor []batch.Event
+	for _, p := range postedFrom(r, "T1", answered) {
+		if p.Why == "sent-for" {
+			sentFor = append(sentFor, p)
+		}
+	}
+	if len(sentFor) != 1 {
+		t.Fatalf("%d posts went at once, want only the brief's: %+v", len(sentFor), postedFrom(r, "T1", answered))
+	}
+}
+
+// A listener that took the brief's wake after its builder had resumed showed
+// its driver nothing of it, and kept listening. Nothing has told the reply,
+// so the turn the builder resumed wakes its driver the moment it ends.
+func TestABriefWhoseTakeFoundItsBuilderWorkingWakesAtTheNextEnd(t *testing.T) {
+	t.Parallel()
+	r, _ := sessionRig(t)
+	writeSnippets(t, r)
+	c := adopted(t, r, "T1")
+	var ended time.Time
+	answered := stepAfterAWake(t, r, c, drive.Step{Key: "strategic-review-brief"}, func(answered time.Time) {
+		r.w.Clock.At(answered.Add(8*time.Second), func() {
+			c.JobsEnded()
+			c.TaskNotification()
+			_ = r.b.Append(batch.Event{At: r.w.Clock.Now(), Kind: batch.KindTaken, Outcome: batch.TakenResumed})
+			r.w.Clock.At(r.w.Clock.Now().Add(time.Minute), func() {
+				c.Job("land-wait.sh 14746")
+				c.Done("One finding is settled. Once CodeRabbit finishes, I'll settle the rest.")
+				ended = r.w.Clock.Now()
+			})
+		})
+	})
+	p := postedFrom(r, "T1", answered)
+	if len(p) < 2 || p[0].Why != "sent-for" || p[1].Why != "sent-for" || p[1].At.Before(ended) || p[1].At.Sub(ended) > 6*time.Second {
+		t.Fatalf("the brief's post, then the resumed turn's at once: %+v", p)
 	}
 }
 

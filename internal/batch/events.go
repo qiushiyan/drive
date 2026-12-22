@@ -400,6 +400,7 @@ func Members(evs []Event) []*Member {
 		case KindSend:
 			if m != nil && e.Outcome != "" {
 				m.LastAction, m.LastSend, m.Stand = e.At, e, Stand{}
+				m.Wake.sentAt = i + 1
 				delete(m.Notices, NoticePark)
 			}
 		case KindRespond:
