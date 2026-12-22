@@ -965,3 +965,39 @@ func TestCarriedWatchDoesNotRetireAfterTheListenerSawWorkResume(t *testing.T) {
 		}
 	}
 }
+
+// A take that showed B and kept watching A, which had resumed, started a
+// driver run whichever of their watches carried the other: it counts as a
+// wake, it is a strike once ten minutes pass with no trace of the driver, and
+// the next post waits out the gap after it.
+func TestATakeThatKeptOneSessionStillCountsAsARun(t *testing.T) {
+	for _, carrier := range []string{"A", "B"} {
+		t.Run(carrier+" carried the other", func(t *testing.T) {
+			r, _ := sessionRig(t)
+			a, b := adopted(t, r, "A"), adopted(t, r, "B")
+			done(a, "check", "Waiting.")
+			done(b, "build", "Which release?")
+			if e := watch(t, r, map[string]*testkit.Claude{"A": a, "B": b}[carrier], carrier); len(e.Also) != 1 {
+				t.Fatal("expected one post for both")
+			}
+			a.TaskNotification()
+			took, err := r.d.Listen()
+			if err != nil || len(took.Woken) != 1 || !strings.Contains(took.Text(), "Which release?") {
+				t.Fatalf("only B was shown: %+v %v", took, err)
+			}
+			evs, _ := r.b.Events()
+			if h := batch.Hearings(evs, r.w.Clock.Now().Add(batch.HeardWithin)); h.Strikes != 1 {
+				t.Fatalf("a run nobody answered is a strike: %+v", h)
+			}
+			if m, err := r.d.Metrics(); err != nil || m.Wakes != 1 {
+				t.Fatalf("the post that showed B is a wake: %+v %v", m, err)
+			}
+			c := adopted(t, r, "C")
+			done(c, "build", "Built.")
+			watch(t, r, c, "C")
+			if p := postings(r, "C"); len(p) != 1 || p[0].HeldBy != "gap" {
+				t.Fatalf("the next post waits out the gap after the run: %+v", p)
+			}
+		})
+	}
+}

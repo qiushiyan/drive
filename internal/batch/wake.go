@@ -47,9 +47,13 @@ type Post struct {
 	Began   time.Time
 	Ended   time.Time // zero while it has no result
 	HTTP    int       // the webhook's answer; 0 while it has none, or when it failed
-	Resumed bool      // the listener found only resumed work and kept listening
-	Inbox   bool      // left for a session driver's listener, which delivers it
-	Reason  string    // why it failed
+	Resumed bool      // the listener found only resumed work and kept listening, so it started no run
+	// Kept says its session was working again at the take, which kept watching
+	// it: it told the driver nothing of the session, though the take may have
+	// started a run on what else it showed.
+	Kept   bool
+	Inbox  bool   // left for a session driver's listener, which delivers it
+	Reason string // why it failed
 	// Heard is the first trace a driver left from when the post began until its
 	// session's next one did: a run can act before the post that started it
 	// returns. Acted is the first thing a driver did to its session in that time.
@@ -99,9 +103,8 @@ func Posts(evs []Event) []Post {
 		switch e.Kind {
 		case KindTaken:
 			for _, j := range inbox {
-				if e.Outcome == TakenResumed || slices.Contains(e.Resumed, out[j].Session) {
-					out[j].Resumed = true
-				}
+				out[j].Resumed = e.Outcome == TakenResumed
+				out[j].Kept = slices.Contains(e.Resumed, out[j].Session)
 			}
 			inbox = inbox[:0]
 		case KindPosting:
@@ -200,6 +203,7 @@ type WakeRecord struct {
 	armed   time.Time // when a watch was last armed
 	armedAt int       // that event's position, counted from 1; 0 when none was
 	sentAt  int       // the position of the step its driver last sent it; 0 when none was
+	postAt  int       // the position of its newest post's posting; 0 when none was
 	stopped time.Time // when its watch was last stopped by watch --stop-all
 	ended   time.Time // when a watch of its last ended without a wake
 	acted   time.Time // the latest thing its driver did to it
@@ -288,9 +292,16 @@ func (w *WakeRecord) Standing(now time.Time) (WakeStanding, time.Time) {
 	return WakeNever, time.Time{}
 }
 
+// Stamp is where the record last changed: its newest post, told or not, or
+// the step its driver last sent. A watch that planned its post from the record
+// posts only while the record still carries that stamp: a post or a step since
+// has said or changed what the plan was about.
+func (w *WakeRecord) Stamp() int { return max(w.postAt, w.sentAt) }
+
 // add takes the next post about the member, oldest first.
 func (w *WakeRecord) add(p *Post) {
-	if p.Resumed {
+	w.postAt = max(w.postAt, p.began)
+	if p.Resumed || p.Kept {
 		return
 	}
 	w.last = p

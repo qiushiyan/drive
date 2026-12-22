@@ -341,7 +341,12 @@ func (d *Driver) Notify(watch, ref string, quiet time.Duration) (*Ending, error)
 	for {
 		var p pace
 		e, err := d.wait(ref, func(o *Observation, t Turn, stable time.Time) wakePlan {
-			return factsOf(o, t, d.memberNow(b, o.Label), stable, quiet).plan()
+			m := d.memberNow(b, o.Label)
+			plan := factsOf(o, t, m, stable, quiet).plan()
+			if m != nil {
+				plan.stamp = m.Wake.Stamp()
+			}
+			return plan
 		}, func(e *Ending) bool {
 			if p.ready.IsZero() {
 				p.ready = d.now()
@@ -417,10 +422,11 @@ func (p *pace) held(evs []batch.Event, now time.Time) bool {
 
 // claim says whether e's wake posts now, which only one watch of a batch does
 // at a time. It leaves e carrying the other sessions whose turns have ended, so
-// they share the post. What it carries is read before the lock, so under it a
-// post since then that told e's view, or one it would carry, settles it: told
-// twice, the same replies would start a second driver turn. e's watch then asks
-// its plan afresh.
+// they share the post. Its plan and what it carries are read before the lock,
+// so under it a post or a step since then about e, or about one it would
+// carry, settles that one: told twice, the same replies would start a second
+// driver turn, and a reply overtaken since would be told over the newer one.
+// e's watch then asks its plan afresh.
 func (d *Driver) claim(b *batch.Batch, e *Ending, p *pace) bool {
 	evs, err := b.Events()
 	if err != nil {
@@ -441,10 +447,8 @@ func (d *Driver) claim(b *batch.Batch, e *Ending, p *pace) bool {
 		}
 		members := batch.Members(evs)
 		m := batch.Find(members, e.Label)
-		if m != nil && !e.post.again {
-			if _, told := m.Wake.ToldOf(view); told {
-				return nil
-			}
+		if m != nil && m.Wake.Stamp() != e.post.stamp {
+			return nil
 		}
 		posts = true
 		if m != nil && !m.Stand.Acts() {
@@ -453,11 +457,7 @@ func (d *Driver) claim(b *batch.Batch, e *Ending, p *pace) bool {
 		}
 		also = slices.DeleteFunc(also, func(c Carried) bool {
 			m := batch.Find(members, c.Label)
-			if m == nil {
-				return true
-			}
-			_, told := m.Wake.ToldOf(c.View)
-			return told
+			return m == nil || m.Wake.Stamp() != c.post.stamp
 		})
 		e.post.heldBy = p.heldBy
 		rows := []batch.Event{{At: d.now(), Kind: batch.KindPosting, Session: e.Label, Block: e.Block, View: view, Why: e.post.why, Due: e.post.due, HeldBy: e.post.heldBy}}
@@ -516,7 +516,7 @@ func (d *Driver) carried(b *batch.Batch, evs []batch.Event, e *Ending) []Carried
 			next = asks + "; " + next
 		}
 		plan := factsOf(o, t, m, o.Session.Since(), WakeQuiet).plan()
-		out = append(out, Carried{Label: m.Label, Block: m.Block, State: t.State, View: view, Next: next, Jobs: len(jobs), post: posting{why: plan.why, due: plan.at}})
+		out = append(out, Carried{Label: m.Label, Block: m.Block, State: t.State, View: view, Next: next, Jobs: len(jobs), post: posting{why: plan.why, due: plan.at, stamp: m.Wake.Stamp()}})
 	}
 	return out
 }

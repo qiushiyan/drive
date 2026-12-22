@@ -2086,21 +2086,24 @@ func (p *pausedOn) Status(block string) (*rex.Status, error) {
 // ending to carry it when B's own watch posts: a second take of the same
 // replies would start another driver turn on decisions already made. Where B
 // carried A too, A has nothing left to say; where A's job kept it out of B's
-// post, A tells its own reply and leaves B's alone.
+// post, A tells its own reply and leaves B's alone; where A finished a newer
+// turn meanwhile, which B carried, A's watch holds a reply already overtaken
+// and tells nothing.
 func TestTwoRepliesSentForAreToldOnceWhenTheirWatchesRace(t *testing.T) {
 	t.Parallel()
-	for _, aJob := range []bool{false, true} {
-		t.Run(fmt.Sprintf("A runs a job: %v", aJob), func(t *testing.T) {
+	for _, how := range []string{"B carried A", "A's job kept it out", "A moved on"} {
+		t.Run(how, func(t *testing.T) {
 			t.Parallel()
-			repliesRace(t, aJob)
+			repliesRace(t, how)
 		})
 	}
 }
 
-func repliesRace(t *testing.T, aJob bool) {
+func repliesRace(t *testing.T, how string) {
 	r, _ := sessionRig(t)
 	writeSnippets(t, r)
 	a, b := adopted(t, r, "A"), adopted(t, r, "B")
+	aJob := how != "B carried A"
 	if aJob {
 		a.Job("land-wait.sh 14746")
 	}
@@ -2121,6 +2124,10 @@ func repliesRace(t *testing.T, aJob bool) {
 		ended <- err
 	}()
 	<-gate.reached
+	if how == "A moved on" {
+		a.JobDone("CI is green at 64c1bb8; ready to merge.")
+		aJob = false
+	}
 	runB := *r.d
 	if _, err := runB.Notify(watchOf(b), "B", drive.WakeQuiet); err != nil {
 		t.Fatal(err)
