@@ -67,10 +67,10 @@ func TestLaunchLine(t *testing.T) {
 	if got := LaunchLine(cfg, LaunchOptions{Harness: Agy, Effort: "high", Resume: "abc"}); got != "neon --effort high --resume abc" {
 		t.Errorf("agy launch: %q", got)
 	}
-	if got := LaunchLine(cfg, LaunchOptions{Harness: Codex}); got != "astra --long" {
+	if got := LaunchLine(cfg, LaunchOptions{Harness: Codex}); got != "astra" {
 		t.Errorf("default codex launch: %q", got)
 	}
-	if got := LaunchLine(cfg, LaunchOptions{Harness: Codex, Resume: "abc", Effort: "high"}); got != "astra --long resume abc -c model_reasoning_effort=high" {
+	if got := LaunchLine(cfg, LaunchOptions{Harness: Codex, Resume: "abc", Effort: "high"}); got != "astra resume abc -c model_reasoning_effort=high" {
 		t.Errorf("astra resume: %q", got)
 	}
 	// Codex resumes by its subcommand, and takes an effort as a config override.

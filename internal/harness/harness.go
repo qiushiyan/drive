@@ -114,7 +114,7 @@ const CodexRead = "0.179.0"
 
 // codexCommands are Codex's own slash commands, as 0.177.4's / menu lists
 // them, which a skill of the same name must not take over when a step is
-// typed to Codex: /compact above all, which drive sends. A skill that shares
+// typed to Codex. A skill that shares
 // a name with one is started by typing its $-mention.
 var codexCommands = []string{
 	"agents", "app", "approve", "archive", "btw", "cd", "clear", "compact", "config", "copy",
@@ -192,7 +192,7 @@ func LaunchLine(cfg config.Config, opt LaunchOptions) string {
 	if kind == Codex {
 		launcher := cfg.CodexLauncher
 		if launcher == "" {
-			launcher = "astra --long"
+			launcher = "astra"
 			if opt.Model != "" {
 				// Astra pins its own model. Pass an explicit selection only once.
 				launcher = "cx"
