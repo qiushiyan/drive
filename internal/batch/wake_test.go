@@ -196,3 +196,24 @@ func TestAReadBeforeThePostCannotAnswerItAtTheSameInstant(t *testing.T) {
 		t.Fatalf("no trace followed the post: %+v", h)
 	}
 }
+
+// A watch posts only while its session's record carries the stamp its plan
+// read, so the stamp moves on everything a plan could have missed: another
+// post about the session beginning, that post's result landing (a plan read
+// while it was under way took the view as untold), and a step sent.
+func TestAWakeRecordsStampMovesOnAPostItsResultAndAStep(t *testing.T) {
+	evs := seq(open("A", "b1"), watch("A"))
+	prev := Find(Members(evs), "A").Wake.Stamp()
+	for _, e := range []Event{
+		{Kind: KindPosting, Session: "A", View: "A@1", Via: "B", Why: "turn-ended"},
+		{Kind: KindWake, Session: "A", View: "A@1", Via: "B", Inbox: true, Why: "turn-ended"},
+		sent("A"),
+	} {
+		evs = seq(append(evs, e)...)
+		now := Find(Members(evs), "A").Wake.Stamp()
+		if now == prev {
+			t.Fatalf("the stamp stood through a %s", e.Kind)
+		}
+		prev = now
+	}
+}

@@ -203,7 +203,7 @@ type WakeRecord struct {
 	armed   time.Time // when a watch was last armed
 	armedAt int       // that event's position, counted from 1; 0 when none was
 	sentAt  int       // the position of the step its driver last sent it; 0 when none was
-	postAt  int       // the position of its newest post's posting; 0 when none was
+	postAt  int       // the position of its newest post's posting or result; 0 when none was
 	stopped time.Time // when its watch was last stopped by watch --stop-all
 	ended   time.Time // when a watch of its last ended without a wake
 	acted   time.Time // the latest thing its driver did to it
@@ -292,15 +292,17 @@ func (w *WakeRecord) Standing(now time.Time) (WakeStanding, time.Time) {
 	return WakeNever, time.Time{}
 }
 
-// Stamp is where the record last changed: its newest post, told or not, or
-// the step its driver last sent. A watch that planned its post from the record
-// posts only while the record still carries that stamp: a post or a step since
-// has said or changed what the plan was about.
+// Stamp is where the record last changed: its newest post beginning or its
+// result landing, told or not, or the step its driver last sent. A watch that
+// planned its post from the record posts only while the record still carries
+// that stamp: a post or a step since has said or changed what the plan was
+// about, and a plan read while another post was under way took its view as
+// untold.
 func (w *WakeRecord) Stamp() int { return max(w.postAt, w.sentAt) }
 
 // add takes the next post about the member, oldest first.
 func (w *WakeRecord) add(p *Post) {
-	w.postAt = max(w.postAt, p.began)
+	w.postAt = max(w.postAt, p.began, p.ended)
 	if p.Resumed || p.Kept {
 		return
 	}
