@@ -1,5 +1,27 @@
 # Drive maintenance evidence
 
+## 2026-12-23
+
+### A send waited on what had already landed
+
+**Decision: a wait on a transcript looks when the file is written, asked by a stat ten times a second, rather than every 2 s.** Of 1,140 sends in three weeks that arrived, `/compact` aside, the median took 9.6 s. From the first assistant row's own timestamp to the send's return was 3.2 s, which is two waits. Claude Code (2.1.357) writes a response's rows only once the response is done, so a finished thinking row reached the file a median 2.1 s after its timestamp. The rest, a median 1.5 s after the response's last row, was drive's 2 s look.
+
+Timed on real sessions, from the row reaching the file to `drive send` returning:
+
+| Transcript | Before (`3d7c7f5`) | After (`c3a4461`) | CPU for the whole send, before and after |
+| --- | --- | --- | --- |
+| Short | median 0.93 s, most 1.58 s (13 sends) | median 0.05 s, most 0.10 s (10) | 0.5 s, 0.4 s |
+| 60 MB | median 1.19 s, most 1.34 s (6) | median 0.11 s, most 0.15 s (6) | 0.63 s, 0.55 s |
+
+Eight seconds of waiting on a 60 MB transcript that nothing wrote took 7 ms of CPU, and 78 ms on a session with no transcript yet. Finding a transcript listed each of 1,813 project folders, 57 ms a look, against 51 ms to read one of 64 MB. An open with a first step took 3.1 s against 5.8 s, as its session was looked for every 2 s too; the first steps of eight opened together all arrived whole. With a `rex` that dropped the Enter, a send still ended unknown after a minute with the line in the box, with one that dropped the line's first three characters it was recovered, and a model that does not exist failed the send with its API error.
+
+**Open: the 15 s a send watches for a failure.** 226 of the 1,140 sends ran it out on a long first response. Of the failures that were a turn's first answer, the 590 usage limits and 3 missing models of the last month came within 0.7 s of the prompt and the 4 rejected logins on record within 2.3 s; one invalid request came at 7.3 s. Applied to the same sends, the looks above take 204 minutes to about 171; a 5 s window would take them to about 110 and a 3 s one to 82, leaving a later failure to the session's wake. It stays at 15 s until the owner decides.
+
+**Rejected:**
+- Reading only what was appended to a transcript: a send reads it whole a handful of times, 51 ms each at 64 MB, and a second way to read it would have to agree with the first when Claude Code rewrites a file.
+- Taking the screen's token count as the answer: it shows a response under way before any row does, but in words Claude Code rewords, and a stream that then fails would be missed.
+- A shorter pause than the second between a line and its Enter, most of the 1.2 s before the prompt is recorded: it is what lets the line be drawn and checked first, and nothing here measured it shorter.
+
 ## 2026-12-22
 
 ### A brief buried by its builder's own wait
