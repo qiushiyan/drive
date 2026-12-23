@@ -293,7 +293,7 @@ func (d *Driver) Open(label string, step Step, opt OpenOptions) (out *Opened, er
 		return out, err
 	}
 	for end := d.now().Add(10 * time.Second); a.o.Input == turn.InputUnknown && d.now().Before(end); {
-		d.sleep(d.poll() / 2)
+		d.sleep(d.poll() / 4)
 		if a.o, err = d.observeBlock(b, batch.Members(evs), label, block); err != nil {
 			return out, err
 		}
@@ -521,10 +521,11 @@ func (d *Driver) launchLine(opt OpenOptions) string {
 // and report its status in Rex, on the conversation it was asked to resume
 // when one was named. Claude Code registers its session id before its first
 // prompt; agy and Codex report idle in Rex and name their conversation once
-// their first prompt lands (PromptBeforeID).
+// their first prompt lands (PromptBeforeID). A CLI is up within a second or
+// so of its launch, and until Rex hears of it a look is one call.
 func (d *Driver) awaitSession(block, cli, resume string, limit time.Duration) (*session.Session, error) {
 	spec := harness.Lookup(cli)
-	for end := d.now().Add(limit); d.now().Before(end); d.sleep(d.poll()) {
+	for end := d.now().Add(limit); d.now().Before(end); d.sleep(d.poll() / 8) {
 		s, err := session.Locate(d.Term, d.Host, block, resume)
 		// A resume comes up on its conversation: Claude Code's registry and
 		// Codex's command line name it at once; agy names it only once its

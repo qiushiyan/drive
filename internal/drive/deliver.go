@@ -32,7 +32,9 @@ func (a *action) deliver(line, again string) (string, error) {
 		return outcome, err
 	}
 	// Take the garbled turn back only while it is the one running: Ctrl+C
-	// stops whatever turn is, and once that turn ended its work is done.
+	// stops whatever turn is, and once that turn ended its work is done. Rex
+	// can hear a turn start after the transcript shows its prompt.
+	d.sleep(d.poll() / 2)
 	block := o.Session.Block
 	s, err := session.Locate(d.Term, d.Host, block, o.Session.ID)
 	var f turn.Frontier
@@ -142,7 +144,7 @@ func (a *action) typeAndConfirm(line string, submit func() error) (string, *turn
 		limit = 10 * time.Minute // a Claude Code older than 2.1.308 may record it only once compaction ends
 	}
 	for end := d.now().Add(limit); d.now().Before(end); {
-		d.sleep(d.poll())
+		d.untilWritten(o.Session, d.poll())
 		if o.Session.ID == "" {
 			// A fresh session names its conversation once its first prompt
 			// creates the transcript. A Codex thread is this TUI's when its
@@ -159,6 +161,7 @@ func (a *action) typeAndConfirm(line string, submit func() error) (string, *turn
 		}
 		f, err := o.Session.Frontier()
 		if err != nil {
+			d.sleep(d.poll()) // read whole each time, and never kept as read
 			continue
 		}
 		p := f.Newest()
@@ -268,7 +271,7 @@ func viewNow(o *Observation) string {
 // checkAnswer watches the first seconds of the turn a prompt started for an
 // API failure, which ends the turn at once: an expired login, most often.
 func (d *Driver) checkAnswer(o *Observation, at time.Time, seq int) error {
-	for end := d.now().Add(15 * time.Second); d.now().Before(end); d.sleep(d.poll()) {
+	for end := d.now().Add(15 * time.Second); d.now().Before(end); d.untilWritten(o.Session, d.poll()) {
 		f, err := o.Session.Frontier()
 		if err != nil {
 			return nil

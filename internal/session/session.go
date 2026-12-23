@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/qiushiyan/drive/internal/filecache"
@@ -263,12 +264,35 @@ func (s *Session) Transcript() string {
 		}
 		return ""
 	}
-	found, _ := filepath.Glob(filepath.Join(s.Config, "projects", "*", s.ID+".jsonl"))
-	if len(found) == 0 {
-		return ""
-	}
-	return found[0]
+	return claudeTranscript(s.Config, s.ID)
 }
+
+// claudeTranscript is session id's transcript under config's projects, ""
+// when it has none. Its folder is named for a directory, one of thousands on
+// a machine in long use, so each is asked for the one file and none is
+// listed: globbing them took 57 ms a look (2026-12-23), more than reading a
+// transcript of 60 MB. One found is looked for again only once it is gone
+// from there.
+func claudeTranscript(config, id string) string {
+	key := config + "\x00" + id
+	if p, ok := claudePaths.Load(key); ok {
+		if _, err := os.Lstat(p.(string)); err == nil {
+			return p.(string)
+		}
+	}
+	projects := filepath.Join(config, "projects")
+	folders, _ := os.ReadDir(projects)
+	for _, f := range folders {
+		p := filepath.Join(projects, f.Name(), id+".jsonl")
+		if _, err := os.Lstat(p); err == nil {
+			claudePaths.Store(key, p)
+			return p
+		}
+	}
+	return ""
+}
+
+var claudePaths sync.Map // config directory and session id → transcript path
 
 // Frontier reads where the session's conversation stands: from its
 // transcript, or as that file read when last looked at, while it stands
@@ -291,6 +315,31 @@ func ReadTranscript(path string) (turn.Frontier, error) {
 		return frontiers.Read(files[len(files)-1], func() (turn.Frontier, error) { return turn.ReadHistory(files) })
 	}
 	return frontiers.Read(path, func() (turn.Frontier, error) { return turn.ReadFile(path) })
+}
+
+// Written is a question a wait can ask many times a second: whether the
+// session's transcript holds something Frontier has not read. Each asking is
+// a stat, since the file is found once. One the first prompt has yet to
+// create is looked for at every fifth asking, as finding it asks every
+// project folder. A rewind's new file, which only a Codex thread's owner
+// starts, is left to the next Frontier.
+func (s *Session) Written() func() bool {
+	path, asked := "", 0
+	return func() bool {
+		if path == "" {
+			if asked++; asked%5 != 1 {
+				return false
+			}
+			if path = s.Transcript(); path == "" {
+				return false
+			}
+			if IsCodexRollout(path) {
+				files := CodexHistory(path)
+				path = files[len(files)-1]
+			}
+		}
+		return frontiers.Unread(path)
+	}
 }
 
 var frontiers = filecache.Cache[turn.Frontier]{Clone: turn.Frontier.Clone}
@@ -358,12 +407,10 @@ func (Machine) Started(pid int) string {
 // then Antigravity CLI's brain directory, then Codex's sessions, which every
 // Codex home shares.
 func (m Machine) Transcript(id string) string {
-	for _, pattern := range []string{
-		filepath.Join(m.Home, ".claude", "projects", "*", id+".jsonl"),
-		filepath.Join(m.Home, ".claude-accounts", "*", "projects", "*", id+".jsonl"),
-	} {
-		if found, _ := filepath.Glob(pattern); len(found) > 0 {
-			return found[0]
+	accounts, _ := filepath.Glob(filepath.Join(m.Home, ".claude-accounts", "*"))
+	for _, config := range append([]string{filepath.Join(m.Home, ".claude")}, accounts...) {
+		if p := claudeTranscript(config, id); p != "" {
+			return p
 		}
 	}
 	appData := filepath.Join(m.Home, ".gemini", "antigravity-cli")

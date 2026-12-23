@@ -15,12 +15,12 @@ exit 0
     {
       "id": "A2",
       "session": "S1",
-      "at": "2026-10-23T01:00:03Z",
+      "at": "2026-10-23T01:00:01.1Z",
       "question": "Stop the reply at once for web search?",
       "recommendation": "yes",
       "if_unanswered": "the merge waits",
       "overtaken": {
-        "closed_at": "2026-10-23T02:00:03Z",
+        "closed_at": "2026-10-23T02:00:01.1Z",
         "next": "if the owner answered it meanwhile, record their answer; if it waits on nothing now, drive --batch b8 record answer A2 --took moot --source '…'; if it still holds something, such as a production write or a message, drive --batch b8 record restate A2 --if-unanswered '…'"
       }
     }

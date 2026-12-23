@@ -19,7 +19,7 @@ exit 0
       "dir": "$ROOT/work",
       "goal": "Drain the pool in one step.",
       "state": "done",
-      "for_seconds": 182,
+      "for_seconds": 180,
       "account": "acct@example.com",
       "input": "empty",
       "stage": "review",

@@ -1,7 +1,7 @@
 $ drive --batch night notify T1
 exit 0
 --- stdout
-2026-10-23T01:03:03Z woke the driver for T1 (done)
+2026-10-23T01:03:01Z woke the driver for T1 (done)
 T1 (a00002): its turn ended
 --- reply (end) ---
 ok

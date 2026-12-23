@@ -98,3 +98,35 @@ func TestAReadingOfAFileWrittenUnderTheReadIsNotKept(t *testing.T) {
 		t.Fatalf("what was read before the write is not what the file reads as now: %q after %d reads", got, reads)
 	}
 }
+
+func TestAFileIsUnreadUntilItIsReadAsItStands(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log")
+	c := Cache[string]{Clone: func(s string) string { return s }}
+	want := func(what string, unread bool) {
+		t.Helper()
+		if got := c.Unread(path); got != unread {
+			t.Fatalf("%s: unread %v, want %v", what, got, unread)
+		}
+	}
+	read := func() (string, error) { data, err := os.ReadFile(path); return string(data), err }
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want("a file that is not there holds nothing", false)
+	write("one")
+	want("a file no one read", true)
+	_, _ = c.Read(path, read)
+	want("a file that stands as it was read", false)
+	write("one, two")
+	want("a file written since", true)
+	want("asking reads nothing, so it stays unread", true)
+	_, _ = c.Read(path, func() (string, error) {
+		s, err := read()
+		write("one, two, three") // a writer appends as the read ends
+		return s, err
+	})
+	want("a file written under its read", true)
+}

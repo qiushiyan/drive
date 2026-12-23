@@ -53,7 +53,7 @@ exit 0
     "view": "T1@e274d317"
   },
   {
-    "at": "2026-10-23T01:00:03Z",
+    "at": "2026-10-23T01:00:01.1Z",
     "kind": "send",
     "session": "T1",
     "intent": "intent-1",
@@ -68,13 +68,13 @@ exit 0
     "view": "T1@e274d317"
   },
   {
-    "at": "2026-10-23T01:02:03Z",
+    "at": "2026-10-23T01:02:01.1Z",
     "kind": "refused",
     "session": "T1",
     "reason": "T1 has moved past view T1@00000000: it has received another prompt since: the land-pr snippet drive sent at 02:00"
   },
   {
-    "at": "2026-10-23T01:02:03Z",
+    "at": "2026-10-23T01:02:01.1Z",
     "kind": "adopt",
     "session": "T2",
     "block": "block:00000000-0000-0000-0000-000000a00002",
@@ -84,7 +84,7 @@ exit 0
     "view": "T2@46abfde4"
   },
   {
-    "at": "2026-10-23T01:02:04Z",
+    "at": "2026-10-23T01:02:01.2Z",
     "kind": "respond",
     "session": "T2",
     "outcome": "working",
@@ -93,20 +93,20 @@ exit 0
     "call": "Bash: pnpm install"
   },
   {
-    "at": "2026-10-23T01:02:04Z",
+    "at": "2026-10-23T01:02:01.2Z",
     "kind": "goal",
     "session": "T1",
     "goal": "Make the pool drain in one step, so a release never waits on it."
   },
   {
-    "at": "2026-10-23T01:02:04Z",
+    "at": "2026-10-23T01:02:01.2Z",
     "kind": "grant",
     "id": "G1",
     "source": "\"you can merge on my behalf\" (02:08)",
     "scope": "merge this batch's PRs"
   },
   {
-    "at": "2026-10-23T01:02:04Z",
+    "at": "2026-10-23T01:02:01.2Z",
     "kind": "ask",
     "session": "T1",
     "id": "A1",
@@ -115,14 +115,14 @@ exit 0
     "if_unanswered": "it keeps running"
   },
   {
-    "at": "2026-10-23T01:02:04Z",
+    "at": "2026-10-23T01:02:01.2Z",
     "kind": "ask",
     "id": "A2",
     "question": "Release tonight?",
     "if_unanswered": "it waits"
   },
   {
-    "at": "2026-10-23T01:02:04Z",
+    "at": "2026-10-23T01:02:01.2Z",
     "kind": "answer",
     "ref": "A1",
     "source": "yes",
@@ -130,26 +130,26 @@ exit 0
     "explained": true
   },
   {
-    "at": "2026-10-23T01:02:04Z",
+    "at": "2026-10-23T01:02:01.2Z",
     "kind": "note",
     "id": "N1",
     "note": "plan: T1 land-pr; T2 approve and build"
   },
   {
-    "at": "2026-10-23T01:02:04Z",
+    "at": "2026-10-23T01:02:01.2Z",
     "kind": "note",
     "session": "T2",
     "id": "N2",
     "note": "told the user"
   },
   {
-    "at": "2026-10-23T01:02:04Z",
+    "at": "2026-10-23T01:02:01.2Z",
     "kind": "refused",
     "session": "T1",
     "reason": "nothing on record ends T1's park, so no wake would bring it back: no --until was given, no ask about it is open, and it waits for no hold"
   },
   {
-    "at": "2026-10-23T01:02:04Z",
+    "at": "2026-10-23T01:02:01.2Z",
     "kind": "park",
     "session": "T1",
     "reason": "design checkpoint",
@@ -157,7 +157,7 @@ exit 0
     "due": "2026-10-24T09:00:00+01:00"
   },
   {
-    "at": "2026-10-23T01:02:04Z",
+    "at": "2026-10-23T01:02:01.2Z",
     "kind": "open-intent",
     "session": "J1",
     "dir": "$ROOT/work",
@@ -167,7 +167,7 @@ exit 0
     "goal": "Check docs/spec.md against the code it describes."
   },
   {
-    "at": "2026-10-23T01:02:04Z",
+    "at": "2026-10-23T01:02:01.2Z",
     "kind": "open",
     "session": "J1",
     "block": "block:00000000-0000-0000-0000-000000a00003",
@@ -176,7 +176,7 @@ exit 0
     "outcome": "starting"
   },
   {
-    "at": "2026-10-23T01:02:04Z",
+    "at": "2026-10-23T01:02:01.2Z",
     "kind": "open",
     "session": "J1",
     "block": "block:00000000-0000-0000-0000-000000a00003",
@@ -185,7 +185,7 @@ exit 0
     "dir": "$ROOT/work"
   },
   {
-    "at": "2026-10-23T01:02:04Z",
+    "at": "2026-10-23T01:02:01.2Z",
     "kind": "send-intent",
     "session": "J1",
     "intent": "intent-3",
@@ -194,7 +194,7 @@ exit 0
     "view": "J1@bd50bd50"
   },
   {
-    "at": "2026-10-23T01:02:07Z",
+    "at": "2026-10-23T01:02:02.3Z",
     "kind": "send",
     "session": "J1",
     "intent": "intent-3",
@@ -207,34 +207,34 @@ exit 0
     "view": "J1@bd50bd50"
   },
   {
-    "at": "2026-10-23T01:02:07Z",
+    "at": "2026-10-23T01:02:02.3Z",
     "kind": "refused",
     "session": "J1",
     "reason": "J1 is already open as block a00003 (since 02:02)"
   },
   {
-    "at": "2026-10-23T01:02:07Z",
+    "at": "2026-10-23T01:02:02.3Z",
     "kind": "close",
     "session": "T1",
     "block": "block:00000000-0000-0000-0000-000000a00001",
     "view": "T1@fefb9f5c"
   },
   {
-    "at": "2026-10-23T01:02:07Z",
+    "at": "2026-10-23T01:02:02.3Z",
     "kind": "cleanup",
     "session": "T1",
     "outcome": "removed",
     "branch": "pool-drain"
   },
   {
-    "at": "2026-10-23T01:02:07Z",
+    "at": "2026-10-23T01:02:02.3Z",
     "kind": "cleanup",
     "session": "T1",
     "outcome": "unmerged",
     "branch": "pool-drain-spike"
   },
   {
-    "at": "2026-10-23T01:02:07Z",
+    "at": "2026-10-23T01:02:02.3Z",
     "kind": "cleanup",
     "session": "T1",
     "outcome": "unmerged",

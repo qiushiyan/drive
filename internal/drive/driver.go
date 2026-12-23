@@ -160,6 +160,24 @@ func (d *Driver) poll() time.Duration {
 	return 2 * time.Second
 }
 
+// glance is how often a wait on a transcript asks whether it was written.
+const glance = 100 * time.Millisecond
+
+// untilWritten waits for s's transcript to hold something not read yet, at
+// most limit: what a session does next lands there at no set time, and
+// looking only every limit left a driver waiting on what had already landed.
+// The limit still ends it, for what a look reads elsewhere: Rex's record, the
+// screen, a conversation that has no id yet.
+func (d *Driver) untilWritten(s *session.Session, limit time.Duration) {
+	written := s.Written()
+	for end := d.now().Add(limit); d.now().Before(end); {
+		d.sleep(min(glance, end.Sub(d.now())))
+		if written() {
+			return
+		}
+	}
+}
+
 // zoneOf is where times are shown: the batch's zone, else this machine's.
 func zoneOf(b *batch.Batch) *time.Location {
 	if b != nil {

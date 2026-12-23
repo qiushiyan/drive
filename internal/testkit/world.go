@@ -142,6 +142,10 @@ type Claude struct {
 	Screen    string
 	DropHead  int  // characters the next typing loses
 	LoseEnter bool // Enter does not reach the session: the line stays in the box
+	// WriteLag is how long a prompt it takes needs to reach the transcript,
+	// and its turn to start answering: the registry reads busy at once, and
+	// the row lands about 0.13 s later (2.1.357).
+	WriteLag time.Duration
 	// RedrawLag is how long the box takes to show what was typed into it:
 	// until then the screen draws the box as it was (Claude Code redraws a
 	// moment after a key).
@@ -229,6 +233,18 @@ func (c *Claude) Skill(name string, typedOnly bool) {
 // A prompt that is one file: its @-mention, which attaches it, or the line
 // that asks for it to be read.
 var filePrompt = regexp.MustCompile(`^(?:@(/\S+)|Read (/.+) and do what it asks\.)$`)
+
+// reply does with a taken prompt what Reply says, when it is set.
+func (c *Claude) reply(prompt string) {
+	c.w.mu.Lock()
+	reply := c.Reply
+	c.w.mu.Unlock()
+	if reply != nil {
+		reply(c, prompt)
+	} else {
+		c.answer(prompt)
+	}
+}
 
 // answer is what a session does with a prompt no Reply decides: it answers
 // "ok", unless the prompt is a file that tells it to run a skill that starts
@@ -1225,6 +1241,15 @@ func (w *World) Key(block string, keys ...string) error {
 			}
 			// Claude Code records the prompt without the space after its end.
 			text = strings.TrimRight(text, " ")
+			if c.WriteLag > 0 {
+				c.activity("busy", "")
+				c.set("working", "", "")
+				w.Clock.At(w.now().Add(c.WriteLag), func() {
+					c.Prompt(text)
+					c.reply(text)
+				})
+				continue
+			}
 			c.Prompt(text)
 			c.activity("busy", "")
 			c.set("working", "", "")
@@ -1302,14 +1327,10 @@ func (w *World) Key(block string, keys ...string) error {
 			c.AtStart = false
 		}
 	}
-	reply, slow := c.Reply, c.SlowCompact
+	slow := c.SlowCompact
 	w.mu.Unlock()
 	for _, text := range taken {
-		if reply != nil {
-			reply(c, text)
-		} else {
-			c.answer(text)
-		}
+		c.reply(text)
 	}
 	if compact && !slow {
 		c.Compacted()

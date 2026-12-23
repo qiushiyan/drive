@@ -82,7 +82,7 @@ func (d *Driver) Respond(view, response string) (res *Responded, err error) {
 	out := &Responded{Label: o.Label, Action: response, Call: call, After: before}
 	moved := false
 	for end := d.now().Add(10 * time.Second); !moved && d.now().Before(end); {
-		d.sleep(d.poll() / 2)
+		d.untilWritten(o.Session, d.poll()/2)
 		s, err := session.Locate(d.Term, d.Host, block, o.Session.ID)
 		if err != nil {
 			continue

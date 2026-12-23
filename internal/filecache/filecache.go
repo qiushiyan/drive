@@ -50,6 +50,18 @@ func (c *Cache[T]) Read(path string, read func() (T, error)) (T, error) {
 	return v, nil
 }
 
+// Unread says the file at path holds something no kept reading has: it was
+// written since it was read, or never read whole. It costs a stat, so a wait
+// can ask it many times a second. A file that is not there holds nothing.
+func (c *Cache[T]) Unread(path string) bool {
+	now, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	kept, ok := c.m.Load(path)
+	return !ok || !same(kept.(reading[T]).of, now)
+}
+
 // same says b is the file a was, unwritten since: a chmod changes neither
 // size nor time, and what a file reads as may hang on it.
 func same(a, b os.FileInfo) bool {

@@ -43,19 +43,22 @@ func (c *Clock) Now() time.Time {
 	return c.t
 }
 
-// Sleep moves the clock forward, runs what falls due, and yields, so other
-// goroutines run.
+// Sleep moves the clock forward, running what falls due on the way at the time
+// it was set for, so what happens during a sleep is not taken to happen at its
+// end, and yields, so other goroutines run.
 func (c *Clock) Sleep(d time.Duration) {
 	c.mu.Lock()
-	c.t = c.t.Add(d)
-	var due []func()
-	for len(c.events) > 0 && !c.events[0].at.After(c.t) {
-		due = append(due, c.events[0].fn)
+	for len(c.events) > 0 && !c.events[0].at.After(c.t.Add(d)) {
+		e := c.events[0]
 		c.events = c.events[1:]
+		if to := e.at.Sub(c.t); to > 0 {
+			c.t, d = e.at, d-to
+		}
+		c.mu.Unlock()
+		e.fn()
+		c.mu.Lock()
 	}
+	c.t = c.t.Add(d)
 	c.mu.Unlock()
-	for _, fn := range due {
-		fn()
-	}
 	time.Sleep(50 * time.Microsecond)
 }
