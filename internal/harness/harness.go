@@ -192,7 +192,8 @@ func LaunchLine(cfg config.Config, opt LaunchOptions) string {
 	if kind == Codex {
 		launcher := cfg.CodexLauncher
 		if launcher == "" {
-			launcher = "astra"
+			// The long window is the owner's choice, not Codex's default.
+			launcher = "astra --long"
 			if opt.Model != "" {
 				// Astra pins its own model. Pass an explicit selection only once.
 				launcher = "cx"

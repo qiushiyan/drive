@@ -26,7 +26,7 @@ Flags:
       --file=PATH       Send this file instead: your own request, or anything longer than a line.
       --snippet=KEY     Send the owner's TabType snippet KEY, as it resolves in the session's
                         directory.
-      --cli=CLI         Choose claude (default), codex / cx (astra by default) or neon / agy
+      --cli=CLI         Choose claude (default), codex / cx (astra --long by default) or neon / agy
                         (Antigravity CLI, shown as agy).
       --dir=DIR         The directory the session starts in (default: the current one).
       --resume=ID       Resume this session id instead of starting fresh, such as a session
