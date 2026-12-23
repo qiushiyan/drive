@@ -36,7 +36,7 @@ func TestASendReturnsOnceTheAnswerLands(t *testing.T) {
 		"a usage limit": {fails: "weekly limit", land: func(c *testkit.Claude) { c.Limit(resets) }},
 	}
 	for name, a := range answers {
-		for _, after := range []time.Duration{0, 300 * time.Millisecond, 2100 * time.Millisecond, 7300 * time.Millisecond} {
+		for _, after := range []time.Duration{0, 300 * time.Millisecond, 2100 * time.Millisecond, 4300 * time.Millisecond} {
 			t.Run(name+" after "+after.String(), func(t *testing.T) {
 				r := newRig(t, "none")
 				c := r.w.Add("T1")
@@ -71,6 +71,33 @@ func TestASendReturnsOnceTheAnswerLands(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A first response can run for minutes, and a send watches only its start: it
+// returns with the step arrived, and a failure that lands later is what the
+// session's wait ends on.
+func TestASendLeavesALateFailureToTheWait(t *testing.T) {
+	r := newRig(t, "none")
+	c := r.w.Add("T1")
+	done(c, "start", "started")
+	view := r.joins(c, "T1")
+	c.Edit(func(c *testkit.Claude) {
+		c.Reply = func(c *testkit.Claude, _ string) {
+			r.w.Clock.At(r.w.Clock.Now().Add(20*time.Second), func() { c.Fail("overloaded_error", "API Error: overloaded") })
+		}
+	})
+	start := r.w.Clock.Now()
+	sent, err := r.d.Send(view, drive.Step{Line: "go on"}, drive.SendOptions{})
+	if err != nil || sent.Outcome != "arrived" {
+		t.Fatalf("a step whose turn is still thinking arrived: %+v %v", sent, err)
+	}
+	if took := r.w.Clock.Now().Sub(start); took > 7*time.Second {
+		t.Errorf("the send watched a long first response for %s", took)
+	}
+	e, err := r.d.Wait("T1", time.Minute, 10*time.Minute)
+	if err != nil || e.Error == nil || !strings.Contains(e.Text(), "overloaded") {
+		t.Fatalf("the wait ends on the failure the send did not see: %+v %v", e, err)
 	}
 }
 

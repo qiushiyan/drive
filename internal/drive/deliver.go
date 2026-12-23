@@ -268,10 +268,16 @@ func viewNow(o *Observation) string {
 	return o.View.String()
 }
 
+// failsWithin is how long a send watches the turn it started for a failure.
+// One that ends a turn as its first answer came within 3 s of the prompt, all
+// but one of 595 (EVIDENCE.md, 2026-12-23), while a long first response runs
+// any longer watch out. A later failure is the session's wake to tell.
+const failsWithin = 5 * time.Second
+
 // checkAnswer watches the first seconds of the turn a prompt started for an
 // API failure, which ends the turn at once: an expired login, most often.
 func (d *Driver) checkAnswer(o *Observation, at time.Time, seq int) error {
-	for end := d.now().Add(15 * time.Second); d.now().Before(end); d.untilWritten(o.Session, d.poll()) {
+	for end := d.now().Add(failsWithin); d.now().Before(end); d.untilWritten(o.Session, min(d.poll(), end.Sub(d.now()))) {
 		f, err := o.Session.Frontier()
 		if err != nil {
 			return nil
