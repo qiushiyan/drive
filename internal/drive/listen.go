@@ -359,10 +359,13 @@ func openAsksOn(b *batch.Batch, label string) string {
 	return strings.Join(out, "; ")
 }
 
-// sessionBrief is the file a session driver reads again once its context no
-// longer holds it, "" while it does not exist.
+// sessionBrief is the file an Antigravity CLI driver reads again once its
+// context no longer holds it, "" while it does not exist. A Claude Code
+// driver is told by its own SessionStart hook, straight after a compaction:
+// this line, on every wake, was not followed (drive-session's EVIDENCE.md,
+// 2026-12-25).
 func (d *Driver) sessionBrief() string {
-	if d.Cfg.SessionBrief == "" {
+	if d.Cfg.SessionBrief == "" || d.Caller.Harness != harness.Agy {
 		return ""
 	}
 	if _, err := os.Stat(d.Cfg.SessionBrief); err != nil {

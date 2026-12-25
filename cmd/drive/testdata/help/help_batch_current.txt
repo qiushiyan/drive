@@ -1,9 +1,11 @@
-Usage: drive batch current --block=ID [flags]
+Usage: drive batch current (--block=ID | --session=ID) [flags]
 
-Print the live batch name for the driver running in a Rex block. Print nothing and exit 0 if none matches.
+Print the live batch name for the driver running in a Rex block, or for a session that drives. Print nothing and exit 0 if none matches.
 
 Flags:
-      --block=ID       The full Rex block ID of the focused pane (required).
+      --block=ID       The full Rex block ID of the driver's pane.
+      --session=ID     The driver's Claude Code session ID, matched exactly, whichever pane it runs
+                       in.
 
 Inherited flags:
   -h, --help           Show context-sensitive help.
@@ -11,6 +13,9 @@ Inherited flags:
                        one. It may stand anywhere on the line.
       --driver=NAME    Act in the batch this driver drives now; a chat driver's name is its
                        webhook's. It may stand anywhere on the line.
+
+Constraints:
+  Exactly one of --block, --session.
 
 Exit codes:
   0    success

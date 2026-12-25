@@ -637,6 +637,58 @@ func TestContractCodex(t *testing.T) {
 	c.run("codex-status-json", "status", "--quick", "--json")
 }
 
+// The driver's compaction hook asks by conversation id: a helper started in
+// the driver's pane carries its block, so only the id tells the two apart.
+func TestBatchCurrentAnswersForTheDrivingConversationAlone(t *testing.T) {
+	c := newContract(t)
+	drv := c.w.Add("driver")
+	c.app = fakeAs(c.w, drive.Caller{SID: drv.SID, Block: drv.Block, Config: drv.Config})
+	if code, _, errs := cli(c.app, "batch", "new", "night"); code != 0 {
+		t.Fatal(errs)
+	}
+	t1 := c.w.Add("T1")
+	t1.Prompt("build it")
+	t1.Done("built")
+	if code, _, errs := cli(c.app, "adopt", t1.Block, "--as", "T1"); code != 0 {
+		t.Fatal(errs)
+	}
+	c.app = fakeAs(c.w, drive.Caller{SID: "helper", Block: drv.Block, Config: drv.Config})
+	check := func(sid, want string) {
+		t.Helper()
+		if code, out, errs := cli(c.app, "batch", "current", "--session", sid); code != 0 || out != want || errs != "" {
+			t.Fatalf("lookup of %s wants %q, got exit %d, %q, %q", sid, want, code, out, errs)
+		}
+	}
+	check(drv.SID, "night\n")
+	check(t1.SID, "")   // driven, not driving
+	check("helper", "") // in the driver's pane
+	if code, _, _ := cli(c.app, "batch", "current", "--session", drv.SID, "--block", drv.Block); code != 2 {
+		t.Fatalf("both ways to name the driver is a usage error, got exit %d", code)
+	}
+
+	// A record that cannot be read is no answer of "not a driver".
+	log := filepath.Join(os.Getenv("DRIVE_STATE_DIR"), "batches", "night", "events.jsonl")
+	if err := os.Rename(log, log+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(log, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := cli(c.app, "batch", "current", "--session", drv.SID); code == 0 || out != "" {
+		t.Fatalf("an unreadable batch must not read as none, got exit %d, %q", code, out)
+	}
+	if err := os.Remove(log); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(log+".away", log); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := cli(c.app, "--batch", "night", "batch", "end"); code != 0 {
+		t.Fatal(errs)
+	}
+	check(drv.SID, "") // its batch is over
+}
+
 func TestBatchCurrentFollowsTheDriverConversation(t *testing.T) {
 	c := newContract(t)
 	drv := c.w.Add("driver")

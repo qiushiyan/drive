@@ -330,6 +330,25 @@ func drivenBy(live []*batch.Batch, sid string) *batch.Batch {
 	return nil
 }
 
+// BatchDrivenBy is the live batch the Claude Code session sid drives, nil when
+// it drives none. A batch whose record cannot be read is an error, since it
+// may be the one sid drives.
+func (d *Driver) BatchDrivenBy(sid string) (*batch.Batch, error) {
+	live, err := d.Store.Live()
+	if err != nil {
+		return nil, err
+	}
+	if b := drivenBy(live, sid); b != nil {
+		return b, nil
+	}
+	for _, b := range live {
+		if _, err := b.Events(); err != nil {
+			return nil, fmt.Errorf("batch %s cannot be read, so whether this session drives it is unknown: %w", b.Meta.Name, err)
+		}
+	}
+	return nil, nil
+}
+
 // drives says the command runs as b's driver, as far as its environment
 // tells: a session batch's driver is the Claude Code session it registered,
 // and a chat driver's shell runs in no Claude Code session.

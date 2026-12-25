@@ -1149,7 +1149,7 @@ func (c *MetricsCmd) Run(ctx *kong.Context, d *drive.Driver) error {
 }
 
 type BatchCmd struct {
-	Current BatchCurrentCmd `cmd:"" help:"Print the live batch name for the driver running in a Rex block. Print nothing and exit 0 if none matches."`
+	Current BatchCurrentCmd `cmd:"" help:"Print the live batch name for the driver running in a Rex block, or for a session that drives. Print nothing and exit 0 if none matches."`
 	Show    BatchShowCmd    `cmd:"" default:"1" help:"Print the batch: its driver, start, wakes, Rex session, zone, sessions and directory."`
 	New     BatchNewCmd     `cmd:"" help:"Start a batch and make it its driver's current one."`
 	Use     BatchUseCmd     `cmd:"" help:"Make a batch its driver's current one again."`
@@ -1158,11 +1158,16 @@ type BatchCmd struct {
 }
 
 type BatchCurrentCmd struct {
-	Block string `required:"" placeholder:"ID" help:"The full Rex block ID of the focused pane."`
+	Block   string `required:"" xor:"driver" placeholder:"ID" help:"The full Rex block ID of the driver's pane."`
+	Session string `required:"" xor:"driver" placeholder:"ID" help:"The driver's Claude Code session ID, matched exactly, whichever pane it runs in."`
 }
 
 func (c *BatchCurrentCmd) Run(ctx *kong.Context, d *drive.Driver) error {
-	b, err := d.CurrentBatch(c.Block)
+	find, id := d.CurrentBatch, c.Block
+	if c.Session != "" {
+		find, id = d.BatchDrivenBy, c.Session
+	}
+	b, err := find(id)
 	if err != nil || b == nil {
 		return err
 	}

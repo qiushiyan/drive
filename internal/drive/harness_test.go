@@ -1,6 +1,7 @@
 package drive_test
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -107,11 +108,19 @@ func TestAgyAsSessionDriverAndListenExplicitNote(t *testing.T) {
 	if _, err := r.d.Notify(watchOf(r.w.Session(opened.Block)), "sr-1", time.Second); err != nil {
 		t.Fatalf("notify neon child: %v", err)
 	}
+	brief := filepath.Join(r.w.Root, "SESSION.md")
+	if err := os.WriteFile(brief, []byte("# Driving\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.d.Cfg.SessionBrief = brief
 	taken, err := r.d.Listen()
 	if err != nil {
 		t.Fatalf("listen from agy driver: %v", err)
 	}
 	out := taken.Text()
+	if !strings.Contains(out, "Read "+brief) {
+		t.Fatalf("no hook tells an agy driver what to read again, so its listener does:\n%s", out)
+	}
 	if !strings.Contains(out, "sr-1 runs on agy (no claude-steps stage reading)") {
 		t.Fatalf("listen output should explicitly note no claude-steps on agy:\n%s", out)
 	}
